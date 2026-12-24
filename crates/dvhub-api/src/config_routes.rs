@@ -265,35 +265,36 @@ fn blank_setpoint(x: &Value) -> bool {
     x.is_null() || x.as_str().is_some_and(|s| s.trim().is_empty())
 }
 
-/// Was aus einem leeren Netz-Standard der Importdatei wurde.
+/// Was aus einem Import ohne Netz-Standard wurde.
 #[derive(Clone, Copy)]
 enum GridDefault {
     /// Der Wert dieser Box bleibt.
     Box,
-    /// Die Box hat keinen eigenen: Es gilt die Werksvorgabe.
+    /// Die Box hat keinen eigenen, die Sicherung einen leeren: Es gilt die Werksvorgabe.
     Factory,
 }
 
-/// Import ohne Netz-Standard (R2-2-5): Eine Sicherung, in der er leer ist, bleibt einspielbar, etwa beim Geräte-Tausch auf
-/// eine frische Box. Der leere Wert gilt als nicht vorhanden: Es bleibt der Wert dieser Box, sonst gilt die Werksvorgabe.
-/// Hat die Box selbst keinen (Bestand), ändert sich nichts. Geleert wird der Netz-Standard so nie (D1-7).
+/// Import ohne Netz-Standard (R2-2-5, R3-2-4): Bringt die Sicherung keinen mit, weil das Feld fehlt oder leer ist, bleibt der
+/// Eintrag dieser Box, wie er ist: ihr eigener Wert, ihr leerer Bestand oder keiner (dann gilt die Werksvorgabe). So bleibt eine
+/// Sicherung ohne ihn einspielbar, etwa beim Geräte-Tausch auf eine frische Box, und ein Import ändert den Sollwert, der ohne
+/// aktive Regel gilt, nur mit einem ausdrücklichen Wert. Geleert wird der Netz-Standard so nie (D1-7).
 fn keep_grid_default(config: &mut Map<String, Value>, raw_cur: &Value) -> Option<GridDefault> {
     const KEY: &str = "defaultGridSetpointW";
-    let schedule = config.get_mut("schedule")?.as_object_mut()?;
-    if !schedule.get(KEY).is_some_and(blank_setpoint) {
+    let imported = config.get("schedule").and_then(|s| s.get(KEY));
+    if imported.is_some_and(|x| !blank_setpoint(x)) {
         return None;
     }
-    match raw_cur.pointer("/schedule/defaultGridSetpointW") {
-        Some(own) if blank_setpoint(own) => None,
-        Some(own) => {
-            schedule.insert(KEY.into(), own.clone());
-            Some(GridDefault::Box)
+    let blank = imported.is_some();
+    let Some(own) = raw_cur.pointer("/schedule/defaultGridSetpointW") else {
+        // Die Box hat keinen Eintrag: Fehlt das Feld, ändert sich nichts. Ein leerer Wert der Sicherung weicht der Werksvorgabe.
+        if !blank {
+            return None;
         }
-        None => {
-            schedule.remove(KEY);
-            Some(GridDefault::Factory)
-        }
-    }
+        config.get_mut("schedule")?.as_object_mut()?.remove(KEY);
+        return Some(GridDefault::Factory);
+    };
+    config.entry("schedule").or_insert_with(|| json!({})).as_object_mut()?.insert(KEY.into(), own.clone());
+    (!blank_setpoint(own)).then_some(GridDefault::Box)
 }
 
 /// Hinweis an den Kunden zu [`keep_grid_default`], mit dem Wert, der jetzt gilt.

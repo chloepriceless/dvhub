@@ -121,7 +121,7 @@ pub fn save(path: &Path, text: Option<Vec<u8>>, private: bool, limit: &(dyn Fn()
         // Kein Faden zu haben: hier schreiben.
         return blocking(|| put(path, text.as_deref(), private, Flush::Full)).map(|()| Saved::Done);
     };
-    wait(path, &queued, begun, limit, true)
+    wait(path, &queued, begun, limit, true, None)
 }
 
 /// Dateien, deren Inhalt [`read_within`] gerade liest, und seit wann.
@@ -130,7 +130,7 @@ static READ_DONE: Condvar = Condvar::new();
 
 /// Wie [`read`], aber höchstens `max` (`None` = hängt). Das Lesen selbst lässt sich nicht abbrechen, es bleibt in seinem Faden zurück;
 /// je Datei höchstens einer. Hängt der schon so lange, wartet der nächste Aufruf nicht noch einmal.
-fn read_within(path: &Path, max: Duration) -> Option<io::Result<Vec<u8>>> {
+pub fn read_within(path: &Path, max: Duration) -> Option<io::Result<Vec<u8>>> {
     let reading = || READING.lock().unwrap_or_else(PoisonError::into_inner);
     let begun = Instant::now();
     blocking(|| {
@@ -170,9 +170,30 @@ struct Queued {
     on_disk: Arc<AtomicU64>,
 }
 
+/// Was [`replace`] wieder vormerkt, wenn sein Stand nicht auf den Datenträger kommt.
+struct Undo {
+    /// Inhalt vor dem Ersetzen, `None` = keine Datei.
+    before: Option<Vec<u8>>,
+    /// Der Inhalt davor stand selbst noch aus: Der Datenträger schuldet ihn auch dann, wenn das Ersetzen nur scheitert.
+    owed: bool,
+    private: bool,
+    flush: Flush,
+}
+
 /// Warten, bis dieser Stand oder ein jüngerer auf dem Datenträger liegt (der jüngere enthält den Zustand; überholt allein heißt nicht
 /// gespeichert). `retry`: Scheitert er, während eine Grenze gilt, wird er im Hintergrund wiederholt.
-fn wait(path: &Path, queued: &Queued, begun: Instant, limit: &(dyn Fn() -> Option<Duration> + Sync), retry: bool) -> io::Result<Saved> {
+///
+/// `undo` (für [`replace`]): Liegt der Stand am Ende nicht, wird der Inhalt davor wieder vorgemerkt, solange kein anderer einen jüngeren
+/// Stand eingetragen hat. Entschieden und eingetragen wird unter derselben Sperre: Dazwischen kann niemand einen Stand eintragen oder
+/// fertig schreiben, den der alte Inhalt dann verdrängte (R3-1-6).
+fn wait(
+    path: &Path,
+    queued: &Queued,
+    begun: Instant,
+    limit: &(dyn Fn() -> Option<Duration> + Sync),
+    retry: bool,
+    undo: Option<&Undo>,
+) -> io::Result<Saved> {
     let seq = queued.seq;
     blocking(|| {
         loop {
@@ -182,9 +203,15 @@ fn wait(path: &Path, queued: &Queued, begun: Instant, limit: &(dyn Fn() -> Optio
                 return Ok(Saved::Done);
             }
             let superseded = || io::Error::other("der jüngere Stand derselben Datei wurde nicht gespeichert");
-            // Weg, ohne dass etwas liegt: Der Auftraggeber des jüngeren Stands hat dessen Fehlschlag übernommen.
-            let Some(p) = m.get_mut(path) else { return Err(superseded()) };
-            if p.seq != seq {
+            let Some(p) = m.get_mut(path) else {
+                // Weg, ohne dass etwas liegt: Der Auftraggeber des jüngeren Stands hat dessen Fehlschlag übernommen.
+                if let Some(u) = undo.filter(|u| u.owed) {
+                    put_back(&mut m, path, u);
+                }
+                return Err(superseded());
+            };
+            let mine = p.seq == seq;
+            if !mine {
                 if p.failed.is_some() {
                     return Err(superseded());
                 }
@@ -193,13 +220,23 @@ fn wait(path: &Path, queued: &Queued, begun: Instant, limit: &(dyn Fn() -> Optio
                     p.retry = true;
                     return Ok(Saved::Later);
                 }
-                m.remove(path);
-                CHANGED.notify_all();
+                match undo.filter(|u| u.owed) {
+                    // Der Eintrag bleibt und trägt wieder den Inhalt davor.
+                    Some(u) => put_back(&mut m, path, u),
+                    None => {
+                        m.remove(path);
+                        CHANGED.notify_all();
+                    }
+                }
                 return Err(io::Error::other(e));
             }
             if limit.is_some_and(|d| begun.elapsed() >= d || begun.duration_since(queued.since) >= d) {
                 // Einen jüngeren Stand führt sein eigener Auftraggeber.
-                p.retry |= p.seq == seq;
+                match undo.filter(|_| mine) {
+                    // Was noch unterwegs ist, wird später wieder durch den Inhalt davor ersetzt.
+                    Some(u) => put_back(&mut m, path, u),
+                    None => p.retry |= mine,
+                }
                 return Ok(Saved::Later);
             }
             let step = limit.map_or(HALT_WAIT, |d| d.saturating_sub(begun.elapsed()).min(HALT_WAIT));
@@ -210,9 +247,16 @@ fn wait(path: &Path, queued: &Queued, begun: Instant, limit: &(dyn Fn() -> Optio
 
 /// Datei ersetzen und wissen, ob es gelang, auch unter einer Sperre: wartet höchstens [`REPLACE_WAIT`], bei schon länger hängendem
 /// Datenträger gar nicht. Bei `Err` gilt der alte Inhalt weiter; was noch unterwegs war, wird später wieder durch ihn ersetzt. Hat
-/// inzwischen ein anderer Auftraggeber einen jüngeren Stand vorgemerkt, gilt stattdessen der.
+/// inzwischen ein anderer Auftraggeber einen jüngeren Stand vorgemerkt oder geschrieben, gilt stattdessen der.
 pub fn replace(path: &Path, text: Vec<u8>, private: bool, flush: Flush) -> io::Result<()> {
     replace_within(path, text, private, flush, &|| Some(REPLACE_WAIT))
+}
+
+/// Wie [`replace`], für einen Stand, der von einem Zustand des Aufrufers abhängt: `still` gibt die Sperre dieses Zustands, solange der
+/// Stand gilt, sonst `None` (nichts eingetragen, `Ok(false)`). Eingetragen wird unter dieser Sperre, gewartet ohne sie: Was der Aufrufer
+/// unter derselben Sperre vormerkt, steht in fester Reihenfolge dazu und wird nicht überholt (R3-1-7).
+pub fn replace_under<G>(path: &Path, text: Vec<u8>, private: bool, flush: Flush, still: impl FnOnce() -> Option<G>) -> io::Result<bool> {
+    Replacing::read(path, private, flush, &|| Some(REPLACE_WAIT))?.enter(text, still)
 }
 
 fn replace_within(
@@ -222,39 +266,67 @@ fn replace_within(
     flush: Flush,
     limit: &(dyn Fn() -> Option<Duration> + Sync),
 ) -> io::Result<()> {
-    // Steht noch ein Stand aus, darf ihn auch ein gescheiterter Versuch nicht verdrängen.
-    let owed = pending().contains_key(path);
-    let begun = Instant::now();
-    let before = match read_within(path, limit().unwrap_or(REPLACE_WAIT)) {
-        None => return Err(io::Error::other(HANGS)),
-        Some(Ok(t)) => Some(Some(t)),
-        Some(Err(e)) if e.kind() == io::ErrorKind::NotFound => Some(None),
-        Some(Err(_)) => None,
-    };
-    let Some(queued) = enqueue(path, Some(text.clone()), private, flush, None) else {
-        return blocking(|| put(path, Some(&text), private, flush));
-    };
-    let (keep, e) = match wait(path, &queued, begun, limit, false) {
-        Ok(Saved::Done) => return Ok(()),
-        Ok(Saved::Later) => (true, io::Error::other(HANGS)),
-        Err(e) => (owed, e),
-    };
-    if let Some(before) = before.filter(|_| keep) {
-        // Nur solange der eigene Stand der jüngste ist: Den jüngeren eines anderen (etwa ein Löschen) verdrängt der alte Inhalt nicht.
-        later_after(path, before, private, flush, Box::new(|_| ()), Some(queued.seq));
+    Replacing::read(path, private, flush, limit)?.enter(text, || Some(())).map(|_| ())
+}
+
+/// Ein Ersetzen nach dem Lesen des alten Inhalts.
+struct Replacing<'a> {
+    path: &'a Path,
+    private: bool,
+    flush: Flush,
+    limit: &'a (dyn Fn() -> Option<Duration> + Sync),
+    begun: Instant,
+    /// Inhalt auf dem Datenträger (`Some(None)` = keine Datei, `None` = nicht lesbar: dann wird nichts zurückgelegt).
+    read: Option<Option<Vec<u8>>>,
+}
+
+impl<'a> Replacing<'a> {
+    fn read(path: &'a Path, private: bool, flush: Flush, limit: &'a (dyn Fn() -> Option<Duration> + Sync)) -> io::Result<Self> {
+        let begun = Instant::now();
+        let read = match read_within(path, limit().unwrap_or(REPLACE_WAIT)) {
+            None => return Err(io::Error::other(HANGS)),
+            Some(Ok(t)) => Some(Some(t)),
+            Some(Err(e)) if e.kind() == io::ErrorKind::NotFound => Some(None),
+            Some(Err(_)) => None,
+        };
+        Ok(Self { path, private, flush, limit, begun, read })
     }
-    Err(e)
+
+    /// Eintragen und warten; `still` siehe [`replace_under`]. `false` = nicht eingetragen.
+    fn enter<G>(self, text: Vec<u8>, still: impl FnOnce() -> Option<G>) -> io::Result<bool> {
+        let Self { path, private, flush, limit, begun, read } = self;
+        let (queued, undo) = {
+            let Some(held) = still() else { return Ok(false) };
+            let mut m = pending();
+            // Steht beim Eintragen ein Stand aus, ist er der Inhalt davor, auch wenn er erst nach dem Lesen dazukam. Einen ausstehenden
+            // Stand darf auch ein gescheiterter Versuch nicht verdrängen.
+            let owed = m.get(path).map(|p| p.want.clone());
+            let (queued, fresh) = enter(&mut m, path, Some(text.clone()), private, flush, None);
+            if fresh && !start(&mut m, path, queued.seq) {
+                drop(m);
+                drop(held);
+                return blocking(|| put(path, Some(&text), private, flush)).map(|()| true);
+            }
+            let undo = match owed {
+                Some(before) => Some(Undo { before, owed: true, private, flush }),
+                None => read.map(|before| Undo { before, owed: false, private, flush }),
+            };
+            drop(m);
+            drop(held);
+            (queued, undo)
+        };
+        CHANGED.notify_all();
+        match wait(path, &queued, begun, limit, false, undo.as_ref())? {
+            Saved::Done => Ok(true),
+            Saved::Later => Err(io::Error::other(HANGS)),
+        }
+    }
 }
 
 /// `text` zum Schreiben vormerken, ohne zu warten; auch unter einer Sperre erlaubt. Es wird wiederholt, bis der jüngste Stand liegt;
 /// `failed` bekommt den ersten Fehlschlag.
 pub fn later(path: &Path, text: Option<Vec<u8>>, private: bool, flush: Flush, failed: impl FnOnce(&str) + Send + 'static) {
-    later_after(path, text, private, flush, Box::new(failed), None);
-}
-
-/// Wie [`later`]. Mit `own`: nur, wenn seit dem eigenen Stand dieser Nummer niemand einen jüngeren eingetragen hat.
-fn later_after(path: &Path, text: Option<Vec<u8>>, private: bool, flush: Flush, failed: Report, own: Option<u64>) {
-    if matches!(enqueue_after(path, text.clone(), private, flush, Some(failed), own), Entered::NoThread)
+    if enqueue(path, text.clone(), private, flush, Some(Box::new(failed))).is_none()
         && let Err(e) = blocking(|| put(path, text.as_deref(), private, flush))
     {
         tracing::warn!("{}: Zustand nicht gespeichert ({e})", path.display());
@@ -272,59 +344,62 @@ pub fn secure(path: &Path, text: Vec<u8>, private: bool, halted: &(dyn Fn() -> b
     }
 }
 
-/// Ausgang von [`enqueue_after`].
-enum Entered {
-    Queued(Queued),
-    /// Kein Faden zu haben, nichts vorgemerkt.
-    NoThread,
-    /// Ein anderer hat inzwischen einen jüngeren Stand eingetragen: der gilt, nichts vorgemerkt.
-    Newer,
-}
-
 /// Neuen Stand eintragen und, wenn für die Datei noch keiner läuft, den Schreibfaden starten. `None` = kein Faden zu haben, nichts vorgemerkt.
 fn enqueue(path: &Path, text: Option<Vec<u8>>, private: bool, flush: Flush, report: Option<Report>) -> Option<Queued> {
-    match enqueue_after(path, text, private, flush, report, None) {
-        Entered::Queued(q) => Some(q),
-        Entered::NoThread | Entered::Newer => None,
-    }
+    let mut m = pending();
+    let (queued, fresh) = enter(&mut m, path, text, private, flush, report);
+    let entered = !fresh || start(&mut m, path, queued.seq);
+    drop(m);
+    CHANGED.notify_all();
+    entered.then_some(queued)
 }
 
-/// Wie [`enqueue`]. Mit `own` nur, wenn der ausstehende Stand der Datei noch der eigene mit dieser Nummer ist oder keiner mehr
-/// aussteht; Prüfen und Eintragen geschehen unter derselben Sperre.
-fn enqueue_after(path: &Path, text: Option<Vec<u8>>, private: bool, flush: Flush, report: Option<Report>, own: Option<u64>) -> Entered {
-    let (seq, fresh, since, on_disk) = {
-        let mut m = pending();
-        if own.is_some_and(|own| m.get(path).is_some_and(|p| p.seq != own)) {
-            return Entered::Newer;
-        }
-        // Unter der Sperre: Die höhere Nummer ist immer der später eingetragene Stand.
-        let seq = SEQ.fetch_add(1, SeqCst);
-        let fresh = !m.contains_key(path);
-        let p = m.entry(path.to_path_buf()).or_insert(Pending {
-            want: None,
-            private,
-            flush,
-            seq,
-            since: Instant::now(),
-            failed: None,
-            retry: false,
-            report: None,
-            writer: seq,
-            on_disk: Arc::default(),
-        });
-        (p.want, p.private, p.flush, p.seq, p.failed) = (text, private, flush, seq, None);
-        (p.retry, p.report) = (report.is_some(), report);
-        (seq, fresh, p.since, p.on_disk.clone())
-    };
-    CHANGED.notify_all();
-    if fresh {
-        let file = path.to_path_buf();
-        if std::thread::Builder::new().name("ablage".into()).spawn(move || write_pending(&file, seq)).is_err() {
-            pending().remove(path);
-            return Entered::NoThread;
-        }
+/// Unter der Sperre: neuen Stand eintragen. `true` = der Eintrag ist neu und braucht einen Faden ([`start`]).
+fn enter(
+    m: &mut BTreeMap<PathBuf, Pending>,
+    path: &Path,
+    text: Option<Vec<u8>>,
+    private: bool,
+    flush: Flush,
+    report: Option<Report>,
+) -> (Queued, bool) {
+    // Unter der Sperre: Die höhere Nummer ist immer der später eingetragene Stand.
+    let seq = SEQ.fetch_add(1, SeqCst);
+    let fresh = !m.contains_key(path);
+    let p = m.entry(path.to_path_buf()).or_insert(Pending {
+        want: None,
+        private,
+        flush,
+        seq,
+        since: Instant::now(),
+        failed: None,
+        retry: false,
+        report: None,
+        writer: seq,
+        on_disk: Arc::default(),
+    });
+    (p.want, p.private, p.flush, p.seq, p.failed) = (text, private, flush, seq, None);
+    (p.retry, p.report) = (report.is_some(), report);
+    (Queued { seq, since: p.since, on_disk: p.on_disk.clone() }, fresh)
+}
+
+/// Unter der Sperre: für einen neuen Eintrag den Schreibfaden starten. `false` = kein Faden zu haben, der Eintrag ist wieder weg.
+fn start(m: &mut BTreeMap<PathBuf, Pending>, path: &Path, seq: u64) -> bool {
+    let file = path.to_path_buf();
+    let started = std::thread::Builder::new().name("ablage".into()).spawn(move || write_pending(&file, seq)).is_ok();
+    if !started {
+        m.remove(path);
     }
-    Entered::Queued(Queued { seq, since, on_disk })
+    started
+}
+
+/// Unter der Sperre: den Inhalt von vor [`replace`] wieder vormerken. Er wird wiederholt, bis er liegt.
+fn put_back(m: &mut BTreeMap<PathBuf, Pending>, path: &Path, u: &Undo) {
+    let (queued, fresh) = enter(m, path, u.before.clone(), u.private, u.flush, Some(Box::new(|_| ())));
+    if fresh && !start(m, path, queued.seq) {
+        tracing::warn!("{}: alter Stand nicht wieder vorgemerkt (kein Faden zu haben)", path.display());
+    }
+    CHANGED.notify_all();
 }
 
 /// Inhalt von `path` samt ausstehendem Stand. Gelöscht = [`io::ErrorKind::NotFound`].
@@ -633,6 +708,66 @@ mod tests {
         frei();
         erledigt(&p);
         assert!(!p.exists(), "die Datei bleibt gelöscht");
+    }
+
+    /// R3-1-6: Das Ersetzen lief in die Frist, während der jüngere Stand eines anderen ausstand. Ist der inzwischen geschrieben und
+    /// sein Eintrag weg, kommt der alte Inhalt trotzdem nicht zurück.
+    #[cfg(unix)]
+    #[test]
+    fn abgelaufenes_ersetzen_laesst_auch_den_schon_geschriebenen_juengeren_stand() {
+        let (p, frei) = haengt("juenger-fertig");
+        let queued = enqueue(&p, text("neu"), true, Flush::File, None).unwrap();
+        std::thread::sleep(HALT_WAIT * 4); // der Schreibfaden hängt jetzt sicher an der Platte
+        later(&p, None, true, Flush::File, |_| ());
+        let undo = Undo { before: text("alt"), owed: false, private: true, flush: Flush::File };
+        assert_eq!(wait(&p, &queued, Instant::now(), &|| Some(Duration::ZERO), false, Some(&undo)).unwrap(), Saved::Later);
+        assert_eq!(read(&p).unwrap_err().kind(), io::ErrorKind::NotFound, "der jüngere Stand gilt, nichts zurückgelegt");
+        frei();
+        erledigt(&p);
+        assert!(!p.exists(), "die Datei bleibt gelöscht");
+    }
+
+    /// R3-1-7: Gilt der Stand des Aufrufers nicht mehr, wird nichts eingetragen. Sonst wird unter seiner Sperre eingetragen und ohne
+    /// sie gewartet: Solange die Platte hängt, ist die Sperre frei.
+    #[cfg(unix)]
+    #[test]
+    fn ersetzen_unter_sperre_traegt_nur_geltendes_ein_und_wartet_ohne_sie() {
+        let (p, frei) = haengt("unter-sperre");
+        assert!(!replace_under(&p, b"verfallen".to_vec(), true, Flush::File, || None::<()>).unwrap());
+        assert!(!pending().contains_key(&p), "nichts vorgemerkt");
+        let sperre = Arc::new(Mutex::new(()));
+        let schreibt = {
+            let (p, sperre) = (p.clone(), sperre.clone());
+            std::thread::spawn(move || replace_under(&p, b"neu".to_vec(), true, Flush::File, || sperre.lock().ok()))
+        };
+        let end = Instant::now() + RETRY * 12;
+        while !pending().contains_key(&p) {
+            assert!(Instant::now() < end, "nicht eingetragen");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(sperre.try_lock().is_ok(), "eingetragen, die Sperre ist wieder frei");
+        frei();
+        assert!(schreibt.join().unwrap().is_err(), "der erste Versuch scheitert am fsync der FIFO");
+        erledigt(&p);
+        assert!(!p.exists(), "der alte Stand (keine Datei) gilt weiter");
+    }
+
+    /// Kommt zwischen dem Lesen des alten Inhalts und dem Eintragen ein Stand eines anderen dazu, ist der der Inhalt davor: Scheitert
+    /// das Ersetzen, bleibt er vorgemerkt, nicht der früher gelesene.
+    #[test]
+    fn gescheitertes_ersetzen_legt_den_stand_zurueck_der_beim_eintragen_ausstand() {
+        let d = std::env::temp_dir().join(format!("dvhub-ablage-{}-dazwischen", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let (p, tmp) = (d.join("a.json"), d.join("a.json.tmp"));
+        std::fs::create_dir(&tmp).unwrap();
+        later(&p, text("dazwischen"), true, Flush::File, |_| ());
+        let lang = || Some(RETRY * 12);
+        let r = Replacing { path: &p, private: true, flush: Flush::File, limit: &lang, begun: Instant::now(), read: Some(text("gelesen")) };
+        assert!(r.enter(b"neu".to_vec(), || Some(())).is_err());
+        assert_eq!(read(&p).unwrap(), b"dazwischen");
+        std::fs::remove_dir(&tmp).unwrap();
+        liegt(&p, "dazwischen");
     }
 
     /// R2-1-2, zweiter Weg: Es stand schon ein Stand aus, das Ersetzen scheitert, und inzwischen hat ein anderer einen jüngeren

@@ -37,10 +37,13 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
 - Der Not-Halt beendet auch eine Ladung, die über „Sofort laden“ in DVhub gestartet wurde. Mit Karte, am Gerät oder in der Hersteller-App
   gestartetes Laden läuft weiter.
 - Nach einem Neustart im Not-Halt ändert DVhub nichts von selbst. Offene Geräte bleiben angezeigt, auch ein Akku, den DVhub noch führt.
+- Hat DVhub früher einen Akku gesteuert, dessen Gerät inzwischen nicht mehr eingetragen ist, nennt der Not-Halt ihn als „nicht
+  zurückgesetzt“, mit dem Hinweis, was am Gerät einzustellen ist. Bisher stand das nur im Protokoll, und der Not-Halt meldete nichts Offenes.
 - Nicht zurückgesetzt werden: Peak Shaving, das im Wechselrichter selbst läuft (wird angezeigt), und nach einem Neustart von DVhub der Sollwert
   eines zweiten Victron-GX.
 - Eine langsame oder hängende Speicherkarte hält das Zurücksetzen von Akku, Wallbox und Heizstab nicht mehr auf. Auch ein einzelnes Gerät, das
-  hängt, hält die anderen nicht auf.
+  hängt, hält die anderen nicht auf. Muss DVhub erst auf der Karte nachsehen, ob aus einem früheren Lauf noch ein Akku gesteuert wird, und
+  sie antwortet nicht, setzt es zuerst zurück, was es kennt. Der Rest steht als offen da und wird wiederholt.
 - Nach dem Not-Halt kommt keine schon wartende Einspeisevorgabe des Direktvermarkters mehr beim Wechselrichter an.
 - Startet EEBUS beim Not-Halt gerade neu, bleibt das Gerät als „noch nicht zurückgesetzt“ sichtbar, und DVhub holt die Freigabe nach.
 - Ein älteres Aufheben kann einen neueren Not-Halt nicht mehr aufheben.
@@ -48,7 +51,8 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
   obwohl der Ladepunkt aus oder die Phasen umgestellt blieben. Was bei evcc schon angekommen ist (Ladestrom oder Modus), schreibt der neue
   Versuch nicht noch einmal: Eine Einstellung, die du inzwischen selbst geändert hast, bleibt stehen.
 - WARP und SmartEVSE: Scheitert das Zurücksetzen einmal, klappt es jetzt beim nächsten Versuch. Die SmartEVSE steht danach wieder in deinem
-  Modus, zum Beispiel „Solar“. Stellst du sie inzwischen selbst um (auch auf Aus oder Pause), lässt DVhub deine Wahl beim Zurücksetzen stehen.
+  Modus, zum Beispiel „Solar“. Stellst du sie inzwischen selbst um (auch auf Aus oder Pause), lässt DVhub deine Wahl beim Zurücksetzen stehen,
+  auch wenn DVhub sie davor selbst gestoppt hatte. Meldet die Box ihren Modus nicht, schreibt DVhub keinen ungültigen Modus mehr.
 - Eine Wallbox, die DVhub nicht zurücksetzen kann, verhindert nicht mehr den neuen Versuch bei einer anderen.
 - Antwortet der Wechselrichter beim Setzen einer Einspeisegrenze nicht, nimmt DVhub die Grenze beim Not-Halt trotzdem zurück.
 - Ein noch offener Netz-Sollwert bleibt nach dem Fortsetzen vorgemerkt, bis der Wechselrichter einen neuen Wert bestätigt hat.
@@ -67,7 +71,8 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
   Das gilt auch, wenn deine Werte zufällig denen gleichen, die DVhub beim Halten setzt.
 - LG ESS: Das Laden aus dem Netz bricht bei schwankendem Verbrauch oder einer kurzen Messlücke nicht mehr ab.
 - LG ESS: Lehnt das Gerät einen Befehl ab, versucht DVhub es nach 10 Sekunden erneut, dann in wachsenden Abständen. Soll der Befehl
-  das Laden aus dem Netz beenden, wartet DVhub nie länger als eine Minute.
+  das Laden aus dem Netz beenden, wartet DVhub nie länger als eine Minute. Ob am Gerät aus dem Netz geladen wird, liest DVhub vor
+  dem Steuern; ist es aus, wächst der Abstand bis 5 Minuten, damit Ablehnungen das Tagesbudget nicht in 20 Minuten verbrauchen.
 - LG ESS: Nach einem Absturz stellt DVhub deine Einstellungen auch dann zurück, wenn du das Profil gewechselt hast. Das gilt auch, wenn
   du den Not-Halt gleich nach dem Start drückst.
 - SMA: Der Akku zählt erst als steuerbar, wenn beide Schalter an sind. Gleiche Warnungen stehen nur noch einmal im Protokoll.
@@ -100,7 +105,7 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
 - Der Schutz des Hausanschlusses begrenzt Wärmepumpen und Heizstäbe an evcc nicht mehr, außer du hast das Gerät selbst als Auto gewählt.
   **Bitte prüfen**, wenn dein Anschluss knapp ist.
 - E3/DC-Farm-Skript: Die Akkugröße darf ein Komma haben (13,5). Bei einer ungültigen Angabe nennt das Skript Name und Beispiel.
-- Fern-Support: War der Speicher beim ersten Start voll, blieb ein leerer Schlüssel liegen und der Fern-Support ging danach nie mehr auf. DVhub legt so einen Rest jetzt von selbst neu an, auch wenn er nach einem Stromausfall neben dem öffentlichen Teil liegt.
+- Fern-Support: War der Speicher beim ersten Start voll, blieb ein leerer Schlüssel liegen und der Fern-Support ging danach nie mehr auf. DVhub legt so einen Rest jetzt von selbst neu an, auch wenn er nach einem Stromausfall neben dem öffentlichen Teil liegt. Passt der öffentliche Teil nicht zum Schlüssel (Abbruch mitten im Neuanlegen), schreibt DVhub ihn passend neu.
 
 ### PV-Prognose
 - Forecast.Solar rechnet wieder mit bei Dächern, die in verschiedene Richtungen zeigen. DVhub fragt jede Fläche einzeln ab und addiert sie
@@ -146,6 +151,7 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
   wartet und nachfragt. Das hilft vor allem der Jahresansicht und braucht die nächste Version der App.
 - Ist gerade keine Datenbankverbindung frei, warten Einträge des Ereignisprotokolls und werden nachgetragen, statt verloren zu gehen.
 - Hängt die Speicherkarte, während du die Datenspende trennst, bleibt sie getrennt. Bisher konnte die alte Verknüpfung danach wieder auftauchen.
+  Das gilt jetzt auch, wenn DVhub im selben Moment seinen Fortschritt speichert oder eine neue Verknüpfung anlegt.
 - Kleinste Datenbank-Einstellung: Zwei gleichzeitig fällige Wartungsaufträge laufen beide, statt dass einer mit „out of background workers“
   verschoben wird.
 - Installation ohne Container: Wird die Rechenzeit knapp, bekommt DVhub mehr davon als die Datenbank auf demselben Gerät (`CPUWeight`). Das gilt nach
@@ -156,8 +162,9 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
   andere Box oder Karte, einer eingespielten Sicherung oder einer großen Kopie hielt DVhub den Sprung für tägliches Wachstum, meldete „Speicher kritisch“ und
   löschte alte 5-Sekunden-Werte, obwohl viel Platz frei war. Das betraf auch 1.1.0. Schon gelöschte 5-Sekunden-Werte kommen nicht zurück, die
   15-Minuten-Werte sind erhalten.
-- Ein einmaliger Sprung zählt nicht mehr als Wachstum, auch nicht mit Nacharbeit an den Tagen danach. Nach dem Update stimmt die Anzeige auf
-  betroffenen Anlagen sofort wieder.
+- Ein einmaliger Sprung zählt nicht mehr als Wachstum, auch nicht mit Nacharbeit an den Tagen danach und nicht in den ersten Tagen einer neuen
+  Box. Hochgerechnet wird erst, wenn eine Woche Messpunkte da ist; bis dahin steht in der Speicherkarte „Wachstum wird noch gemessen“, und es zählt
+  nur der freie Platz. Nach dem Update stimmt die Anzeige auf betroffenen Anlagen sofort wieder.
 - Wächst die Datenbank wirklich schnell, warnt DVhub weiter: „bei gleichem Zuwachs voll in etwa N Tagen“. Rot wird die Meldung erst, wenn der Platz
   tatsächlich fehlt.
 - Die Aufbewahrung nach dem gewählten Speicherprofil bleibt, wie sie war (zum Beispiel 365 Tage für 5-Sekunden-Werte bei „klein“).
@@ -191,9 +198,9 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
   Ersatz, bis du sie änderst oder „Wert übernehmen“ drückst.
 - Der Netz-Standard im Zeitplan kann nicht mehr leer sein. Fehlt er, geht der Sollwert nach einer Regel auf 0 W, auch nach einem normalen
   Neustart. Ausnahme: Bei Stromausfall oder Absturz bis zu einer Minute nach einer Änderung kann der letzte Sollwert stehen bleiben.
-  Auch ein Import mit Regeln leert den Netz-Standard nicht. Fehlt er in einer Sicherung, kommt sie trotzdem an, zum Beispiel beim
-  Geräte-Tausch: Es bleibt der Wert der Box, auf einer frischen Box gilt die Werksvorgabe von -40 W. DVhub sagt dir nach dem Import, welcher
-  Wert gilt.
+  Auch ein Import mit Regeln leert den Netz-Standard nicht. Fehlt er in einer Sicherung oder ist er dort leer, kommt sie trotzdem an, zum
+  Beispiel beim Geräte-Tausch: Es bleibt der Wert der Box, und DVhub sagt dir das nach dem Import. Auf einer frischen Box gilt die
+  Werksvorgabe von -40 W.
 - **Bitte prüfen: Standard-Ladestrom.** Frühere Versionen haben beim Speichern ungefragt 100 A eingetragen.
 - Kann DVhub nicht speichern (Platte voll), steht dabei: „gilt nur bis zum Neustart“. Nach einem Stromausfall bleiben keine leeren Dateien zurück.
 - Abgelaufene Regeln werden beim Speichern nicht wieder eingeschaltet, Änderungen aus einem zweiten Fenster nicht ungefragt überschrieben.

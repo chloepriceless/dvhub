@@ -35,6 +35,8 @@ struct Db {
     big_mb: f64,
     /// Wie weit die Uhr der Box vorgeht (ms). Die echte Datenbank läuft auf derselben Box mit derselben Uhr.
     vor: AtomicI64,
+    /// Seit wann die Box läuft (ms): Beginn der 15-Minuten-Werte und des Protokolls.
+    seit: AtomicI64,
 }
 
 impl Db {
@@ -70,13 +72,13 @@ fn antwort(sql: &str, big_mb: f64) -> Rows {
 impl Sql for Db {
     async fn query(&self, sql: &str, p: &[Value]) -> DbResult<Rows> {
         self.log.lock().unwrap().push(sql.to_string());
-        // 15-Minuten-Werte gibt es vom 18.11.2025 bis zum 23.12.2026.
-        if sql.starts_with("SELECT 1 FROM timeseries_samples_15m WHERE bucket_ts >=") {
+        // Beleg für die Uhr: 15-Minuten-Werte und Protokoll gibt es von `seit` bis zum 23.12.2026. Lebenszeichen im Fenster, oder
+        // davor gar keins (die Box ist jünger)?
+        if sql.contains("AS ok") && sql.contains("timeseries_samples_15m") {
             let ms = |i: usize| p[i].as_str().and_then(parse_iso_ms).unwrap();
-            let da = ms(0) <= parse_iso_ms("2026-12-23T12:00:00Z").unwrap() && ms(1) > parse_iso_ms("2025-11-18T00:00:00Z").unwrap();
-            let rows: Vec<Row> = da.then(|| json!({"x": 1}).as_object().unwrap().clone()).into_iter().collect();
-            let row_count = rows.len() as u64;
-            return Ok(Rows { rows, row_count });
+            let seit = self.seit.load(Ordering::SeqCst);
+            let ok = ms(0) <= parse_iso_ms("2026-12-23T12:00:00Z").unwrap() && ms(1) > seit || seit >= ms(0);
+            return Ok(Rows { rows: vec![json!({"ok": ok}).as_object().unwrap().clone()], row_count: 1 });
         }
         if sql.ends_with("86400 AS d") {
             let d = 400 + self.vor.load(Ordering::SeqCst) / DAY;
@@ -177,7 +179,12 @@ impl Anlage {
         let state = json!({"version": 1, "mode": "fixed", "base": base, "origin": "install", "decidedAt": null, "effective": base});
         std::fs::write(dir.join("storage-profile.json"), state.to_string()).unwrap();
         let hooks = Arc::new(Hooks {
-            db: Arc::new(Db { log: Mutex::default(), big_mb, vor: AtomicI64::new(0) }),
+            db: Arc::new(Db {
+                log: Mutex::default(),
+                big_mb,
+                vor: AtomicI64::new(0),
+                seit: AtomicI64::new(parse_iso_ms("2025-11-18T00:00:00Z").unwrap()),
+            }),
             dir,
             warn: Mutex::default(),
             logs: Mutex::default(),
@@ -230,6 +237,20 @@ async fn umzug_auf_andere_box_loescht_nichts() {
     assert_eq!(r["profile"]["effective"], "gross");
     assert_eq!(a.warnung(), None);
     assert!(a.hooks.notes.lock().unwrap().is_empty());
+}
+
+/// R3-2-2: Neue Box, am zweiten Tag die Sicherung eingespielt (+13 GB), am dritten Nacharbeit (+1,1 GB). Aus drei Tagen wird nicht
+/// hochgerechnet: keine Meldung „voll in etwa 39 Tagen“, es gelten nur die festen Schwellen für freien Platz.
+#[tokio::test]
+async fn umzug_in_den_ersten_tagen_gibt_keinen_alarm() {
+    let samples = [("2026-12-20", 21_043), ("2026-12-21", 21_053), ("2026-12-22", 34_053)].map(|(d, u)| (d.to_string(), u));
+    let a = Anlage::neu("erste-tage", &samples, "gross", 59_788.0, 24_635, 50.0);
+    let r = a.lauf().await;
+    assert_eq!((&r["growthMbPerDay"], &r["daysLeft"]), (&Value::Null, &Value::Null), "{r}");
+    assert_eq!((&r["level"], &r["measuredLevel"]), (&json!("ok"), &json!("ok")), "{r}");
+    assert_eq!(a.warnung(), None);
+    assert!(a.hooks.notes.lock().unwrap().is_empty());
+    assert_eq!(a.hooks.db.deletes(), Vec::<String>::new());
 }
 
 /// Reichweite 10 Tage bei 24 GB frei, Basisprofil „mittel“: „klein“ (eine Stufe härter) würde nach 365 Tagen löschen.
@@ -330,6 +351,23 @@ async fn uhr_in_der_zukunft_loescht_nichts_nach_alter() {
         let sql = a.hooks.db.deletes();
         assert_eq!(!sql.is_empty(), loescht, "{name}: {sql:?}");
         assert_eq!(a.ereignis("storage_retention_deferred_clock"), !loescht, "{name}");
+    }
+}
+
+/// R3-2-7: Eine Box, die erst drei Tage läuft, hat aus der Woche davor nichts. Das ist kein Zeichen für eine falsche Uhr:
+/// kein Eintrag „ausgesetzt“ in den Aktionen. Springt die Uhr auf so einer Box vor, wird ausgesetzt und nichts gelöscht.
+#[tokio::test]
+async fn junge_box_gilt_nicht_als_falsche_uhr() {
+    for (name, vor, ausgesetzt) in [("jung-richtig", 0, false), ("jung-vor", 2 * 365 * DAY, true)] {
+        let a = Anlage::neu(name, &stetig(20_000, 10), "klein", 59_788.0, 40_000, 50.0);
+        a.hooks.db.vor.store(vor, Ordering::SeqCst);
+        a.hooks.db.seit.store(parse_iso_ms("2026-12-20T12:00:00Z").unwrap(), Ordering::SeqCst);
+        let r = a.lauf().await;
+        let eintraege: Vec<_> = aktionen(&r, &["retain_raw", "retain_1m"]).into_iter().filter(|x| x["deferred"] == "clock").collect();
+        assert_eq!(!eintraege.is_empty(), ausgesetzt, "{name}: {}", r["actions"]);
+        if ausgesetzt {
+            assert_eq!(a.hooks.db.deletes(), Vec::<String>::new(), "{name}");
+        }
     }
 }
 

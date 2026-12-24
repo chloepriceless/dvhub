@@ -391,7 +391,8 @@ struct Mem {
     next_restore: f64,
     /// Letzter Rückgabeversuch, der hinausging (monoton): bei leerer Reserve einer je Stunde.
     last_restore: Option<f64>,
-    /// Lädt das Gerät womöglich aus dem Netz? `None` = unbekannt (nach einem Neustart), gilt wie ja.
+    /// Lädt das Gerät womöglich aus dem Netz? `None` = unbekannt, gilt wie ja: nach einem Neustart, oder die letzte Lesung kam, bevor
+    /// der Befehl davor eingeschwungen war ([`Self::saw_charging`]).
     charging: Option<bool>,
     /// Bestätigung: ab wann zurücklesen (monoton), und ob Fehlschlag/Unlesbarkeit schon gemeldet sind.
     confirm_at: Option<f64>,
@@ -424,6 +425,12 @@ impl Mem {
             last_tel: m.last_tel,
             ..Self::default()
         };
+    }
+    /// Eine Lesung von „Aufladen vom Netz“. Sie gilt, sobald der letzte Befehl eingeschwungen ist; davor kann das Gerät noch das
+    /// Alte zeigen, dann zählt nur ein gelesenes Ja.
+    fn saw_charging(&mut self, on: bool, now: f64) {
+        let settled = self.last_put.is_none_or(|(_, at)| now - at >= SETTLE_MS);
+        self.charging = if on || settled { Some(on) } else { self.charging.filter(|c| *c) };
     }
     /// Wartezeit nach der `n`-ten gescheiterten Rückgabe in Folge.
     fn restore_wait(&self) -> f64 {
@@ -919,6 +926,8 @@ impl DriverA for LgEssHttp {
             self.mem().system = None;
             return Ok(read_err(JsError::new("Gerät (Adresse/Port/Zertifikat) unbekannt oder gewechselt")));
         };
+        // Ob am Gerät Netzladen läuft, weiß DVhub ab dieser Lesung und nicht erst nach dem ersten eigenen Befehl (R3-1-2).
+        self.mem().saw_charging(got.2, io.mono_now());
         // Eine vorhandene Sicherung dieses Geräts geht vor: am Gerät stehen dann womöglich noch DVhubs eigene Werte.
         if let Some(b) = ds.backup.as_ref().filter(|b| !same_device(&b.device, &device)) {
             return refuse(
@@ -971,8 +980,9 @@ impl DriverA for LgEssHttp {
         }
         {
             let mut m = self.mem();
-            // Eine unbestätigte Rückgabe kann noch Netzladen am Gerät bedeuten.
-            let charging = m.charging.filter(|c| *c);
+            // Was die Lesung vor dem Eintritt zum Netzladen ergab, bleibt. Eine noch nicht eingeschwungene Rückgabe kann Netzladen am
+            // Gerät bedeuten: Dann hat die Lesung ein Nein nicht übernommen ([`Mem::saw_charging`]).
+            let charging = m.charging;
             m.reset();
             m.charging = charging;
             m.entries.push(io.mono_now());

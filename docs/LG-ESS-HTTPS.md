@@ -36,7 +36,10 @@ Die lokale HTTPS-Schnittstelle des LG ESS (dieselbe, die die LG-App nutzt) kennt
 - **Kurze Lücke in den Messwerten:** Fehlen PV, Last oder Ladestand weniger als 30 s, führt DVhub mit den letzten Werten weiter.
   Danach gibt es zurück. Neu beginnen kann es ohne Messwerte nicht.
 - **Lehnt das Gerät einen Befehl ab,** gilt er nicht als geschrieben. DVhub versucht es nach 10 s erneut, dann mit wachsendem
-  Abstand bis 5 min (jeder Versuch zählt zum Tagesbudget).
+  Abstand bis 5 min (jeder Versuch zählt zum Tagesbudget). Soll der Befehl ein womöglich laufendes Laden aus dem Netz beenden,
+  wartet DVhub höchstens 1 min: Eine Grenze (§14a, Netzanschluss) soll nicht hinter alten Ablehnungen stehen. Ob „Aufladen vom
+  Netz“ am Gerät an ist, liest DVhub, bevor es zu steuern beginnt. Weiß es das nicht sicher (nach einem Neustart, oder solange
+  das Gerät einen eben gesendeten Befehl noch nicht bestätigt hat), gilt die kurze Grenze.
 - **Halten = Ladestand + 1 %:** Ein Backup-SoC über dem Ladestand stoppt das Entladen. Ein höherer Wert (z. B. 100 %) ließe
   das Gerät laut Community weiter aus dem Netz laden, auch mit „Aufladen vom Netz“ aus. Darum setzt DVhub wie evcc den
   Ladestand + 1. Steigt der Ladestand durch PV, zieht DVhub den Wert erst nach, wenn der Ladestand 5 Prozentpunkte darüber

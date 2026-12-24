@@ -1489,6 +1489,27 @@ async fn abgelehnter_befehl_gilt_nicht_als_geschrieben() {
     assert_eq!(sim_settings(&sim), settings(true, 20, false), "{:?}", env.calls());
 }
 
+/// R3-1-2: Vor dem Eintritt gelesen: „Aufladen vom Netz“ ist am Gerät aus. Lehnt es Halten dauernd ab, wächst der Abstand bis 5 min.
+/// Die kurze Grenze von 1 min gilt nur, solange dort womöglich Netzladen läuft; sonst wäre das Tagesbudget nach 20 min verbraucht.
+#[tokio::test]
+async fn abgelehntes_halten_ohne_netzladen_wartet_bis_fuenf_minuten() {
+    let zehn_minuten = async |state: SimState| {
+        let (sim, env, host) = setup(state).await;
+        sim.lock().reject_set = true;
+        for _ in 0..60 {
+            env.advance(10_000.0);
+            hold(&host).await;
+            host.tick_all().await;
+        }
+        sets(&sim).len()
+    };
+    let n = zehn_minuten(SimState::default()).await;
+    assert!((4..=7).contains(&n), "10 min Ablehnung ohne Netzladen: {n} PUTs");
+    // Hat der Kunde selbst „Aufladen vom Netz“ an, beendet Halten es: dann höchstens 1 min Abstand (R2-1-3).
+    let n = zehn_minuten(SimState { auto_charge: true, ..SimState::default() }).await;
+    assert!((10..=14).contains(&n), "10 min Ablehnung bei Netzladen des Kunden: {n} PUTs");
+}
+
 /// R2-1-3: Läuft am Gerät womöglich Netzladen, wartet DVhub nach Ablehnungen mit dem Beenden höchstens 60 s (wie bei der
 /// Rückgabe), nicht bis zu 5 min. `halten`: abgelehnt wurde Halten selbst, sonst das Nachsenden des Netzladens.
 #[tokio::test]
@@ -1575,10 +1596,24 @@ async fn not_halt_vor_dem_ersten_takt_nimmt_verwaisten_besitz_zurueck() {
     }
     *env.halted.lock().unwrap() = true;
     let host = host_for(&env);
-    host.emergency_stop().await;
+    let r = host.emergency_stop().await;
     assert_eq!(sets(&sim).len(), 1, "nichts gesendet");
     let logs = env.logs.lock().unwrap().clone();
     assert!(logs.iter().any(|l| l.starts_with("battery_actuator_orphan") && l.contains("Backup-SoC 20 %")), "{logs:?}");
+    // R3-1-5: Der Not-Halt selbst nennt den Akku als offen, mit den Werten zum Zurückstellen. Wiederholen erreichte das Gerät nicht.
+    let offen = &r["actuators"][NAME];
+    assert!(dvhub_core::ports::actuators::release_is_open(offen), "{r}");
+    assert_eq!(offen["retry"], false, "{r}");
+    assert_eq!(offen["outcome"], dvhub_core::ports::actuators::RELEASE_OUTCOME_UNKNOWN, "{r}");
+    assert!(offen["error"].as_str().unwrap_or_default().contains("Backup-SoC 20 %"), "{r}");
+    // Auch wenn ein Takt den Hinweis schon ins Protokoll geschrieben hat und der Druck erst danach kommt.
+    *env.halted.lock().unwrap() = false;
+    let host = host_for(&env);
+    host.tick_all().await;
+    *env.halted.lock().unwrap() = true;
+    let r = host.emergency_stop().await;
+    assert!(r["actuators"][NAME]["error"].as_str().unwrap_or_default().contains("Backup-SoC 20 %"), "{r}");
+    assert_eq!(sets(&sim).len(), 1, "nichts gesendet");
 
     // Start im gespeicherten Not-Halt (kein neuer Druck): DVhub schreibt nichts, zeigt den offenen Besitz aber an.
     let (sim, env, host) = setup_stored(SimState::default(), "halt-start").await;
@@ -1643,4 +1678,123 @@ async fn profilwechsel_auf_ein_anderes_geraet_nennt_die_kundenwerte() {
     let logs = env.logs.lock().unwrap().clone();
     let own: Vec<_> = logs.iter().filter(|l| l.starts_with("battery_actuator_orphan")).collect();
     assert!(own.len() == 1 && own[0].contains("Backup-SoC 20 %") && own[0].contains("LG-App"), "{logs:?}");
+}
+
+/// Das Lesen von `datei` bleibt hängen, bis `frei` kommt oder der Test endet, höchstens 5 s. Danach liegt dort wieder, was vorher da war.
+fn lesen_haengt(datei: std::path::PathBuf) -> std::sync::mpsc::Sender<()> {
+    let echt = datei.with_extension("echt");
+    let war_da = std::fs::rename(&datei, &echt).is_ok();
+    assert!(std::process::Command::new("mkfifo").arg(&datei).status().unwrap().success());
+    let (frei, warten) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = warten.recv_timeout(Duration::from_secs(5));
+        // Erst den Namen wegnehmen und die echte Datei zurücklegen, dann das Schreib-Ende einmal öffnen und schließen: Wer schon
+        // hängt, kommt durch und liest nichts; wer danach liest, bekommt die echte Datei.
+        let weg = datei.with_extension("haengt");
+        std::fs::rename(&datei, &weg).unwrap();
+        if war_da {
+            std::fs::rename(&echt, &datei).unwrap();
+        }
+        drop(std::fs::OpenOptions::new().read(true).write(true).open(&weg).unwrap());
+        std::fs::remove_file(&weg).unwrap();
+    });
+    frei
+}
+
+/// R3-1-1: Die Suche nach Besitz aus einem früheren Lauf liest Dateien von Treibern, die gar nicht eingestellt sind. Antwortet die
+/// Ablage dabei nicht, geht die Rückgabe des Akkus, den DVhub gerade führt, trotzdem sofort hinaus. Offen bleibt nur die Frage nach
+/// dem früheren Lauf, und die klärt die Wiederholung.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn haengende_ablage_beim_nachsehen_haelt_die_rueckgabe_nicht_auf() {
+    let (sim, env, host) = setup_stored(SimState::default(), "halt-lesen").await;
+    grid_charge(&host).await;
+    let fremd = env.state_path_for("sma-speedwire").unwrap();
+    let frei = lesen_haengt(fremd);
+    *env.halted.lock().unwrap() = true;
+    let t = std::time::Instant::now();
+    let r = host.emergency_stop().await;
+    let dauer = t.elapsed();
+    assert_eq!(sim_settings(&sim), settings(true, 20, false), "Kundenwerte zurück: {r}");
+    assert!(dauer < Duration::from_millis(700), "Antwort nach {dauer:?}: {r}");
+    assert_eq!(r["ok"], false, "{r}");
+    let offen = r["actuators"]["batteryActuators"]["error"].as_str().unwrap_or_default();
+    assert!(offen.contains(dvhub_core::durable::HANGS), "{r}");
+    assert_ne!(r["actuators"]["batteryActuators"]["retry"], false, "{r}");
+
+    // Der Takt im Not-Halt bleibt daran nicht hängen.
+    let t = std::time::Instant::now();
+    host.tick_all().await;
+    assert!(t.elapsed() < Duration::from_millis(700), "Takt nach {:?}", t.elapsed());
+
+    frei.send(()).unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let r = host.emergency_stop_retry().await;
+    assert_eq!(r["ok"], true, "{r}");
+    assert!(r["actuators"]["batteryActuators"].is_null(), "{r}");
+}
+
+/// R3-1-1: Dasselbe für die eigene Zustandsdatei. Kommt der Not-Halt, bevor DVhub sie gelesen hat (gleich nach dem Start), und
+/// antwortet die Ablage nicht, kommt die Antwort trotzdem, und der Akku steht als offen da: Ob DVhub ihn noch führt, ist unbekannt.
+/// Die Wiederholung liest die Datei und gibt die Kundenwerte zurück.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn not_halt_vor_dem_lesen_der_eigenen_ablage_antwortet_und_holt_nach() {
+    let (sim, env, host) = setup_stored(SimState::default(), "halt-eigen").await;
+    grid_charge(&host).await;
+    drop(host);
+    let frei = lesen_haengt(env.state_path_for(NAME).unwrap());
+    *env.halted.lock().unwrap() = true;
+    let host = host_for(&env);
+    let t = std::time::Instant::now();
+    let r = host.emergency_stop().await;
+    let dauer = t.elapsed();
+    assert!(dauer < Duration::from_millis(700), "Antwort nach {dauer:?}: {r}");
+    assert_eq!(r["ok"], false, "{r}");
+    assert!(r["actuators"][NAME]["error"].as_str().unwrap_or_default().contains(dvhub_core::durable::HANGS), "{r}");
+    assert_eq!(sets(&sim).len(), 1, "ohne den gespeicherten Stand geht nichts hinaus");
+
+    frei.send(()).unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let r = host.emergency_stop_retry().await;
+    assert_eq!(sim_settings(&sim), settings(true, 20, false), "Kundenwerte zurück: {r}");
+}
+
+/// R3-1-1: Hat der Takt die Ablage schon nach Besitz aus einem früheren Lauf durchsucht, liest der Not-Halt dort nichts mehr. Hängt
+/// die Karte erst danach, wartet weder die Rückgabe noch die Antwort, und es bleibt nichts offen.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn nach_der_suche_im_takt_liest_der_not_halt_die_ablage_nicht_mehr() {
+    let (sim, env, host) = setup_stored(SimState::default(), "halt-gesucht").await;
+    grid_charge(&host).await;
+    host.tick_all().await;
+    let frei = lesen_haengt(env.state_path_for("sma-speedwire").unwrap());
+    *env.halted.lock().unwrap() = true;
+    let t = std::time::Instant::now();
+    let r = host.emergency_stop().await;
+    let dauer = t.elapsed();
+    assert_eq!(sim_settings(&sim), settings(true, 20, false), "Kundenwerte zurück: {r}");
+    assert!(dauer < Duration::from_millis(700), "Antwort nach {dauer:?}: {r}");
+    assert_eq!(r["ok"], true, "{r}");
+    assert!(r["actuators"]["batteryActuators"].is_null(), "{r}");
+    drop(frei);
+}
+
+/// R3-1-1: Gesucht wird einmal je Einstellung, nicht einmal je Lauf. Ist das LG erst nicht mehr eingetragen und trägt der Kunde
+/// seine Adresse dann wieder ein, sucht DVhub neu und gibt die Kundenwerte zurück.
+#[tokio::test]
+async fn wieder_eingetragenes_lg_bekommt_seine_werte_zurueck() {
+    let (sim, env, host) = setup_stored(SimState::default(), "wieder-da").await;
+    grid_charge(&host).await;
+    drop(host);
+    let adresse = env.cfg.lock().unwrap()["victron"]["host"].clone();
+    {
+        let mut c = env.cfg.lock().unwrap();
+        c["manufacturer"] = "fronius".into();
+        c["victron"]["host"] = "192.0.2.7".into();
+        c["controlWrite"] = json!({});
+    }
+    let host = host_for(&env);
+    minutes(&env, &host, 2).await;
+    assert_eq!(sets(&sim).len(), 1, "anderes Gerät eingetragen: nichts gesendet");
+    env.cfg.lock().unwrap()["victron"]["host"] = adresse;
+    minutes(&env, &host, 5).await;
+    assert_eq!(sim_settings(&sim), settings(true, 20, false), "{:?}", env.logs.lock().unwrap());
 }

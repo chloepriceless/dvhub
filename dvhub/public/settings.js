@@ -5006,7 +5006,7 @@ function storageCardView(st) {
   const lvl = st.level || 'unbekannt';
   const days = st.daysLeft != null && Number.isFinite(Number(st.daysLeft)) ? Math.round(Number(st.daysLeft)) : null;
   const reach = days != null ? `voll in etwa ${days} Tagen` + (Number(st.growthMbPerDay) > 0 ? ` (wächst ${fmtMb(st.growthMbPerDay)} pro Tag)` : '')
-    : (st.growthMbPerDay === 0 ? 'wächst gerade nicht' : 'Wachstum wird noch gemessen (ab 2 Tagen)');
+    : (st.growthMbPerDay === 0 ? 'wächst gerade nicht' : 'Wachstum wird noch gemessen (ab einer Woche)');
   const free = `${fmtMb(st.freeMb)} frei von ${fmtMb(st.totalMb)}`;
   const stages = ['ok', 'knapp', 'wenig', 'kritisch'];
   const forecast = days != null && stages.includes(st.measuredLevel) && stages.indexOf(lvl) > stages.indexOf(st.measuredLevel);
