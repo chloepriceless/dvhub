@@ -39,7 +39,7 @@ Prüfen, ob alles läuft:
 
 ```bash
 cd dvhub
-docker compose ps        # dvhub, db und eos sollten "healthy" bzw. "running" sein
+docker compose ps        # dvhub und db sollten "healthy" bzw. "running" sein
 ```
 
 Varianten beim Installieren:
@@ -47,7 +47,6 @@ Varianten beim Installieren:
 | Option | Wirkung |
 |---|---|
 | `bash -s -- --port 8090` | DVhub auf einem anderen Port (wenn 8080 schon belegt ist) |
-| `bash -s -- --no-eos` | ohne EOS-Optimierer (kleine Geräte) |
 | `bash -s -- --dir /opt/dvhub` | anderer Installationsordner |
 
 Beispiel: `curl -fsSL https://raw.githubusercontent.com/chloepriceless/dvhub/main/docker/install.sh | bash -s -- --port 8090`
@@ -80,21 +79,15 @@ des Geräts:
 | 8443 | Weboberfläche per HTTPS (wenn eingeschaltet) | Heimnetz |
 | 502 | Modbus-Server für den Direktvermarkter – nur bei Direktvermarktung nötig | Heimnetz/VPN |
 | 5433 | Datenbank | **nur** das Gerät selbst (127.0.0.1) |
-| 8503 | EOS-Optimierer | **nur** das Gerät selbst (127.0.0.1) |
 
 **Port später ändern:** in der Oberfläche unter *Einstellungen → System → Grundsystem → HTTP Port*, speichern, dann
 `docker compose restart dvhub`. Die Einstellung `DVHUB_HTTP_PORT` in der Datei `.env` gilt nur beim allerersten Start.
 
 ## 5. Und EOS?
 
-EOS ist der Rechenkern, der Akku- und Ladepläne optimiert. **Du musst EOS nicht selbst bedienen.** DVhub schickt
-EOS die Prognosen und Preise, startet die Berechnungen und setzt die Pläne um – alles über die EOS-Schnittstelle.
-Was EOS geplant hat, siehst du in DVhub im Leitstand.
-
-Die EOS-eigene Oberfläche (EOSdash) ist im Docker-Paket bewusst ausgeschaltet; sie braucht viel Speicher und wird
-nicht gebraucht. Siehst du trotzdem eine EOS-Seite, ist das die technische Schnittstelle von EOS, keine Bedienoberfläche.
-Läuft EOS bei dir woanders (z. B. als Home-Assistant-Add-on), trägst du dessen Adresse in DVhub unter
-*Einstellungen → Zeitplan → EOS-Optimierung → Adresse des Optimierers* ein.
+EOS ist der Planer, der Akku- und Ladepläne optimiert. Er ist in DVhub eingebaut: Es gibt keinen eigenen
+EOS-Container, keine zweite Oberfläche und keine Adresse, die du eintragen musst. Eingeschaltet wird er unter
+*Einstellungen → Betriebsart*. Was er geplant hat, siehst du im Leitstand.
 
 ## 6. Wenn etwas nicht geht
 

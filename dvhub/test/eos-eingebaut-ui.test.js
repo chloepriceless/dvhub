@@ -77,3 +77,15 @@ test('#58: eine Quelle für den Not-Halt: /api/status.emergencyStop', async () =
   assert.match(read('app.js'), /setNotHalt\?\.\(active\)/);
   for (const f of ['integrations.js', 'settings.js']) assert.match(read(f), /watchNotHalt\?\.\(\)/, f);
 });
+
+test('#58: wirkungslose EOS-Felder sind ausgeblendet, gespeicherte Werte bleiben im Schema', () => {
+  const def = JSON.parse(readFileSync(new URL('../../crates/dvhub-api/data/config-definition.json', import.meta.url), 'utf8'));
+  const field = (p) => def.definition.fields.find((f) => f.path === p);
+  assert.equal(field('optimizer.eosProxy.url').hidden, true);
+  assert.equal(field('optimizer.eosProxy.timeoutMs').hidden, true);
+  // Diese beiden wirken und bleiben sichtbar.
+  assert.ok(!field('optimizer.eosProxy.enabled').hidden);
+  assert.ok(!field('optimizer.eosProxy.mode').hidden);
+  const doc = readFileSync(new URL('../../docs/DOCKER-EINSTIEG.md', import.meta.url), 'utf8');
+  assert.doesNotMatch(doc, /Adresse des Optimierers|EOSdash|8503/);
+});

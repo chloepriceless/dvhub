@@ -145,6 +145,8 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
 - Fällt die monatliche Prüfung der Marktwerte aus, holt DVhub sie am nächsten Tag nach.
 - Reste des früheren EOS-Dienstes sind aus der Oberfläche entfernt: „EOSdash öffnen“, das eingebettete EOSdash-Fenster, das Feld
   „EOS-Endpunkt (URL)“ und der Reiter „EOS-Akkudoktor“ bei den Prognose-Anbietern. Der Planer ist in DVhub eingebaut (#58).
+- Die wirkungslosen Einstellungen „Adresse des Optimierers“ und „Abbruch nach (ms)“ sind ausgeblendet. Gespeicherte Werte bleiben
+  in der Config, falls du auf eine ältere Version zurückgehst.
 
 ### Schwache Geräte
 - Die EOS-Planung rechnet mit niedriger Priorität und mit höchstens so vielen Threads, wie das Gerät Kerne hat. Regelung und Lesen der Geräte gehen
