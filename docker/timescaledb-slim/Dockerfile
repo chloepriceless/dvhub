@@ -27,7 +27,9 @@
 #     -t bikinibottomcapital/timescaledb-slim:2.30.2-pg17 docker/timescaledb-slim
 
 # Issue #57 (timescale/timescaledb#11038): Das Abbild bringt PostgreSQL 17.11 mit und ist damit nicht betroffen. PostgreSQL hier nie
-# auf 17.12 oder neuer heben, solange TimescaleDB älter als 2.30.3 ist: Dort scheitert sonst jeder Hintergrundjob, auch die Kompression.
+# auf 17.12 oder neuer heben ohne reparierte TimescaleDB, sonst scheitert dort jeder Hintergrundjob, auch die Kompression. Sicher sind
+# 2.27.3, 2.28.5, 2.29.3, 2.30.3, 2.31.2, 2.32.1 und jeweils neuere derselben Reihe sowie alles ab 2.32.1; 2.31.0, 2.31.1 und
+# 2.32.0 sind betroffen.
 ARG TS_IMAGE=timescale/timescaledb:2.30.2-pg17
 
 FROM ${TS_IMAGE} AS full
