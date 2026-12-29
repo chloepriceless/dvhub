@@ -13,7 +13,7 @@
 # root — Gits safe.directory-Sperre ließe go build sonst abbrechen.
 set -eu
 
-GO_VERSION="${GO_VERSION:-1.27.2}"
+GO_VERSION="${GO_VERSION:-1.27.5}"
 HERE="$(cd "$(dirname "$0")" && pwd)"
 SRC="$HERE/go"
 

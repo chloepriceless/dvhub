@@ -306,9 +306,9 @@ des Binarys (nur tatsächlich gelinkte Module, keine Test-Abhängigkeiten).
 | `github.com/miekg/dns` | v1.1.72 | BSD-3-Clause | Copyright (c) 2009, The Go Authors. Extensions copyright (c) 2011, Miek Gieben |
 | `github.com/rickb777/period` | v1.0.22 | BSD-3-Clause | Copyright (c) 2022, Rick Beton |
 | `github.com/rickb777/plural` | v1.4.7 | BSD-3-Clause | Copyright (c) 2016, Rick Beton |
-| `golang.org/x/net` | v0.50.0 | BSD-3-Clause | Copyright 2009 The Go Authors |
-| `golang.org/x/sys` | v0.41.0 | BSD-3-Clause | Copyright 2009 The Go Authors |
-| Go-Standardbibliothek und -Laufzeit | 1.27.2 | BSD-3-Clause | Copyright 2009 The Go Authors |
+| `golang.org/x/net` | v0.65.0 | BSD-3-Clause | Copyright 2009 The Go Authors |
+| `golang.org/x/sys` | v0.51.0 | BSD-3-Clause | Copyright 2009 The Go Authors |
+| Go-Standardbibliothek und -Laufzeit | 1.27.5 | BSD-3-Clause | Copyright 2009 The Go Authors |
 
 Alle permissiv. Lizenztexte: MIT Abschnitt 5.1, BSD-3-Clause Abschnitt 5.3,
 BSD-2-Clause Abschnitt 5.6. Rückweg (nur mit `--build-arg EEBUS_IMPL=c` bzw.
