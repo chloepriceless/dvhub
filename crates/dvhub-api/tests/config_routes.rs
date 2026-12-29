@@ -366,9 +366,9 @@ async fn geraetetausch_nimmt_schluessel_zurueck_bevor_config_oder_regeln_wechsel
     std::fs::remove_dir_all(dir).unwrap();
 }
 
-/// Issue #59: Der Einrichtungs-Assistent bekommt alle Profile (auch Beta, auch auf stable), die Einstellungen wie bisher.
+/// Issue #59: Assistent und Einstellungen bekommen aus einer Quelle alle Profile, auch auf stable; Beta ist gekennzeichnet.
 #[tokio::test]
-async fn assistent_bekommt_alle_hersteller() {
+async fn alle_hersteller_in_assistent_und_einstellungen() {
     let dir = tmp("assistent");
     std::fs::create_dir_all(dir.join("hersteller")).expect("hersteller");
     std::fs::write(dir.join("hersteller/probe.json"), r#"{"label":"Probe","beta":true}"#).expect("profil");
@@ -377,10 +377,10 @@ async fn assistent_bekommt_alle_hersteller() {
     assert_eq!(s, StatusCode::OK);
     let fields = b["definition"]["fields"].as_array().expect("felder");
     let field = |p: &str| fields.iter().find(|f| f["path"] == p).cloned().expect("feld");
-    let victron = json!({ "value": "victron", "label": "Victron", "beta": false });
     let man = field("manufacturer");
-    assert_eq!(man["options"], json!([victron]), "Einstellungen unverändert");
-    assert_eq!(man["setup"]["options"], json!([{ "value": "probe", "label": "Probe", "beta": true }, victron]));
+    let victron = json!({ "value": "victron", "label": "Victron", "beta": false });
+    assert_eq!(man["options"], json!([{ "value": "probe", "label": "Probe (Beta)", "beta": true }, victron]));
+    assert!(man["betaHint"].as_str().is_some_and(|t| t.starts_with("Beta: noch nicht an echter Hardware getestet.")), "{man}");
     assert_eq!(field("victron.host")["setup"]["hiddenWhenPath"], json!({ "path": "manufacturer", "equals": "dvhub-mqtt" }));
     assert_eq!(field("victron.mqtt.broker")["setup"]["manufacturers"], json!(["bridge-mqtt", "dvhub-mqtt"]));
     assert_eq!(field("victron.mqtt.topicPrefix")["setup"]["manufacturers"], json!(["dvhub-mqtt"]));

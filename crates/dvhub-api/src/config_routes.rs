@@ -57,18 +57,13 @@ pub fn config_meta_payload(ctx: &Ctx) -> Value {
     })
 }
 
-/// `listManufacturerProfiles(ctx)`: `hersteller/*.json` neben der Config, Beta-Profile nur im dev-Kanal (oder aktiv).
-pub fn list_manufacturer_profiles(ctx: &Ctx) -> Vec<Value> {
-    manufacturer_profiles(ctx, false)
-}
+/// Hinweis zu Profilen mit `beta: true`, im Assistenten und in den Einstellungen.
+const BETA_HINT: &str = "Beta: noch nicht an echter Hardware getestet. Bitte nach dem Speichern prüfen, ob die Werte stimmen.";
 
-fn manufacturer_profiles(ctx: &Ctx, all: bool) -> Vec<Value> {
+/// `listManufacturerProfiles(ctx)`: `hersteller/*.json` neben der Config. Anders als Node auch auf stable alle Profile (#59);
+/// Beta steht im Namen.
+pub fn list_manufacturer_profiles(ctx: &Ctx) -> Vec<Value> {
     let c = ctx.config.current();
-    let raw = &c.raw_config;
-    let channel = raw.get("updateChannel").filter(|v| dvhub_config::js::truthy(Some(v))).and_then(Value::as_str).unwrap_or("stable");
-    let current =
-        raw.get("manufacturer").and_then(Value::as_str).map(dvhub_config::js::trim).filter(|s| !s.is_empty()).unwrap_or("victron");
-    let show_beta = all || channel == "dev";
     let dir = c.path.parent().map(|p| p.join("hersteller")).unwrap_or_default();
     let mut list: Vec<Value> = Vec::new();
     if let Ok(rd) = std::fs::read_dir(&dir) {
@@ -93,9 +88,10 @@ fn manufacturer_profiles(ctx: &Ctx, all: bool) -> Vec<Value> {
                 }
                 beta = v.get("beta") == Some(&json!(true));
             }
-            if !beta || show_beta || id == current {
-                list.push(json!({ "value": id, "label": label, "beta": beta }));
+            if beta {
+                label.push_str(" (Beta)");
             }
+            list.push(json!({ "value": id, "label": label, "beta": beta }));
         }
     }
     if !list.iter().any(|x| x["value"] == "victron") {
@@ -108,16 +104,12 @@ fn definition_with_manufacturer_options(ctx: &Ctx) -> Value {
     let mut d = config_model::config_definition();
     if let Some(Value::Array(fields)) = d.get_mut("fields") {
         let opts = Value::Array(list_manufacturer_profiles(ctx));
-        // Der Einrichtungs-Assistent bietet alle Profile an und kennzeichnet Beta (#59).
-        let all = Value::Array(manufacturer_profiles(ctx, true));
         for f in fields.iter_mut() {
             let Some(m) = f.as_object_mut() else { continue };
             match m.get("path").and_then(Value::as_str).unwrap_or_default() {
                 "manufacturer" => {
                     m.insert("options".into(), opts.clone());
-                    if let Some(setup) = m.get_mut("setup").and_then(Value::as_object_mut) {
-                        setup.insert("options".into(), all.clone());
-                    }
+                    m.insert("betaHint".into(), json!(BETA_HINT));
                 }
                 // Verbindungsfelder des Assistenten je Profil; die Einstellungen lesen `setup` nicht.
                 "victron.host" => {

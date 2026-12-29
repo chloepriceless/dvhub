@@ -18,13 +18,13 @@ function definition() {
   const d = JSON.parse(JSON.stringify(getConfigDefinition()));
   const field = (p) => d.fields.find((f) => f.path === p);
   const man = field('manufacturer');
-  man.options = [{ value: 'victron', label: 'Victron', beta: false }];
-  man.setup.options = [
+  man.options = [
     { value: 'bridge-mqtt', label: 'Universal (MQTT-Bridge)', beta: false },
     { value: 'dvhub-mqtt', label: 'Universal (DVhub-MQTT-Schema)', beta: false },
-    { value: 'sofar', label: 'SOFAR HYD', beta: true },
+    { value: 'sofar', label: 'SOFAR HYD (Beta)', beta: true },
     { value: 'victron', label: 'Victron', beta: false }
   ];
+  man.betaHint = 'Beta: noch nicht an echter Hardware getestet.';
   field('victron.host').setup.hiddenWhenPath = { path: 'manufacturer', equals: 'dvhub-mqtt' };
   field('victron.mqtt.broker').setup = { stepId: 'transport', order: 30, manufacturers: ['bridge-mqtt', 'dvhub-mqtt'] };
   field('victron.mqtt.topicPrefix').setup = { stepId: 'transport', order: 31, manufacturers: ['dvhub-mqtt'] };
@@ -122,4 +122,26 @@ test('#59: die Beispieladresse aus dem Victron-Profil belegt das Broker-Feld nic
   state = api.updateSetupDraftValue(state, 'manufacturer', 'bridge-mqtt');
   const broker = api.getVisibleSetupFieldsForStep(state, 'transport').find((f) => f.path === 'victron.mqtt.broker');
   assert.equal(api.buildSetupFieldRenderModel(state, broker).value, '');
+});
+
+/** Quelltext einer benannten Funktion (Klammer-Abgleich ab `function name(`). */
+function extractFunction(src, name) {
+  const start = src.indexOf(`function ${name}(`);
+  assert.ok(start >= 0, `${name} nicht gefunden`);
+  let depth = 0;
+  for (let i = src.indexOf('{', start); i < src.length; i++) {
+    if (src[i] === '{') depth++;
+    else if (src[i] === '}' && --depth === 0) return src.slice(start, i + 1);
+  }
+  throw new Error(`${name}: Ende nicht gefunden`);
+}
+
+test('#59: die Einstellungen zeigen bei einem Beta-Hersteller denselben Hinweis', () => {
+  const src = extractFunction(fs.readFileSync(new URL('../public/settings.js', import.meta.url), 'utf8'), 'fieldInfoNote');
+  const man = definition().fields.find((f) => f.path === 'manufacturer');
+  const note = (value) => new Function('findFieldDefinition', 'getVisibilityValue', 'eosHorizonHint', `${src}\nreturn fieldInfoNote;`)(
+    () => man, () => value, null)('manufacturer');
+  assert.deepEqual(note('sofar'), { text: man.betaHint, warn: true });
+  assert.equal(note('victron'), null);
+  assert.equal(note(undefined), null);
 });

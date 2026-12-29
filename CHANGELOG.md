@@ -93,6 +93,8 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
 ### Einrichtung
 - Der Einrichtungs-Assistent bietet alle Hersteller an, nicht mehr nur Victron. Noch nicht an Hardware getestete tragen „(Beta)“ und
   einen Hinweis. Bei den MQTT-Profilen fragt er nach der Broker-Adresse (#59).
+- Auch die Einstellungen zeigen auf „stable“ alle Hersteller, mit derselben Kennzeichnung und demselben Hinweis. Wer im Assistenten
+  ein Beta-Profil gewählt hat, findet es dort nach einem Wechsel wieder.
 
 ### Verbindungen
 - Das VPN verbindet sich nach Stromausfall oder voller Platte von selbst wieder.

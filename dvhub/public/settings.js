@@ -2704,6 +2704,12 @@ function plantMissingForApplicableValues() {
 }
 // Info-Hinweis unter einem Feld (kein Warnhinweis): nur Text vom Server.
 function fieldInfoNote(path) {
+  if (path === 'manufacturer') {
+    // Derselbe Hinweis wie im Einrichtungs-Assistenten (Text vom Server).
+    const field = findFieldDefinition(path);
+    const chosen = String(getVisibilityValue(path) || 'victron');
+    return (field?.options || []).some((o) => o.value === chosen && o.beta) ? { text: field.betaHint, warn: true } : null;
+  }
   if (path === 'referenceData.applicableValueSource') return applicableValueStatusText(applicableValueStatus, plantMissingForApplicableValues());
   if (!eosHorizonHint) return null;
   if (path === 'optimizer.eosControlHorizonMaxHours') return { text: eosHorizonHint.text, warn: eosHorizonHint.slow === true };

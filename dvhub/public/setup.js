@@ -104,18 +104,13 @@ function resolveSetupManufacturer(state) {
   return String(resolveWizardValue(state, 'manufacturer', '') || 'victron');
 }
 
-// Der Assistent bietet alle Profile an (`setup.options`), die Einstellungen nur
-// die für den Update-Kanal (`options`).
+// Liste, „(Beta)“ im Namen und der Hinweis kommen vom Server, wie in den Einstellungen.
 function setupManufacturerOptions(field) {
-  const list = field?.setup?.options?.length ? field.setup.options
-    : (field?.options?.length ? field.options : [{ value: 'victron', label: 'Victron' }]);
-  return list.map((o) => ({ ...o, label: o.beta ? `${o.label} (Beta)` : o.label }));
+  return field?.options?.length ? field.options : [{ value: 'victron', label: 'Victron' }];
 }
 
 function setupBetaHint(field, manufacturer) {
-  return setupManufacturerOptions(field).some((o) => o.value === manufacturer && o.beta)
-    ? 'Beta: noch nicht an echter Hardware getestet. Bitte nach dem Speichern prüfen, ob die Werte stimmen.'
-    : '';
+  return setupManufacturerOptions(field).some((o) => o.value === manufacturer && o.beta) ? (field.betaHint || '') : '';
 }
 
 // Was der Assistent speichert. Victron und vorhandene Configs wie bisher. Bei
