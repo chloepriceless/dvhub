@@ -3815,7 +3815,7 @@
         "label": "Feste Vergütung gilt ab",
         "type": "date",
         "empty": "delete",
-        "help": "Nur für die Historie: Davor rechnet sie mit dem Börsenpreis. Leer = für die ganze Historie, denn eine EEG-Vergütung gilt ab Inbetriebnahme 20 Jahre. Eintragen, wenn du aus der Direktvermarktung gewechselt bist."
+        "help": "Davor zählt der Börsenpreis, in der Historie und im Planer. Leer = für die ganze Historie, denn eine EEG-Vergütung gilt ab Inbetriebnahme 20 Jahre. Eintragen, wenn du aus der Direktvermarktung gewechselt bist."
       },
       {
         "section": "schedule",

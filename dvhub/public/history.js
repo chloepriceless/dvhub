@@ -488,7 +488,7 @@ function renderKpis(summary) {
   const premiumVisible = view === 'week' || view === 'month' || view === 'year' || view === 'all';
   const dvVisible = view === 'all'
     || ((view === 'week' || view === 'month' || view === 'year')
-        && (kpis?.dvRevenueEur != null || kpis?.hypFullFeedInEur != null));
+        && (kpis?.dvRevenueEur != null || kpis?.hypFullFeedInEur != null || kpis?.fixedFeedIn != null));
   const cardVisible = premiumVisible || dvVisible;
 
   const dvCard = document.getElementById('historyDvCard');
@@ -501,10 +501,15 @@ function renderKpis(summary) {
 
   // Mit fester Vergütung im Zeitraum stammt der Erlös nicht (nur) von der Börse: neutrale Beschriftung.
   const fixedFeedIn = !!kpis?.fixedFeedIn;
+  // Rein fest vergütet: Der Server schickt keine Werte der Direktvermarktung, also auch keine Spalten dafür.
+  const onlyFixed = fixedFeedIn && kpis.dvRevenueEur == null;
+  for (const id of ['historyDvPremiumSection', 'historyDvHypSection', 'historyDvCompareSection', 'historyDvPremiumEurRow',
+    'historyDvPremiumRateRow', 'historyDvCombinedRateRow', 'historyDvMarketValueRow', 'historyDvApplicableRow']) setHidden(id, onlyFixed);
   setText('historyDvCardTitle', fixedFeedIn ? 'Einspeisung' : 'Direktvermarktung');
-  setText('historyDvCardSub', fixedFeedIn ? 'Feste Einspeisevergütung' : 'Einspeisevergütung durch DV');
+  setText('historyDvCardSub', fixedFeedIn ? (onlyFixed ? fixedFeedInText(kpis.fixedFeedIn) : 'Feste Einspeisevergütung') : 'Einspeisevergütung durch DV');
   setText('historyDvActualLabel', fixedFeedIn ? 'Tatsächlich' : 'Tatsächlich (DV)');
   setText('historyDvSpotRevenueLabel', fixedFeedIn ? 'Einspeiseerlös' : 'Börsenerlös');
+  setText('historyDvPriceTitle', `Monatsverlauf: Marktwert Solar vs. erzielter ${fixedFeedIn ? 'Einspeisesatz' : 'Börsenpreis'}`);
   setText('historyDvSpotRateLabel', fixedFeedIn ? '∅ Einspeisung ct/kWh' : '∅ Börse ct/kWh');
 
   // --- Column 1: Marktprämie (Berechnungs-Komponenten) ---
@@ -542,10 +547,11 @@ function renderKpis(summary) {
     //  - ⌀ kombiniert: effektiver ct/kWh inkl. Netzbetreiber-Marktprämie.
     const dvExportKwh = Number(kpis?.exportKwh || 0);
     const spotRevenueEur = Number(kpis?.exportRevenueEur || 0);
-    const spotRateCtKwh = dvExportKwh > 0 ? (spotRevenueEur / dvExportKwh) * 100 : null;
+    const spotRateCtKwh = hasFiniteNumber(kpis?.fixedFeedInCtKwh) ? Number(kpis.fixedFeedInCtKwh)
+      : dvExportKwh > 0 ? (spotRevenueEur / dvExportKwh) * 100 : null;
 
     // Effektive DV-Zahlen: genau die Werte des Servers (M34, eine Rechnung für alle Anzeigen).
-    const effDvRevenueEur = hasFiniteNumber(kpis?.dvRevenueEur) ? Number(kpis.dvRevenueEur) : null;
+    const effDvRevenueEur = onlyFixed ? spotRevenueEur : (hasFiniteNumber(kpis?.dvRevenueEur) ? Number(kpis.dvRevenueEur) : null);
     const effDvRevenueCtKwh = hasFiniteNumber(kpis?.dvRevenueCtKwh) ? Number(kpis.dvRevenueCtKwh) : null;
     const effMarketPremiumEur = hasFiniteNumber(kpis?.marketPremiumEur) ? Number(kpis.marketPremiumEur) : null;
     const effMarketPremiumCtKwh = hasFiniteNumber(kpis?.marketPremiumCtKwh) ? Number(kpis.marketPremiumCtKwh) : null;

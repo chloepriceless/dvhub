@@ -31,7 +31,8 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
   Preiszeitraum. Ohne Eintrag rechnet DVhub wie bisher.
 - Feste Einspeisevergütung: Der Satz ist jetzt einstellbar („Feste Einspeisevergütung (ct/kWh)“, zum Beispiel 28,74), mit „gilt ab“. Historie und
   „Erlös heute“ rechnen damit statt mit dem Börsenpreis, und nach einer Änderung rechnet die Historie die gespeicherten Monate neu. Ohne
-  eingetragenen Satz und in der Direktvermarktung ändert sich nichts. (#49)
+  eingetragenen Satz und in der Direktvermarktung ändert sich nichts. Auch der Planer beachtet jetzt das Datum. Die Apps zeigen für fest
+  vergütete Zeiträume „Einspeisevergütung“ statt „Direktvermarktung“. (#49)
 
 ### Not-Halt
 - Der Not-Halt sperrt sofort, auch wenn ein Gerät nicht antwortet.

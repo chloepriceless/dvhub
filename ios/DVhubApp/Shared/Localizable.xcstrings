@@ -1850,6 +1850,16 @@
         }
       }
     },
+    "Beim ersten Mal kann das ein paar Minuten dauern." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The first time this can take a few minutes."
+          }
+        }
+      }
+    },
     "Beispielanlage mit Beispielwerten" : {
       "localizations" : {
         "en" : {
@@ -2959,16 +2969,6 @@
         }
       }
     },
-    "Beim ersten Mal kann das ein paar Minuten dauern." : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "The first time this can take a few minutes."
-          }
-        }
-      }
-    },
     "Die Abfahrt muss in der Zukunft liegen." : {
       "localizations" : {
         "en" : {
@@ -3837,6 +3837,36 @@
         }
       }
     },
+    "Einspeisevergütung" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Feed-in tariff"
+          }
+        }
+      }
+    },
+    "Einspeisevergütung Akku" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Feed-in tariff, battery"
+          }
+        }
+      }
+    },
+    "Einspeisevergütung Solar" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Feed-in tariff, solar"
+          }
+        }
+      }
+    },
     "Einspeisung" : {
       "localizations" : {
         "en" : {
@@ -3973,6 +4003,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Removing only deletes the credentials on this device. Delete the pairing itself in DVhub under “Handy-App”."
+          }
+        }
+      }
+    },
+    "Entgangene Vergütung" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lost feed-in revenue"
           }
         }
       }
@@ -10342,6 +10382,16 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "at the average market price"
+          }
+        }
+      }
+    },
+    "zum mittleren Einspeisesatz" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "at the average feed-in rate"
           }
         }
       }

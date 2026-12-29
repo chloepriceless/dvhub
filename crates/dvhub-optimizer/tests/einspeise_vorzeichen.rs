@@ -227,3 +227,70 @@ fn wertgrundlage_auch_wenn_nur_ein_weiteres_auto_einen_hoechst_ladestand_hat() {
         assert_eq!(!evi.is_null(), want, "Höchst-Ladestand Auto 2 {extra_max:?}: Wertgrundlage {evi}");
     }
 }
+
+/// Issue #49: Ein ausdrücklich eingetragener fester Satz geht beiden Planern vor dem anzulegenden Wert; vor dem
+/// „gilt ab“-Tag zählt der Börsenpreis. Ohne eingetragenen Satz bleibt alles beim Alten.
+#[test]
+fn fester_satz_gilt_im_planer_ab_dem_eingetragenen_tag() {
+    // Die Preise der Aufnahme beginnen zwei Stunden vor Mitternacht und enden vor der nächsten: „ab heute“ trifft beide Seiten
+    // der Grenze im internen Planer, „ab morgen“ lässt den ganzen EOS-Lauf beim Börsenpreis.
+    fester_satz_ab(0, "fixed");
+    fester_satz_ab(1, "spot");
+}
+
+fn fester_satz_ab(tage: i64, grundlage: &str) {
+    use dvhub_optimizer::cost_model::enrich_price_slots_with_costs;
+    let (engine, now, soc, mut fc) = engine_and_forecast();
+    let spot = alternate_prices(&mut fc);
+    let zone = "Europe/Berlin";
+    let tag = dvhub_types::zones::add_days(&dvhub_types::zones::local_date(now, zone), tage).unwrap();
+    let ab = dvhub_types::zones::local_midnight(&tag, zone).unwrap().0;
+    let cfg = json!({"schedule": {"timezone": zone}, "optimizer": {"eosProxy": {"enabled": true},
+                     "tariff": {"feedInMode": "fixed", "feedInCtKwh": 28.74, "feedInValidFrom": tag}},
+                     "userEnergyPricing": {"applicableValueOverrideCtKwh": 9.1}});
+    let soll = |ms: i64, ct: f64| {
+        if ct < 0.0 {
+            0.0
+        } else if ms < ab {
+            ct
+        } else {
+            28.74
+        }
+    };
+
+    let slots: Vec<dvhub_optimizer::forecast_normalizer::Slot> = spot
+        .iter()
+        .map(|(ms, ct)| dvhub_optimizer::forecast_normalizer::Slot { ts: *ms as f64, ct_kwh: Some(*ct), ..Default::default() })
+        .collect();
+    let price = |_: f64, ct: Option<f64>, _: &Value, _: &str| ct;
+    for (s, (ms, ct)) in enrich_price_slots_with_costs(&slots, &cfg, Some(9.1), &price).iter().zip(&spot) {
+        assert_eq!(s.feed_in_ct_kwh, Some(soll(*ms, *ct)), "interner Planer {}", iso(*ms));
+    }
+    let ohne_satz = json!({"optimizer": {"tariff": {"feedInMode": "fixed"}}});
+    let alt = enrich_price_slots_with_costs(&slots, &ohne_satz, Some(9.1), &price);
+    assert!(alt.iter().all(|s| matches!(s.feed_in_ct_kwh, Some(x) if x == 0.0 || x == 9.1)));
+
+    let mut state = json!({"victron": {"soc": soc}, "optimizer": {"eos": {"flavor": "ohmrakel42", "supported": true}}});
+    let inp = PushInput { now_ms: now as f64, forecast_service: true, forecast: Ok(fc), stored_rows: None, outlook_current: None };
+    let mut mem = BridgeMem::new(now as f64);
+    let mut eos = |m: &str, p: &str, b: Option<Value>| {
+        let r = engine.handle(m, p, b, now);
+        (r.status, r.body.map(|b| b.to_string()).unwrap_or_default())
+    };
+    let res = push_once(&mut mem, &cfg, &mut state, &inp, &Deps { premium: false, extra_max: None }, &mut eos, &mut Vec::new());
+    assert_eq!(res["ok"], json!(true), "Push {res}");
+    assert_eq!(state["optimizer"]["eosFeedInBasis"]["feedIn"], json!(grundlage), "ab {tag}");
+    let mut s = Map::new();
+    s.insert("battery1".into(), json!(soc));
+    let task = engine.task(&s, now).unwrap();
+    let mut slots = 0;
+    let reihe = ["feed_in_tariff_per_wh", "tail_feed_in_tariff_per_wh"].map(|k| find(&task.kernel, k).unwrap().as_array().unwrap());
+    for (i, t) in reihe.into_iter().flatten().enumerate() {
+        let ms = task.grid.slot_start_s(i as i64) * 1000;
+        let Some(ct) = spot.get(&ms) else { continue };
+        let t: f64 = t.as_str().unwrap().parse().unwrap();
+        assert!((t * 100_000.0 - soll(ms, *ct)).abs() < 1e-6, "EOS {}: {t} statt {}", iso(ms), soll(ms, *ct));
+        slots += 1;
+    }
+    assert!(slots >= 40, "nur {slots} Slots verglichen");
+}

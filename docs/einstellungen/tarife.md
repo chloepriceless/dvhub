@@ -208,13 +208,18 @@ Ermäßigung) weiter. Dann trägst du hier nichts ein.
 ### Feste Einspeisevergütung (ct/kWh)
 
 - **Konfig-Pfad:** `optimizer.tariff.feedInCtKwh`, 0 bis 100
-- Dein Satz laut Abrechnung des Netzbetreibers. Planer und Historie rechnen mit demselben Wert. Trägst du den Satz in
-  der Oberfläche ein, speichert sie den angezeigten Modus „Fest“ mit. Über die Schnittstelle setzt du beides.
+- Dein Satz laut Abrechnung des Netzbetreibers. Planer, Historie, „Erlös heute“ und die Karten der Historie rechnen mit
+  demselben Wert. Er geht auch vor einem von Hand eingetragenen anzulegenden Wert. Änderst du den Satz oder sein Datum in
+  der Oberfläche, speichert sie den angezeigten Modus „Fest“ mit. Über die Schnittstelle setzt du beides.
 - Die Historie rechnet jede Viertelstunde ungerundet und rundet erst die Summe. Änderst du den Satz, rechnet sie alle
   Monate und Jahre neu.
-- Mit fester Vergütung gibt es keine Marktprämie, und der Vergleich „Netto DV-Vorteil“ entfällt.
+- Zur festen Vergütung gibt es keine Marktprämie. War der ganze Zeitraum fest vergütet, zeigt die Historie nur die
+  Einspeisevergütung. Liegt ein Wechsel aus der Direktvermarktung darin, bleiben Marktprämie und Vergleichswerte
+  stehen, nur „DV-Mehrerlös“, „DV-Kosten“ und „Netto DV-Vorteil“ entfallen.
 - **Negative Börsenpreise:** Kürzt § 51 EEG deine Anlage (nach Inbetriebnahme und Größe in „Meine Anlage“), zählt die
   Einspeisung in diesen Zeiten 0 ct. Sonst gilt der feste Satz weiter.
+- **Fehlt ein Börsenpreis:** Ohne § 51-Kürzung zählt der feste Satz trotzdem. Mit Kürzung ist offen, ob es Geld gab, und
+  die Viertelstunde zählt als „Preis fehlt“.
 - **Vorgabe:** leer. Der Planer nimmt dann 7,78 ct, die Historie den Börsenpreis.
 - **Beispiel:** 28,74 ct/kWh.
 
@@ -222,7 +227,8 @@ Ermäßigung) weiter. Dann trägst du hier nichts ein.
 ### Feste Vergütung gilt ab
 
 - **Konfig-Pfad:** `optimizer.tariff.feedInValidFrom` (JJJJ-MM-TT)
-- Nur für die Historie: Davor rechnet sie mit dem Börsenpreis. Der Planer nimmt den Satz sofort.
+- Davor zählt der Börsenpreis, in der Historie und im Planer. Der Tag beginnt um Mitternacht in der eingestellten
+  Zeitzone der Anlage.
 - **Vorgabe:** leer = für die ganze Historie, denn eine EEG-Vergütung gilt ab Inbetriebnahme 20 Jahre.
 - Trag den Tag ein, wenn du aus der Direktvermarktung in die feste Vergütung gewechselt bist.
 

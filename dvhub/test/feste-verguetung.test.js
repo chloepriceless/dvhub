@@ -28,6 +28,14 @@ test('Satz eintragen speichert den angezeigten Modus „Fest“ mit', () => {
   assert.deepEqual(save({}, { [RATE]: '28.74' }), { feedInCtKwh: 28.74, feedInMode: 'fixed' });
 });
 
+test('Nur das Datum ändern speichert „Fest“ ebenfalls mit', () => {
+  const FROM = 'optimizer.tariff.feedInValidFrom';
+  assert.deepEqual(save({ optimizer: { tariff: { feedInCtKwh: 9 } } }, { [FROM]: '2026-04-16' }),
+    { feedInCtKwh: 9, feedInValidFrom: '2026-04-16', feedInMode: 'fixed' });
+  // Ohne Satz gibt es nichts, was ab dem Datum gelten könnte.
+  assert.deepEqual(save({}, { [FROM]: '2026-04-16' }), { feedInValidFrom: '2026-04-16' });
+});
+
 test('Ohne Eingabe wird nichts festgeschrieben, auch kein Modus zu einem alten Satz', () => {
   assert.equal(save({}), undefined);
   assert.deepEqual(save({ optimizer: { tariff: { feedInCtKwh: 9 } } }), { feedInCtKwh: 9 });
@@ -62,7 +70,7 @@ function historyPage() {
   sandbox.globalThis = sandbox;
   vm.createContext(sandbox);
   try { vm.runInContext(read('../public/history.js'), sandbox); } catch { /* Bootstrap braucht einen Browser */ }
-  return { render: sandbox.renderKpis, text: (id) => sandbox.document.getElementById(id).textContent };
+  return { render: sandbox.renderKpis, text: (id) => sandbox.document.getElementById(id).textContent, hidden: (id) => sandbox.document.getElementById(id).hidden };
 }
 
 const month = (kpis) => ({ view: 'month', kpis: { exportKwh: 100, exportRevenueEur: 28.74, dvRevenueEur: 28.74, ...kpis },
@@ -80,4 +88,18 @@ test('Historie-Karte nennt den festen Satz statt Börse und Direktvermarktung', 
   assert.equal(page.text('historyDvCardTitle'), 'Direktvermarktung');
   assert.equal(page.text('historyDvSpotRevenueLabel'), 'Börsenerlös');
   assert.match(page.text('historyPremiumHint'), /Inbetriebnahme/);
+});
+
+test('Rein feste Vergütung: Karte ohne Marktprämie und Vergleich', () => {
+  const page = historyPage();
+  page.render(month({ fixedFeedIn: { ctKwh: 28.74, validFrom: null, exportKwh: 100 }, fixedFeedInCtKwh: 28.74, dvRevenueEur: null,
+    exportPvRevenueEur: 28.74, exportPvCtKwh: 28.74 }));
+  assert.equal(page.text('historyKpiDvRevenue').replace(/\s/g, ' '), '28,74 €');
+  assert.match(page.text('historyKpiDvSpotPv'), /28,74/);
+  assert.equal(page.hidden('historyDvPremiumSection'), true);
+  assert.equal(page.hidden('historyDvHypSection'), true);
+  assert.equal(page.hidden('historyDvCompareSection'), true);
+  page.render(month({ marketPremiumEur: 1 }));
+  assert.equal(page.hidden('historyDvPremiumSection'), false);
+  assert.equal(page.hidden('historyDvCompareSection'), false);
 });

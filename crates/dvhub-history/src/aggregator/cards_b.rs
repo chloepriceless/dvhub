@@ -73,7 +73,8 @@ impl VizAggregator {
         if view != "day" {
             return ApiResponse::err(400, "view not supported (ledger is day-only)");
         }
-        let key = format!("ledger:{view}:{date}");
+        let feed_in = crate::feed_in::FeedIn::from_config(&self.cfg());
+        let key = format!("ledger{}:{view}:{date}", feed_in.cache_tag());
         if let Some(h) = self.hit(&key) {
             return h;
         }
@@ -120,11 +121,17 @@ impl VizAggregator {
                 };
                 let rev = round3(super::num_or0(row.get("expected_profit_eur")));
                 total += rev;
+                // Verkauf: Wert der Einspeisung (Issue #49), sonst Börsenpreis.
+                let market = row.get("price_ct_kwh").filter(|v| !v.is_null()).map(|v| super::num_or0(Some(v)));
+                let ct = match crate::jsv::parse_ms(&ts(row)) {
+                    Some(ms) if action == "sell" => feed_in.price_alone(ms, market).ct,
+                    _ => market,
+                };
                 json!({
                     "ts": ts(row),
                     "action": action,
                     "kwh": jn(round3(imp.max(exp) / 1000.0)),
-                    "priceCt": jn(round3(super::num_or0(row.get("price_ct_kwh")))),
+                    "priceCt": jn(round3(ct.unwrap_or(0.0))),
                     "revenueEur": jn(rev),
                 })
             })

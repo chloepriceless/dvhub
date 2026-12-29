@@ -4081,10 +4081,11 @@ function syncRenderedFieldsToDraft() {
     if (parsed && parsed.action === 'delete') deletePath(next, field.path);
     else setPath(next, field.path, parsed);
   }
-  // Wer einen festen Einspeisesatz einträgt, meint den angezeigten Modus „Fest“. Ohne diesen Schritt bliebe der Modus
-  // ungespeichert, und die Historie rechnete weiter mit dem Börsenpreis (sie verlangt den Modus ausdrücklich, Issue #49).
-  const rate = getPath(next, 'optimizer.tariff.feedInCtKwh');
-  if (typeof rate === 'number' && rate !== getPath(currentRawConfig, 'optimizer.tariff.feedInCtKwh')
+  // Wer am festen Einspeisesatz oder seinem Datum etwas ändert, meint den angezeigten Modus „Fest“. Ohne diesen Schritt
+  // bliebe der Modus ungespeichert, und die Historie rechnete weiter mit dem Börsenpreis (sie verlangt den Modus
+  // ausdrücklich, Issue #49).
+  const changed = (key) => (getPath(next, `optimizer.tariff.${key}`) ?? '') !== (getPath(currentRawConfig, `optimizer.tariff.${key}`) ?? '');
+  if (typeof getPath(next, 'optimizer.tariff.feedInCtKwh') === 'number' && (changed('feedInCtKwh') || changed('feedInValidFrom'))
     && getPath(next, 'optimizer.tariff.feedInMode') === undefined) setPath(next, 'optimizer.tariff.feedInMode', 'fixed');
   currentDraftConfig = next;
   return next;

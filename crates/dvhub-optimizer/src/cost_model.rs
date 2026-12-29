@@ -6,11 +6,12 @@
 //! * [`enrich_price_slots_with_costs`] – Bezugspreis aus derselben Quelle wie Oberfläche und EOS-Brücke
 //!   (`resolveUserImportPriceCtKwhForSlot`, hier als Rückruf: im Dienst der Port `TariffModel`, umgesetzt in `dvhub-prices`), sonst Spot;
 //!   Einspeisung nur aus `optimizer.tariff.feedInMode` (`spot`, Groß-/Kleinschreibung egal), sonst fest
-//!   (Anzulegender Wert bzw. `optimizer.tariff.feedInCtKwh`, Vorgabe 7,78).
+//!   (eingetragener Satz [`FixedFeedIn`], sonst anzulegender Wert, sonst `optimizer.tariff.feedInCtKwh`, Vorgabe 7,78).
 //! * [`to_eos_strompreis_array`] – Stundenmittel in €/Wh.
 
 use crate::forecast_normalizer::Slot;
 use crate::jsv::{num, round, to_js_string, to_number};
+use dvhub_config::fixed_feed_in::FixedFeedIn;
 use serde_json::{Value, json};
 
 /// `a ?? d` für Zahlen aus der Config (`undefined`/`null` → Vorgabe, sonst `Number`-Semantik der Rechnung).
@@ -95,12 +96,21 @@ pub fn enrich_price_slots_with_costs(
     let pricing = cfg.get("userEnergyPricing").filter(|v| !v.is_null()).unwrap_or(&empty);
     let tz_v = cfg.pointer("/optimizer/timezone").filter(|v| crate::jsv::truthy(Some(v)));
     let tz = tz_v.map_or_else(|| "Europe/Berlin".to_string(), |v| to_js_string(Some(v)));
+    // Ein ausdrücklich eingetragener fester Satz geht vor dem anzulegenden Wert; vor seinem „gilt ab“-Tag zählt der Börsenpreis
+    // (Issue #49).
+    let fixed = FixedFeedIn::from_config(cfg);
+    let feed_in = |ts: f64, spot: f64| match &fixed {
+        Some(_) if spot < 0.0 => 0.0,
+        Some(f) if spot.is_finite() && !f.applies_at(ts as i64) => spot,
+        Some(f) => f.ct,
+        None => feed_in_ct_kwh(spot, cfg, applicable_value_ct_kwh),
+    };
     slots
         .iter()
         .map(|s| {
             let spot = s.ct_kwh.unwrap_or(f64::NAN);
             let import = import_price(s.ts, s.ct_kwh, pricing, &tz).filter(|x| x.is_finite()).unwrap_or(spot);
-            Slot { import_ct_kwh: Some(import), feed_in_ct_kwh: Some(feed_in_ct_kwh(spot, cfg, applicable_value_ct_kwh)), ..s.clone() }
+            Slot { import_ct_kwh: Some(import), feed_in_ct_kwh: Some(feed_in(s.ts, spot)), ..s.clone() }
         })
         .collect()
 }

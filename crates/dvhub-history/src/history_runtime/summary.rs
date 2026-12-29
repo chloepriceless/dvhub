@@ -42,12 +42,13 @@ impl HistoryRuntime {
         let exclude = args.exclude_estimated;
         let av = self.resolve_applicable_values(&r).await;
         let plants = r.pricing.get("pvPlants");
-        let neg_rule = feed_in::neg_price_rule(plants);
+        let optimizer = (d.optimizer)();
+        let feed_in = FeedIn::new(FixedFeedIn::from_optimizer(&optimizer, &(d.time_zone)()), plants);
+        let neg_rule = feed_in.neg_rule.clone();
         let smv = args.solar_market_values.clone().filter(|v| truthy(Some(v))).unwrap_or_else(|| (d.solar_summary)(r.year_of_date));
         let smv_monthly = smv.get("monthlyCtKwhByMonth").filter(|v| truthy(Some(v))).cloned().unwrap_or(json!({}));
-        let optimizer = (d.optimizer)();
         let hour_based = neg_rule.hour_based();
-        let mut c = new_calc(d, view, &r, &av, &neg_rule, &smv_monthly, &optimizer);
+        let mut c = new_calc(d, view, &r, &av, feed_in, &smv_monthly, &optimizer);
         let curtail_sections = self.process_slots(&mut c, &r, view, hour_based).await?;
 
         let (detail, mut kpis) = finish_kpi_totals(&mut c, &neg_rule, view);
@@ -85,8 +86,8 @@ impl HistoryRuntime {
         )
         .await;
         recompute_dv_revenue(&mut kpis, view);
-        if let Some(fixed) = c.fixed_feed_in.as_ref() {
-            apply_fixed_feed_in(&mut kpis, &slots, fixed);
+        if let Some(fixed) = &c.feed_in.fixed {
+            apply_fixed_feed_in(view, &mut kpis, &mut meta, &mut rows, fixed);
         }
         self.apply_curtailment_estimate(&mut kpis, view, &r, curtail_sections.as_ref()).await;
         self.apply_battery_soc_edges(&mut kpis, nominal, &r, &c).await;
@@ -511,7 +512,7 @@ fn new_calc<'a>(
     view: &str,
     r: &Resolved,
     av: &AppliedValues,
-    neg_rule: &NegPriceRule,
+    feed_in: FeedIn,
     smv_monthly: &Value,
     optimizer: &Value,
 ) -> Calc<'a> {
@@ -531,14 +532,14 @@ fn new_calc<'a>(
         range: range.clone(),
         pricing: pricing.clone(),
         tariff: tariff.clone(),
-        neg_rule: neg_rule.clone(),
+        neg_rule: feed_in.neg_rule.clone(),
         ev_full,
         ev_partial,
         weighted_av,
         smv_monthly: smv_monthly.clone(),
         pv_cost,
         battery_cost,
-        fixed_feed_in: FixedFeedIn::from_optimizer(Some(optimizer)),
+        feed_in,
         stages,
         capacity_fallback,
         consecutive_neg_hours: 0.0,
@@ -572,6 +573,8 @@ fn new_calc<'a>(
 fn finish_kpi_totals(c: &mut Calc<'_>, neg_rule: &NegPriceRule, view: &str) -> (TariffSums, Obj) {
     let detail = std::mem::take(&mut c.detail_sums);
     let mut kpis = std::mem::take(&mut c.kpi);
+    // Sätze mit fester Vergütung aus den ungerundeten Summen (wie in `finalize_aggregate_sums`).
+    let exact = kpis.contains_key(feed_in::FIXED_KWH).then(|| kpis.clone());
     finalize_aggregate_sums(&mut kpis, None, false);
     if let Some(Value::Object(src)) = kpis.get("fixedCompareSources").cloned() {
         let list: Vec<Value> = src
@@ -602,15 +605,19 @@ fn finish_kpi_totals(c: &mut Calc<'_>, neg_rule: &NegPriceRule, view: &str) -> (
         "eegExtensionMonthsVlv",
         if view == "year" { jn(round2(num0(extension_from_vollast(vlv).get("accruedMonths")))) } else { Value::Null },
     );
-    let wek = n0(&kpis, "exportKwh");
-    let wer = n0(&kpis, "exportRevenueEur");
+    let sums = exact.as_ref().unwrap_or(&kpis);
+    let wek = n0(sums, "exportKwh");
+    let wer = n0(sums, "exportRevenueEur");
     set(&mut kpis, "avgSpotPriceCtKwh", if wek > 0.0 { jn(round2((wer / wek) * 100.0)) } else { Value::Null });
     set(&mut kpis, "avgSpotPriceBasis", json!(view));
     for k in ["exportPvRevenueEur", "exportBatteryRevenueEur", "exportPvValuedKwh", "exportBatteryValuedKwh"] {
         let v = round2(n0(&kpis, k));
         setn(&mut kpis, k, v);
     }
-    let rate = |k: &Obj, rev: &str, kwh: &str| if n0(k, kwh) > 0.0 { jn(round2((n0(k, rev) / n0(k, kwh)) * 100.0)) } else { Value::Null };
+    let rate = |k: &Obj, rev: &str, kwh: &str| {
+        let k = exact.as_ref().unwrap_or(k);
+        if n0(k, kwh) > 0.0 { jn(round2((n0(k, rev) / n0(k, kwh)) * 100.0)) } else { Value::Null }
+    };
     let v = rate(&kpis, "exportPvRevenueEur", "exportPvValuedKwh");
     set(&mut kpis, "exportPvCtKwh", v);
     let v = rate(&kpis, "exportBatteryRevenueEur", "exportBatteryValuedKwh");
@@ -683,19 +690,57 @@ fn recompute_dv_revenue(kpis: &mut Obj, view: &str) {
     }
 }
 
-/// Feste Einspeisevergütung im Zeitraum (Issue #49): Satz und Menge ausweisen. Der Vergleich „lohnt sich die
-/// Direktvermarktung?“ entfällt, denn der Erlös stammt nicht (nur) aus ihr.
-fn apply_fixed_feed_in(kpis: &mut Obj, slots: &[Obj], fixed: &FixedFeedIn) {
-    let mut kwh = None;
-    for s in slots.iter().filter(|s| s.contains_key(feed_in::SLOT_FIELD)) {
-        *kwh.get_or_insert(0.0) += n0(s, "exportKwh");
+/// Feste Einspeisevergütung im Zeitraum (Issue #49): Satz und Menge ausweisen. War alles fest vergütet, gibt es weder
+/// Marktprämie noch einen Vergleich mit der Direktvermarktung: Diese Felder bleiben leer, denn an ihnen erkennen Apps und
+/// Oberfläche die Direktvermarktung. Ein gemischter Zeitraum behält sie, nur „lohnt sich die Direktvermarktung?“ entfällt.
+fn apply_fixed_feed_in(view: &str, kpis: &mut Obj, meta: &mut Obj, rows: &mut [Obj], fixed: &FixedFeedIn) {
+    for row in rows.iter_mut() {
+        if feed_in::only_fixed(row) {
+            for k in ["marketPremiumEur", "marketPremiumCtKwh"] {
+                set(row, k, Value::Null);
+            }
+        }
+        for k in [feed_in::FIXED_KWH, feed_in::BEFORE_KWH] {
+            row.shift_remove(k);
+        }
     }
+    let kwh = kpis.shift_remove(feed_in::FIXED_KWH);
+    let before = kpis.shift_remove(feed_in::BEFORE_KWH);
     let Some(kwh) = kwh else { return };
-    let mut info = as_obj(fixed.to_json());
-    setn(&mut info, "exportKwh", round2(kwh));
+    let mut info = as_obj(feed_in::fixed_to_json(fixed));
+    set(&mut info, "exportKwh", kwh);
     set(kpis, "fixedFeedIn", Value::Object(info));
     for k in ["dvExcessEur", "dvCostEur", "dvNetAdvantageEur"] {
         set(kpis, k, Value::Null);
+    }
+    if before.is_some() {
+        return;
+    }
+    for k in [
+        "dvRevenueEur",
+        "dvRevenueCtKwh",
+        "hypFullFeedInCtTotal",
+        "hypSurplusFeedInCtTotal",
+        "hypFullFeedInEur",
+        "hypSurplusFeedInEur",
+        "hypFullFeedInCtKwh",
+        "hypSurplusFeedInCtKwh",
+        "awFullCtKwh",
+        "awPartialCtKwh",
+        "marketPremiumEur",
+        "marketPremiumCtKwh",
+        "marketPremium",
+        "weightedApplicableValueCtKwh",
+        "periodMarketValueCtKwh",
+        "annualMarketValueCtKwh",
+    ] {
+        set(kpis, k, Value::Null);
+    }
+    set(meta, "marketPremium", Value::Null);
+    if view != "day" {
+        // Durchschnittssatz: Daran erkennen die Apps den rein fest vergüteten Zeitraum.
+        let average = cp(kpis, "avgSpotPriceCtKwh");
+        set(kpis, "fixedFeedInCtKwh", average);
     }
 }
 

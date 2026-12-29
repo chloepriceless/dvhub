@@ -1003,6 +1003,8 @@ main.page .chart-panel.hist-group.history-dv-card-hidden { display: none; }
   border: 1px solid var(--glass-brd); box-shadow: var(--shadow-md);
 }
 /* Die Trennlinie zwischen Abschnitten entfällt, jede Kachel hat ihren Rahmen. */
+/* Spalten ohne Inhalt (rein feste Einspeisevergütung); die Anzeige-Art darüber schlägt sonst das hidden-Attribut. */
+.hist-group .dv-section[hidden] { display: none; }
 .hist-group .dv-section + .dv-section { border: 1px solid var(--glass-brd); }
 .hist-group .dv-section::after {
   content: ''; position: absolute; left: 20px; right: 20px; top: 0;

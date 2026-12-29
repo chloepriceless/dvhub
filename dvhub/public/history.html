@@ -300,7 +300,7 @@
             <div id="historyDvActualLabel" class="dv-label">Tats&auml;chlich (DV)</div>
             <div id="historyKpiDvRevenue" class="dv-value">-</div>
             <div class="calc-row-line"><span id="historyDvSpotRevenueLabel">B&ouml;rsenerl&ouml;s</span><strong id="historyKpiDvSpotRevenue">-</strong></div>
-            <div class="calc-row-line"><span>+ Marktpr&auml;mie</span><strong id="historyKpiDvMarketPremiumEur">-</strong></div>
+            <div id="historyDvPremiumEurRow" class="calc-row-line"><span>+ Marktpr&auml;mie</span><strong id="historyKpiDvMarketPremiumEur">-</strong></div>
             <div class="calc-row-line"><span id="historyDvSpotRateLabel">&empty;&nbsp;B&ouml;rse ct/kWh</span><strong id="historyKpiDvSpotRate">-</strong></div>
             <!-- Börsenerlös je Einspeisequelle: der Speicher entlädt gezielt in
                  teure Stunden, die PV speist in die billigen — der gemeinsame
@@ -308,15 +308,15 @@
                  Quelle, Nenner sind nur die bepreisten kWh. -->
             <div class="calc-row-line is-sub" title="Einspeisung aus dem Speicher (Akku→Netz): Börsenerlös und erlöster Satz je kWh"><span>davon Speicher</span><strong id="historyKpiDvSpotBattery">-</strong></div>
             <div class="calc-row-line is-sub" title="Einspeisung direkt aus der PV (PV→Netz): Börsenerlös und erlöster Satz je kWh"><span>davon PV direkt</span><strong id="historyKpiDvSpotPv">-</strong></div>
-            <div class="calc-row-line"><span>+ Marktpr&auml;mie ct/kWh</span><strong id="historyKpiDvMarketPremiumRate">-</strong></div>
-            <div class="calc-row-line"><span>&empty;&nbsp;kombiniert ct/kWh</span><strong id="historyKpiDvRevenueRate">-</strong></div>
-            <div class="calc-row-line"><span id="historyKpiDvMarketValueLabel">Tats&auml;chlicher Monatsmarktwert</span><strong id="historyKpiDvMarketValue">-</strong></div>
-            <div class="calc-row-line"><span>Anzulegender Wert</span><strong id="historyKpiDvApplicableValue">-</strong></div>
+            <div id="historyDvPremiumRateRow" class="calc-row-line"><span>+ Marktpr&auml;mie ct/kWh</span><strong id="historyKpiDvMarketPremiumRate">-</strong></div>
+            <div id="historyDvCombinedRateRow" class="calc-row-line"><span>&empty;&nbsp;kombiniert ct/kWh</span><strong id="historyKpiDvRevenueRate">-</strong></div>
+            <div id="historyDvMarketValueRow" class="calc-row-line"><span id="historyKpiDvMarketValueLabel">Tats&auml;chlicher Monatsmarktwert</span><strong id="historyKpiDvMarketValue">-</strong></div>
+            <div id="historyDvApplicableRow" class="calc-row-line"><span>Anzulegender Wert</span><strong id="historyKpiDvApplicableValue">-</strong></div>
           </div>
           <!-- 3: Hypothetisch (EEG-Festvergütung) — zeigt was du bekommen würdest
                wenn du in EEG-Festvergütung wärst statt in der Direktvermarktung.
                Pro Szenario: Euro-Summe + Rate × kWh-Basis als Sub-Info. -->
-          <div class="dv-section">
+          <div class="dv-section" id="historyDvHypSection">
             <div class="dv-label">Hypothetisch (EEG-Festverg&uuml;tung)</div>
             <div class="calc-row-line"><span>Volleinspeisung</span><strong id="historyKpiHypFullFeedIn">-</strong></div>
             <div class="calc-row-line dv-detail">
@@ -328,7 +328,7 @@
             </div>
           </div>
           <!-- 4: Vergleich -->
-          <div class="dv-section">
+          <div class="dv-section" id="historyDvCompareSection">
             <div class="dv-label">Vergleich</div>
             <div class="calc-row-line"><span>DV-Mehrerl&ouml;s</span><strong id="historyKpiDvExcess">-</strong></div>
             <div class="calc-row-line"><span>DV-Kosten</span><strong id="historyKpiDvCost" class="warn">-</strong></div>
@@ -339,7 +339,7 @@
              Monatsmarktwert Solar und das Zeitmittel der Börse. -->
         <div class="dv-price-chart" data-show-view="year">
           <div class="dv-price-chart-head">
-            <div class="dv-label">Monatsverlauf: Marktwert Solar vs. erzielter B&ouml;rsenpreis</div>
+            <div id="historyDvPriceTitle" class="dv-label">Monatsverlauf: Marktwert Solar vs. erzielter B&ouml;rsenpreis</div>
             <div class="chart-mode" role="group" aria-label="Darstellung">
               <button id="historyDvPriceChartBtn" type="button" class="is-active">Chart</button>
               <button id="historyDvPriceTableBtn" type="button">Tabelle</button>

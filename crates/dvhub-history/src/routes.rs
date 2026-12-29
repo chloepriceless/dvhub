@@ -115,6 +115,8 @@ pub fn history_deps(ctx: &Ctx, store: Arc<PgHistoryStore>, pool: Arc<dyn Pool>) 
     let c = ctx.clone();
     d.optimizer = Arc::new(move || cfg_obj(&c, "optimizer"));
     let c = ctx.clone();
+    d.time_zone = Arc::new(move || crate::feed_in::time_zone(&c.config.effective().to_value()));
+    let c = ctx.clone();
     d.forecast_config = Arc::new(move || cfg_obj(&c, "forecast"));
     let c = ctx.clone();
     d.now_ms = Arc::new(move || c.clock.now_ms());

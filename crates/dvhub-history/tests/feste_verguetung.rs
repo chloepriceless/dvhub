@@ -83,6 +83,12 @@ fn lauf(plants: Value, tariff: Value) -> (HistoryRuntime, Arc<Speicher>, Arc<Mut
         let ct = if q % 96 / 4 == 12 { -2.5 } else { 6.0 + (q % 11) as f64 * 0.37 };
         prices.push(json!({ "ts": ts, "priceCtKwh": ct, "priceEurMwh": ct * 10.0 }));
     }
+    laufzeit(energy, prices, plants, tariff)
+}
+
+/// Historie über erfundenen Viertelstunden (`energy`, `prices`); „heute“ ist der 08.05.2026.
+fn laufzeit(energy: Vec<Value>, prices: Vec<Value>, plants: Value, tariff: Value) -> (HistoryRuntime, Arc<Speicher>, Arc<Mutex<Value>>) {
+    // `schedule.timezone` steht zum Prüfen mit im Tarif-Objekt; ohne sie gilt Berlin.
     let store = Arc::new(Speicher { energy, prices, ..Speicher::default() });
     let mut d = HistoryDeps::new(store.clone(), Arc::new(Festpreis));
     let pricing = json!({ "mode": "fixed", "fixedGrossImportCtKwh": 30.0, "dvCostMonthlyEur": 5, "applicableValueOverrideCtKwh": 8.0,
@@ -90,6 +96,8 @@ fn lauf(plants: Value, tariff: Value) -> (HistoryRuntime, Arc<Speicher>, Arc<Mut
     d.pricing = Arc::new(move || pricing.clone());
     let tariff = Arc::new(Mutex::new(tariff));
     let t = tariff.clone();
+    let z = tariff.clone();
+    d.time_zone = Arc::new(move || z.lock().unwrap()["zone"].as_str().unwrap_or("Europe/Berlin").to_string());
     d.optimizer = Arc::new(move || json!({ "tariff": t.lock().unwrap().clone() }));
     d.solar_summary =
         Arc::new(|_| json!({ "monthlyCtKwhByMonth": { "2026-03": 5.0, "2026-04": 4.0 }, "annualCtKwhByYear": { "2026": 4.5 } }));
@@ -152,9 +160,6 @@ async fn fester_satz_bewertet_jede_ansicht_und_rundet_erst_am_ende() {
         assert!(ohne_praemie(&k["marketPremiumEur"]), "{view}: {}", k["marketPremiumEur"]);
         for x in ["dvExcessEur", "dvCostEur", "dvNetAdvantageEur"] {
             assert!(k[x].is_null(), "{view}: {x} = {}", k[x]);
-        }
-        if view != "day" {
-            assert_eq!(k["dvRevenueEur"], k["exportRevenueEur"], "{view}");
         }
         assert_eq!(k["fixedFeedIn"]["ctKwh"], json!(28.74), "{view}");
         for r in v["rows"].as_array().unwrap() {
@@ -258,4 +263,162 @@ fn erloes_heute_nutzt_den_festen_satz() {
         kosten.update((t0 + 3_600_000) as f64, -1000.0);
         assert!((kosten.energy().revenue_eur - soll).abs() < 1e-9, "{tariff} {markt}: {}", kosten.energy().revenue_eur);
     }
+}
+
+/// `n` gleiche Viertelstunden ab dem 02.04.2026 00:00 Uhr mit Börsenpreis 5 ct (`None`: Preis fehlt).
+fn gleiche(n: i64, slot: &Value, preis: Option<f64>, plants: Value, tariff: Value) -> HistoryRuntime {
+    let ts = |q: i64| dvhub_types::jsdate::iso(ms("2026-04-01T22:00:00.000Z") + q * 900_000);
+    let energy = (0..n)
+        .map(|q| {
+            let mut s = slot.clone();
+            s["ts"] = json!(ts(q));
+            s
+        })
+        .collect();
+    let prices =
+        preis.map_or_else(Vec::new, |ct| (0..n).map(|q| json!({ "ts": ts(q), "priceCtKwh": ct, "priceEurMwh": ct * 10.0 })).collect());
+    laufzeit(energy, prices, plants, tariff).0
+}
+
+fn solar(kwh: f64) -> Value {
+    json!({ "importKwh": 0, "exportKwh": kwh, "pvKwh": kwh, "solarToGridKwh": kwh, "loadKwh": 0 })
+}
+
+/// Ohne Börsenpreis ist offen, ob §51 die Vergütung streicht: „Preis fehlt“. Ohne §51-Regel zählt der Satz auch ohne Marktdaten.
+#[tokio::test]
+async fn fehlender_boersenpreis_zaehlt_nur_ohne_51er_regel_den_satz() {
+    for (plants, fehlend, erloes) in [(anlage_51(), 4.0, 0.0), (json!([]), 0.0, 1.15)] {
+        for view in ["day", "month"] {
+            let v = summary(&gleiche(4, &solar(1.0), None, plants.clone(), fest(28.74)), view, "2026-04-02").await;
+            assert_eq!(f(&v["meta"]["unresolved"]["missingMarketPriceSlots"]), fehlend, "{view} {plants}");
+            assert_eq!(f(&v["kpis"]["exportRevenueEur"]), erloes, "{view} {plants}");
+        }
+    }
+}
+
+/// Sätze entstehen aus den ungerundeten Summen, sonst werden aus 0,02 kWh zu 28,74 ct „50 ct/kWh“.
+#[tokio::test]
+async fn saetze_kommen_aus_ungerundeten_summen() {
+    for (n, kwh, ct) in [(1, 0.02, 28.74), (100, 0.024, 25.0)] {
+        for (view, date) in ANSICHTEN {
+            let v = summary(&gleiche(n, &solar(kwh), Some(5.0), json!([]), fest(ct)), view, date).await;
+            let k = &v["kpis"];
+            for x in ["exportPvCtKwh", "avgSpotPriceCtKwh"] {
+                assert_eq!(f(&k[x]), ct, "{view} {n}: {x}");
+            }
+            for r in v["rows"].as_array().unwrap().iter().filter(|r| f(&r["exportKwh"]) > 0.0) {
+                assert_eq!((f(&r["exportPvCtKwh"]), f(&r["exportSpotCtKwh"])), (ct, ct), "{view} {n}: {r}");
+            }
+        }
+    }
+}
+
+/// Entgangene Einspeisung: 100 × 0,02 kWh zu 28,74 ct sind 0,57 €, nicht 100 × 0,01 €.
+#[tokio::test]
+async fn entgangene_einspeisung_rundet_erst_am_ende() {
+    let slot = json!({ "importKwh": 0, "exportKwh": 0, "pvKwh": 0.02, "solarDirectUseKwh": 0.02, "loadKwh": 0.02 });
+    let v = summary(&gleiche(100, &slot, Some(5.0), json!([]), fest(28.74)), "month", "2026-04-01").await;
+    for x in ["opportunityCostEur", "opportunityCostPvEur"] {
+        assert_eq!(f(&v["kpis"][x]), 0.57, "{x}");
+    }
+}
+
+/// Felder, an denen Apps und Oberfläche Direktvermarktung erkennen.
+const DV_FELDER: [&str; 13] = [
+    "dvRevenueEur",
+    "dvRevenueCtKwh",
+    "hypFullFeedInEur",
+    "hypSurplusFeedInEur",
+    "dvExcessEur",
+    "dvCostEur",
+    "dvNetAdvantageEur",
+    "marketPremiumEur",
+    "marketPremiumCtKwh",
+    "marketPremium",
+    "weightedApplicableValueCtKwh",
+    "periodMarketValueCtKwh",
+    "annualMarketValueCtKwh",
+];
+
+#[tokio::test]
+async fn rein_fester_zeitraum_traegt_keine_direktvermarktung_gemischter_schon() {
+    let ab = |tag: &str| json!({ "feedInMode": "fixed", "feedInCtKwh": 28.74, "feedInValidFrom": tag });
+    for (view, date) in ANSICHTEN {
+        let v = summary(&lauf(anlage_51(), fest(28.74)).0, view, date).await;
+        for x in DV_FELDER {
+            assert!(v["kpis"][x].is_null(), "{view}: {x} = {}", v["kpis"][x]);
+        }
+        for x in ["marketPremiumEur", "marketPremiumCtKwh", "premiumCtKwhExact"] {
+            assert!(v["meta"]["marketPremium"][x].is_null(), "{view}: meta {x}");
+        }
+        for r in v["rows"].as_array().unwrap() {
+            assert!(r["marketPremiumEur"].is_null() && r["marketPremiumCtKwh"].is_null(), "{view}: {r}");
+        }
+        if view != "day" {
+            assert!(f(&v["kpis"]["fixedFeedInCtKwh"]) > 20.0, "{view}: Durchschnittssatz für die Apps");
+        }
+    }
+    // Der März vor dem Datum gehört nicht zum April: Der ist rein fest, das Jahr gemischt.
+    let (rt, _s, _t) = lauf(json!([]), ab("2026-04-01"));
+    assert!(summary(&rt, "month", "2026-04-01").await["kpis"]["dvRevenueEur"].is_null());
+    let jahr = summary(&rt, "year", "2026-01-01").await;
+    for x in ["dvRevenueEur", "marketPremiumEur", "marketPremiumCtKwh", "hypSurplusFeedInEur"] {
+        assert!(jahr["kpis"][x].is_number(), "gemischtes Jahr behält {x}");
+    }
+    assert!(jahr["kpis"].get("fixedFeedInCtKwh").is_none());
+    for r in jahr["rows"].as_array().unwrap() {
+        assert_eq!(r["marketPremiumCtKwh"].is_number(), r["key"].as_str().unwrap() < "2026-04", "{}", r["key"]);
+    }
+}
+
+/// „Erlös heute“ ohne Börsenpreis: mit §51-Regel unbewertet, ohne sie zum festen Satz.
+#[test]
+fn erloes_heute_ohne_boersenpreis() {
+    let t0 = ms("2026-04-02T10:00:00.000Z");
+    for (i, (plants, erloes, offen)) in [(json!([]), 0.2874, 0.0), (anlage_51(), 0.0, 1000.0)].into_iter().enumerate() {
+        let dir = std::env::temp_dir().join(format!("dvhub-fest-ohne-{}-{i}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut lc = dvhub_core::empty_config(dir.join("config.json"));
+        lc.effective_config = json!({ "gridPositiveMeans": "grid_import", "userEnergyPricing": { "pvPlants": plants }, "optimizer": { "tariff": fest(28.74) } });
+        let ctx = Ctx::for_tests(lc, Arc::new(FakeClock::new(t0)), Paths::for_tests(dir));
+        ctx.ports.tariff_model.install(Arc::new(Festpreis));
+        let kosten = EnergyCosts::new(&ctx);
+        kosten.update(t0 as f64, -1000.0);
+        kosten.update((t0 + 3_600_000) as f64, -1000.0);
+        let e = kosten.energy();
+        assert!((e.revenue_eur - erloes).abs() < 1e-9 && (e.unpriced_export_wh - offen).abs() < 1e-6, "{e:?}");
+    }
+}
+
+/// „gilt ab“ beginnt in Historie und „Erlös heute“ um Mitternacht der Anlage; eine andere Zone rechnet abgelegte Monate neu.
+#[tokio::test]
+async fn gilt_ab_in_der_zone_der_anlage() {
+    let ab = |zone: &str| json!({ "feedInMode": "fixed", "feedInCtKwh": 28.74, "feedInValidFrom": "2026-04-16", "zone": zone });
+    let (rt, _s, t) = lauf(json!([]), ab("Europe/Berlin"));
+    let mut erloese = Vec::new();
+    // 00:30 Uhr in Berlin ist in Lissabon noch der 15.
+    for (zone, fest_ab) in [("Europe/Berlin", "2026-04-15T22:00:00.000Z"), ("Europe/Lisbon", "2026-04-15T23:00:00.000Z")] {
+        *t.lock().unwrap() = ab(zone);
+        let v = summary(&rt, "month", "2026-04-01").await;
+        let erster = v["slots"].as_array().unwrap().iter().find(|s| s.get("fixedFeedInCtKwh").is_some());
+        assert_eq!(erster.map(|s| s["ts"].clone()), Some(json!(fest_ab)), "{zone}");
+        erloese.push(f(&v["kpis"]["exportRevenueEur"]));
+
+        let t0 = ms("2026-04-15T22:30:00.000Z");
+        let dir = std::env::temp_dir().join(format!("dvhub-fest-zone-{}-{}", std::process::id(), zone.replace('/', "-")));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut lc = dvhub_core::empty_config(dir.join("config.json"));
+        lc.effective_config =
+            json!({ "gridPositiveMeans": "grid_import", "schedule": { "timezone": zone }, "optimizer": { "tariff": ab(zone) } });
+        let ctx = Ctx::for_tests(lc, Arc::new(FakeClock::new(t0)), Paths::for_tests(dir));
+        ctx.ports.tariff_model.install(Arc::new(Festpreis));
+        ctx.state.writer(Slice::Epex).unwrap().set(json!({ "ok": true, "data": [{ "ts": t0 - 1_800_000, "ct_kwh": 5.0 },
+            { "ts": t0 - 900_000, "ct_kwh": 5.0 }, { "ts": t0, "ct_kwh": 5.0 }] }));
+        let kosten = EnergyCosts::new(&ctx);
+        kosten.update(t0 as f64, -4000.0);
+        kosten.update((t0 + 900_000) as f64, -4000.0);
+        let soll = if zone == "Europe/Berlin" { 0.2874 } else { 0.05 };
+        assert!((kosten.energy().revenue_eur - soll).abs() < 1e-9, "{zone}: {}", kosten.energy().revenue_eur);
+    }
+    assert!(erloese[0] != erloese[1], "aus der alten Ablage");
 }

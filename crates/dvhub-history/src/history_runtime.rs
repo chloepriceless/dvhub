@@ -8,7 +8,7 @@
 
 use crate::eeg_extension::{extension_from_vollast, vollast_viertelstunden};
 use crate::eeg_rules::{NegPriceRule, get_feed_in_compensation_ct_kwh, is_negative_price_slot_affected};
-use crate::feed_in::{self, FixedFeedIn};
+use crate::feed_in::{self, FeedIn, Kind};
 use crate::history_tariff::{self as ht, TariffSums};
 use crate::jsv::{
     add_days, date_utc_ms, days_in_month, fin, fin_strict, is_date_only, iso, jn, jo, local_date, local_midnight_iso, local_month,
@@ -18,6 +18,7 @@ use crate::market_premium::{MonthKwh, compute_market_premium, merge_market_value
 use crate::store::HistoryStore;
 use crate::tariff_model::ApplicableValues;
 use dvhub_config::effective_pv::{control_plants_kwp, premium_kwp_of, premium_plants_kwp, visible_plants};
+use dvhub_config::fixed_feed_in::FixedFeedIn;
 use dvhub_config::js::{stringify, to_js_string};
 use dvhub_core::ports::TariffModel;
 use serde_json::{Map, Value, json};
