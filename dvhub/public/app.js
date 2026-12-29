@@ -4625,12 +4625,23 @@ async function postSchedule(path, body) {
   return out;
 }
 
+// Endet eine Ladestrom-Regel, schreibt DVhub nur den Standard zurück. Ohne ihn bliebe ihr Wert am Gerät stehen (0 A = lädt nicht mehr).
+const CHARGE_DEFAULT_MISSING = 'Bitte unter „Standards“ bei „Charge (A)“ den Ladestrom eintragen, der nach der Regel wieder gelten soll. Sonst bliebe der Akku auf dem Wert der Regel.';
+function chargeRuleWithoutDefault(rules, body) {
+  const after = 'defaultChargeCurrentA' in body ? body.defaultChargeCurrentA : scheduleDefaultsLoaded?.defaultChargeCurrentA;
+  return after == null && rules.some((r) => r.target === 'chargeCurrentA' && r.enabled !== false);
+}
+
 // Knopf „Defaults speichern“. Die Regeltabelle bleibt, wie sie ist (auch ungespeicherte Zeilen).
 async function saveScheduleDefaults() {
   if (!scheduleDefaultsLoaded) { setControlMsg('Nicht gespeichert: Die Standards sind noch nicht geladen. Bitte „Laden“ drücken.', true); return; }
   const { body, error } = changedScheduleDefaults();
   if (error) { setControlMsg(`Nicht gespeichert: ${error}`, true); return; }
   if (!Object.keys(body).length) { setControlMsg('Keine geänderten Standards.'); return; }
+  if (body.defaultChargeCurrentA === null && chargeRuleWithoutDefault(collectScheduleRows(), body)) {
+    setControlMsg(`Nicht gespeichert: ${CHARGE_DEFAULT_MISSING}`, true);
+    return;
+  }
   try {
     const out = await postSchedule('/api/schedule/config', body);
     showScheduleDefaults(out.config || { ...scheduleDefaultsLoaded, ...body });
@@ -4668,6 +4679,7 @@ async function saveScheduleDash() {
   const rules = collectScheduleRows();
   const defaults = changedScheduleDefaults();
   if (defaults.error) return setControlMsg(`Nicht gespeichert: ${defaults.error}`, true);
+  if (chargeRuleWithoutDefault(rules, defaults.body)) return setControlMsg(`Nicht gespeichert: ${CHARGE_DEFAULT_MISSING}`, true);
 
   // M20: der Leitstand schickt die vollständige DC-Einspeise-Liste — eine
   // gelöschte Zeile löscht ihre DC-Regel (auch die letzte).

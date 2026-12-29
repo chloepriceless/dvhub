@@ -53,6 +53,7 @@ verweist hierher.
   konnte die Anlage begrenzt bleiben.
 
 ### Strompreis
+- Fällt das Internet aus, gelten die schon bekannten Börsenpreise weiter. Bisher endeten dann Negativpreis-Schutz und Planung, bis ein Abruf gelang.
 - Beim eigenen dynamischen Tarif gibt es das Feld „Aufschlag auf den Börsenpreis (%)“, für Tarife wie „Börsenpreis plus 3 %“, auch je
   Preiszeitraum. Ohne Eintrag rechnet DVhub wie bisher.
 - Feste Einspeisevergütung: Der Satz ist jetzt einstellbar („Feste Einspeisevergütung (ct/kWh)“, zum Beispiel 28,74), mit „gilt ab“. Historie und
@@ -260,6 +261,7 @@ verweist hierher.
   Werksvorgabe von -40 W.
 - **Bitte prüfen: Standard-Ladestrom.** Frühere Versionen haben beim Speichern ungefragt 100 A eingetragen. Trage den Wert ein, den dein Akku
   verträgt, statt ihn zu löschen. Leer heißt: DVhub setzt den Ladestrom nach einer Ladestrom-Regel nicht zurück, der letzte Wert bleibt im Gerät.
+- Eine Ladestrom-Regel speichert der Leitstand nur noch, wenn unter „Standards“ ein Ladestrom steht, der danach wieder gilt.
 - Kann DVhub nicht speichern (Platte voll), steht dabei: „gilt nur bis zum Neustart“. Nach einem Stromausfall bleiben keine leeren Dateien zurück.
 - Abgelaufene Regeln werden beim Speichern nicht wieder eingeschaltet, Änderungen aus einem zweiten Fenster nicht ungefragt überschrieben.
 - Rückfragen erscheinen auf Leitstand, Historie, Integrationen, Explorer und Familienseite wieder als Fenster in der Mitte (etwa „Zeitplan geändert“ oder „API-Token eingeben“). Vorher standen sie ungestaltet am Ende der Seite und waren leicht zu übersehen.

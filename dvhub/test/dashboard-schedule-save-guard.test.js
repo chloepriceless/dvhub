@@ -188,6 +188,8 @@ test('Zeile im Editor bearbeiten und „Übernehmen“: der Lade-Vorrang bleibt'
 });
 
 // D1-2: Der Aus-Zustand gehört zur Regel, nicht zur Zeile.
+// Ladestrom-Regeln speichert der Leitstand nur mit einem Standard (Tests am Ende).
+const CHARGE_DEFAULT = { defaultChargeCurrentA: 100 };
 const WINDOW_RULES = [
   rule('grid', '18:00', '22:00', -8000, { stopSocPct: 30 }),
   { id: 'charge', enabled: true, target: 'chargeCurrentA', start: '18:00', end: '22:00', value: 20 },
@@ -201,7 +203,7 @@ for (const [name, offBeforeLoad] of [['nach dem Laden', false], ['vor dem Laden'
       const server = WINDOW_RULES.map((r) => ({ ...r }));
       const switchOff = () => { server.find((r) => r.target === off).enabled = false; };
       if (offBeforeLoad) switchOff();
-      const p = page({ get: () => json(200, { rules: server.map((r) => ({ ...r })), config: {} }), confirm: false });
+      const p = page({ get: () => json(200, { rules: server.map((r) => ({ ...r })), config: CHARGE_DEFAULT }), confirm: false });
       await p.sandbox.loadScheduleDash();
       if (!offBeforeLoad) switchOff();
       await p.sandbox.saveScheduleDash();
@@ -213,7 +215,7 @@ for (const [name, offBeforeLoad] of [['nach dem Laden', false], ['vor dem Laden'
 
 test('eine abgeschaltete Regel: Zeile bleibt an, die Regel ist als „aus“ erkennbar, Umschalten gilt für alle', async () => {
   const server = [{ ...WINDOW_RULES[0], enabled: false }, WINDOW_RULES[1]];
-  const p = page({ get: () => json(200, { rules: server.map((r) => ({ ...r })), config: {} }) });
+  const p = page({ get: () => json(200, { rules: server.map((r) => ({ ...r })), config: CHARGE_DEFAULT }) });
   await p.sandbox.loadScheduleDash();
   const row = () => vm.runInContext('scheduleRowsState[0]', p.sandbox);
   assert.equal(row().enabled, true);
@@ -248,7 +250,7 @@ test('Editor: eine geänderte Regel gilt wieder, unberührte bleiben aus, ein ve
   ];
   for (const [name, changes, expected] of cases) {
     const server = [{ ...WINDOW_RULES[0], enabled: false }, { ...WINDOW_RULES[1], enabled: false }, WINDOW_RULES[2]];
-    const p = page({ get: () => json(200, { rules: server.map((r) => ({ ...r })), config: {} }) });
+    const p = page({ get: () => json(200, { rules: server.map((r) => ({ ...r })), config: CHARGE_DEFAULT }) });
     await p.sandbox.loadScheduleDash();
     editRow(p, changes);
     // Die Zeile zeigt, was gespeichert wird.
@@ -261,7 +263,7 @@ test('Editor: eine geänderte Regel gilt wieder, unberührte bleiben aus, ein ve
 });
 
 test('Editor: eine ganz ausgeschaltete Zeile bleibt aus, bis der Bediener sie einschaltet', async () => {
-  const p = page({ get: () => json(200, { rules: [{ ...WINDOW_RULES[0], enabled: false }], config: {} }) });
+  const p = page({ get: () => json(200, { rules: [{ ...WINDOW_RULES[0], enabled: false }], config: CHARGE_DEFAULT }) });
   await p.sandbox.loadScheduleDash();
   editRow(p, { 'sched-stop-soc-val': '20' });
   assert.equal(vm.runInContext('scheduleRowsState[0].enabled', p.sandbox), false);
@@ -272,7 +274,7 @@ test('Editor: eine ganz ausgeschaltete Zeile bleibt aus, bis der Bediener sie ei
 // R3-2-1: Die Seite war schon offen, als die Box abgeschaltet hat; sie erfährt es erst beim Speichern.
 async function editThenSave(serverRules, changes, { idx = 0, off = ['grid'] } = {}) {
   const server = serverRules.map((r) => ({ ...r }));
-  const p = page({ get: () => json(200, { rules: server.map((r) => ({ ...r })), config: {} }), confirm: false });
+  const p = page({ get: () => json(200, { rules: server.map((r) => ({ ...r })), config: CHARGE_DEFAULT }), confirm: false });
   await p.sandbox.loadScheduleDash();
   for (const id of off) server.find((r) => r.id === id).enabled = false;
   for (const change of [changes].flat()) editRow(p, change, idx);
@@ -329,7 +331,7 @@ for (const [name, opts, message] of [
 ]) {
   test(`Speichern scheitert, nachdem die Box abgeschaltet hat (${name}): die Tabelle zeigt die Zeile als aus`, async () => {
     const server = [rule('a', '18:00', '20:00', -8000)];
-    const p = page({ get: () => json(200, { rules: server.map((r) => ({ ...r })), config: {} }), confirm: false, post: opts.post });
+    const p = page({ get: () => json(200, { rules: server.map((r) => ({ ...r })), config: CHARGE_DEFAULT }), confirm: false, post: opts.post });
     const checked = fakeTable(p);
     await p.sandbox.loadScheduleDash();
     assert.deepEqual(checked(), [true]);
@@ -349,4 +351,38 @@ test('neu geladen (auch nach dem Speichern) zählt eine frühere Änderung nicht
   server[0].enabled = false;
   await p.sandbox.saveScheduleDash();
   assert.equal(sentState(p).gridSetpointW, false);
+});
+
+// Nach einer Ladestrom-Regel schreibt DVhub nur den Standard zurück. Ohne ihn blieb der Akku nach „0 A bis 07:15“ gesperrt.
+test('Ladestrom-Regel ohne Standard: nichts wird gespeichert, die Meldung sagt, was fehlt', async () => {
+  const charge = (extra = {}) => ({ id: 'c', enabled: true, target: 'chargeCurrentA', start: '06:45', end: '07:15', value: 0, ...extra });
+  for (const [name, rules, config, input, saved] of [
+    ['kein Standard', [charge()], {}, '', false],
+    ['Standard der Box', [charge()], { defaultChargeCurrentA: 60 }, '60', true],
+    ['Standard gerade eingetragen', [charge()], {}, '60', true],
+    ['Standard gerade gelöscht', [charge()], { defaultChargeCurrentA: 60 }, '', false],
+    ['Regel ist aus', [charge({ enabled: false })], {}, '', true],
+    ['nur Netz-Regel', [rule('a', '18:00', '20:00', -8000)], {}, '', true],
+  ]) {
+    const p = page({ get: () => json(200, { rules, config }) });
+    p.els.defaultChargeCurrentInput = { value: '' };
+    await p.sandbox.loadScheduleDash();
+    p.els.defaultChargeCurrentInput.value = input;
+    await p.sandbox.saveScheduleDash();
+    assert.equal(rulePosts(p).length, saved ? 1 : 0, name);
+    if (!saved) assert.match(p.messages.at(-1), /^Nicht gespeichert.*Standards.*Charge/, name);
+  }
+});
+
+test('„Defaults speichern“ löscht den Ladestrom-Standard nicht, solange eine Ladestrom-Regel an ist', async () => {
+  const rules = [{ id: 'c', enabled: true, target: 'chargeCurrentA', start: '06:45', end: '07:15', value: 0 }];
+  for (const [list, saved] of [[rules, 0], [[], 1]]) {
+    const p = page({ get: () => json(200, { rules: list, config: { defaultChargeCurrentA: 60 } }) });
+    p.els.defaultChargeCurrentInput = { value: '' };
+    await p.sandbox.loadScheduleDash();
+    p.els.defaultChargeCurrentInput.value = '';
+    await p.sandbox.saveScheduleDefaults();
+    assert.equal(p.posts.length, saved);
+    if (!saved) assert.match(p.messages.at(-1), /^Nicht gespeichert.*Charge/);
+  }
 });
