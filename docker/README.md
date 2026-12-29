@@ -53,6 +53,10 @@ docker compose -f docker/compose.yml --env-file docker/.env exec dvhub jq -r .ap
 Die Datenbank kommt aus `timescale/timescaledb:<TIMESCALE_TAG>`. Für schwache Geräte gibt es das schlanke
 `bikinibottomcapital/timescaledb-slim` (`TIMESCALE_IMAGE` in `.env`); die CI baut es derzeit nicht neu.
 
+Das mitgelieferte Abbild (TimescaleDB 2.30.2, PostgreSQL 17.11) ist vom Fehler
+[timescale/timescaledb#11038](https://github.com/timescale/timescaledb/issues/11038) nicht betroffen. PostgreSQL darf dort nie ohne
+TimescaleDB 2.30.3 oder neuer auf 17.12 steigen, sonst scheitern alle Hintergrundjobs, auch die Kompression.
+
 ## Release veröffentlichen
 
 Images entstehen nur bei einem Release-Tag. Den Ablauf führt `scripts/release/freigabe-1.1.sh` (ohne `--los` als
