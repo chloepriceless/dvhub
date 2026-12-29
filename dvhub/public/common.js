@@ -464,8 +464,30 @@
   syncTokenFromUrl();
   installGlobalErrorBoundary();
 
+  // Issue #60: Grund einer Pro-Sperre in Worten. Body der 403 wie ihn der
+  // Lizenzdienst baut ({error:'pro_required', reason?, maxKwp?}); ohne reason
+  // fehlt die Lizenz, mit reason ist eine da und nur gerade nicht nutzbar.
+  // null = keine Pro-Sperre. subject z. B. „Der EOS-Fahrplan“.
+  function proDeniedText(body, subject) {
+    if (!body || body.error !== 'pro_required') return null;
+    const reason = body.reason;
+    if (!reason) return { text: subject + ' braucht DVhub Pro.', linkLabel: 'Lizenz aktivieren' };
+    let text = subject + ' ist mit deiner Lizenz gerade nicht verfügbar.';
+    if (reason === 'license_unverified_offline') {
+      text = subject + ' pausiert: Deine Lizenz ließ sich seit längerem nicht online prüfen.';
+    } else if (['bound_to_other_box', 'machine_slot_taken', 'adopted_from_other_box'].includes(reason)) {
+      text = subject + ' pausiert: Deine Lizenz ist nicht an diese Box gebunden.';
+    } else if (reason === 'capacity_exceeded' || reason === 'plant_exceeds_license') {
+      const max = Number(body.maxKwp);
+      text = subject + ' pausiert: Deine Anlage ist größer, als deine Lizenz erlaubt'
+        + (max > 0 ? ' (bis ' + max.toLocaleString('de-DE') + ' kWp).' : '.');
+    }
+    return { text, linkLabel: 'Zur Lizenz' };
+  }
+
   window.DVhubCommon = {
     apiFetch,
+    proDeniedText,
     tokenFetch,         // 1.1.1 — Aufrufe mit Tokenpflicht: fragt einmal nach dem API-Token
     configTokenAction,
     tokenErrorText,

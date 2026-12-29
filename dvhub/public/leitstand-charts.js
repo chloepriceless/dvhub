@@ -1681,8 +1681,20 @@
       // Bis 8 Tage à 96 Slots: Steuerzeitraum „bis in die Preisprognose“ (bis
       // 120 h = 480 Zeilen) passt nicht in den Standard von 300 (Codex 27983aca).
       var res = await apiFetch('/api/eos/plan?rows=768');
-      return (res && res.ok) ? await res.json() : null;
+      if (res && res.ok) return await res.json();
+      return (res && res.status === 403) ? await eosPlanDenied(res) : null;
     } catch { return null; }
+  }
+  // Issue #60: Pro-Sperre merken. Ist EOS ohnehin aus, ist die Lizenz nicht der
+  // Grund — dann bleibt es beim gewohnten „Kein EOS-Fahrplan verfügbar“.
+  async function eosPlanDenied(res) {
+    var body = await res.json();
+    if (!body || body.error !== 'pro_required') return null;
+    try {
+      var st = await apiFetch('/api/eos/status');
+      if (st && st.ok && (await st.json()).enabled === false) return null;
+    } catch { /* Status nicht abrufbar: Sperre trotzdem nennen */ }
+    return { available: false, proDenied: body };
   }
   // EOS-Rechendienst (Fernbetrieb): Status, letzter Lauf und EOS-Hinweise aus
   // eos.remote (/api/eos/plan). Nur textContent — Texte stammen vom Dienst.
@@ -1817,7 +1829,7 @@
     el.hidden = !r.text;
     el.className = 'eos-horizon-hint' + (r.warn ? ' is-warn' : '');
   }
-  if (typeof window !== 'undefined') window.DVhubLeitstand = Object.assign(window.DVhubLeitstand || {}, { eosPriceTailText: eosPriceTailText, eosHorizonHintText: eosHorizonHintText });
+  if (typeof window !== 'undefined') window.DVhubLeitstand = Object.assign(window.DVhubLeitstand || {}, { eosPriceTailText: eosPriceTailText, eosHorizonHintText: eosHorizonHintText, fetchEosPlan: fetchEosPlan, renderEosPlanChart: renderEosPlanChart });
 
   function renderEosPlanChart(eos) {
     renderEosRemoteInfo(eos && eos.remote ? eos.remote : null);
@@ -1841,10 +1853,24 @@
           eos_not_answering: 'EOS antwortet gerade nicht — der Fahrplan erscheint nach dem nächsten Lauf.',
           eos_off: 'EOS ist ausgeschaltet.'
         };
-        skeleton.textContent = (eos && eos.reason)
-          ? (eosReasonText[eos.reason] || ('Kein EOS-Fahrplan: ' + eos.reason))
-          : 'Kein EOS-Fahrplan verfügbar';
-        skeleton.style.lineHeight = '200px';
+        var denied = eos && eos.proDenied && window.DVhubCommon
+          ? window.DVhubCommon.proDeniedText(eos.proDenied, 'Der EOS-Fahrplan') : null;
+        skeleton.textContent = denied ? denied.text + ' '
+          : (eos && eos.reason)
+            ? (eosReasonText[eos.reason] || ('Kein EOS-Fahrplan: ' + eos.reason))
+            : 'Kein EOS-Fahrplan verfügbar';
+        // Text mit Link darf umbrechen (Handy): keine 200px-Zeilenhöhe.
+        if (denied) {
+          var link = document.createElement('a');
+          link.href = '/settings.html#license';
+          link.textContent = denied.linkLabel;
+          skeleton.append(link);
+        }
+        // Die Fläche ist ein Flex-Kasten ohne Zeigerereignisse (.chart-skeleton).
+        skeleton.style.lineHeight = denied ? '1.6' : '200px';
+        skeleton.style.flexDirection = denied ? 'column' : '';
+        skeleton.style.padding = denied ? '0 16px' : '';
+        skeleton.style.pointerEvents = denied ? 'auto' : '';
         skeleton.style.textAlign = 'center';
         skeleton.style.color = _aur('--chart-axis', '#5a6a8a');
         skeleton.style.fontSize = '0.85rem';
@@ -2005,7 +2031,7 @@
     // „Laut EOS-Plan“ unter dem Preis-Chart (eos-plan-summary.js) nutzt denselben
     // Plan — kein zweiter Abruf; null = nicht abrufbar → „Kein EOS-Plan“.
     sr('leitstand.eos-plan-summary', function () {
-      if (window.DVhubEosPlanSummary) window.DVhubEosPlanSummary.render({ plan: eosPlan });
+      if (window.DVhubEosPlanSummary) window.DVhubEosPlanSummary.render({ plan: eosPlan && eosPlan.proDenied ? null : eosPlan });
     });
     // PV-Prognose vs. Ist Chart: merged into the Forecast-Vergleich chart below
     // (Ist + Last-Prognose are now both there) — keeping the call would draw
