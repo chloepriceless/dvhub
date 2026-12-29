@@ -352,14 +352,9 @@ impl dvhub_core::ports::IntegrationHealthSink for P15IntegrationHealthSink {
         if system != "epex" && system != "victron" {
             return;
         }
-        let every_ms = (system == "victron").then(|| {
-            let cfg = self.0.config.current().effective();
-            let poll = dvhub_config::effective::normalize_poll_interval_ms(cfg.get("meterPollMs"), 1000);
-            i64::try_from(poll.max(dvhub_drivers::plan::min_poll_interval_ms(cfg.get("victron")))).unwrap_or(i64::MAX)
-        });
         dvhub_api::integrations_health::record_sample(
             system,
-            &dvhub_api::integrations_health::Sample { latency_ms: Some(latency_ms as f64), success: Some(ok), firmware: None, every_ms },
+            &dvhub_api::integrations_health::Sample { latency_ms: Some(latency_ms as f64), success: Some(ok), firmware: None },
             self.0.clock.now_ms(),
         );
     }
