@@ -2,7 +2,7 @@
 
 > Attributionsdatei für DVhub. Stand: 2026-06-19 · DVhub-Version 1.0.0
 
-DVhub selbst steht ab Version 1.1.1 unter der **DVhub Community License (DVCL-1.0)** — siehe
+DVhub selbst steht ab Version 1.1.1 unter der **Energy Community License (ECL-1.1)** — siehe
 [`LICENSE.md`](LICENSE.md); bis 1.1.0 galt die [ECL-1.0](LICENSE-ECL-1.0.md). Diese Datei erfüllt die **Attributionspflicht** der
 darin verwendeten Software Dritter: jede der unten gelisteten Komponenten verlangt
 bei Weitergabe, dass ihr Copyright-Hinweis und Lizenztext mitgeliefert werden.

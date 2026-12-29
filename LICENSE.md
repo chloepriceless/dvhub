@@ -1,9 +1,12 @@
-# DVhub Community License (DVCL-1.0)
+# Energy Community License (ECL-1.1)
 
 Copyright (c) 2026 Bikini Bottom Capital GmbH (chloepriceless)
 
 *English version first, German version below. If they differ, the German version applies (section 12).*
 *Zuerst Englisch, darunter Deutsch. Bei Abweichungen gilt die deutsche Fassung (Ziffer 12).*
+
+*This is not the "Educational Community License" (SPDX identifiers ECL-1.0 and ECL-2.0) and not a version of it.*
+*Dies ist nicht die „Educational Community License“ (SPDX-Kürzel ECL-1.0 und ECL-2.0) und auch keine Fassung davon.*
 
 Permission is granted, free of charge, to any person or organization to use, copy, modify, and distribute this software and its
 source code, subject to the terms below. "We" means Bikini Bottom Capital GmbH. "You" means the person or organization using this

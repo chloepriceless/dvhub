@@ -1,6 +1,6 @@
 # Commercial Licensing
 
-This project is primarily distributed under the **DVhub Community License (DVCL-1.0)**.
+This project is primarily distributed under the **Energy Community License (ECL-1.1)**.
 
 The goal of this license is to support the energy community while preventing
 commercial reselling of the software.

@@ -23,7 +23,7 @@ Der Planer OHMRAKEL (Rust-Port des EOS-Optimierers) läuft im DVhub-Prozess, nic
 > Der letzte Stand von 1.0.x ist der Tag [`v1.0.12`](https://github.com/chloepriceless/dvhub/tree/v1.0.12).
 
 > [!IMPORTANT]
-> **Free & Pro — DVhub ist Source Available unter der [DVhub Community License (DVCL-1.0)](LICENSE.md).**
+> **Free & Pro — DVhub ist Source Available unter der [Energy Community License (ECL-1.1)](LICENSE.md).**
 > **DVhub Free** kostet nichts und läuft selbst gehostet. Die **Pro-Funktionen** schaltest du mit einem
 > Lizenzschlüssel frei — einmalig gekauft (Pro S/M/L) oder im Jahresabo (Pro XS/XL/XXL, 1 Seat = 1 kWp).
 >
@@ -52,7 +52,7 @@ Der Planer OHMRAKEL (Rust-Port des EOS-Optimierers) läuft im DVhub-Prozess, nic
 | **Getestet mit** | LUOX Energy · Victron Ekrano-GX / Cerbo-GX · Fronius AC-PV |
 | **Plattform** | Linux mit systemd: Debian-Paket für arm64 (z. B. Raspberry Pi) und amd64 (64-Bit-PCs mit Intel oder AMD), Release-Paket auch für armhf (armv7) · Docker (Compose) |
 | **Laufzeit** | ein Rust-Programm (statisch gebaut, kein Node, kein Python); Datenbank PostgreSQL/TimescaleDB |
-| **Lizenz** | DVhub Community License (DVCL-1.0) · Pro per Lizenzschlüssel · [Drittlizenzen](THIRD-PARTY-LICENSES.md), für 1.1 zusätzlich [`packaging/THIRD-PARTY-1.1.md`](packaging/THIRD-PARTY-1.1.md) |
+| **Lizenz** | Energy Community License (ECL-1.1) · Pro per Lizenzschlüssel · [Drittlizenzen](THIRD-PARTY-LICENSES.md), für 1.1 zusätzlich [`packaging/THIRD-PARTY-1.1.md`](packaging/THIRD-PARTY-1.1.md) |
 
 ---
 
@@ -60,7 +60,7 @@ Der Planer OHMRAKEL (Rust-Port des EOS-Optimierers) läuft im DVhub-Prozess, nic
 
 ### Neu in 1.1.1
 
-- **Neue Lizenz:** DVhub Community License (DVCL-1.0). Der Quelltext bleibt offen und DVhub Free kostenlos. Neu ist, dass die Lizenzprüfung nicht
+- **Neue Lizenz:** Energy Community License (ECL-1.1). Der Quelltext bleibt offen und DVhub Free kostenlos. Neu ist, dass die Lizenzprüfung nicht
   entfernt oder umgangen werden darf. Versionen bis 1.1.0 bleiben unter der ECL-1.0.
 - **Sicherheit:** EEBUS-Hilfsprogramm mit aktuellem Go; heikle Funktionen fragen auch im Heimnetz nach dem API-Token.
 - **Strompreis:** Aufschlag in Prozent auf den Börsenpreis und eine einstellbare feste Einspeisevergütung mit „gilt ab“.
@@ -598,7 +598,7 @@ in [`docs/abweichungen/`](docs/abweichungen/).
 
 ## Lizenz
 
-DVhub steht ab Version 1.1.1 unter der **DVhub Community License (DVCL-1.0)**, siehe [`LICENSE.md`](LICENSE.md). Versionen bis
+DVhub steht ab Version 1.1.1 unter der **Energy Community License (ECL-1.1)**, siehe [`LICENSE.md`](LICENSE.md). Versionen bis
 einschließlich 1.1.0 bleiben unter der [ECL-1.0](LICENSE-ECL-1.0.md). Die Lizenz soll die Energie-Community
 unterstützen und den Weiterverkauf der Software verhindern. Einzelne Teile haben eine eigene Lizenz:
 `crates/eos-genetic` und `crates/eos-ohmrakel` (Apache-2.0), `crates/dvhub-highs` (MIT).
@@ -621,8 +621,8 @@ unterstützen und den Weiterverkauf der Software verhindern. Einzelne Teile habe
 Wer die Software in ein kommerzielles Produkt integrieren möchte, fordert eine
 **kommerzielle Lizenz** an, siehe [`COMMERCIAL_LICENSE.md`](COMMERCIAL_LICENSE.md).
 
-> **DVhub Pro** (Lizenzschlüssel) und die **DVCL-1.0** sind zwei verschiedene Dinge: Pro schaltet einzelne
-> Funktionen frei (siehe [DVhub Pro](#dvhub-pro)), die DVCL-1.0 regelt die Nutzung der gesamten Software.
+> **DVhub Pro** (Lizenzschlüssel) und die **ECL-1.1** sind zwei verschiedene Dinge: Pro schaltet einzelne
+> Funktionen frei (siehe [DVhub Pro](#dvhub-pro)), die ECL-1.1 regelt die Nutzung der gesamten Software.
 > Diese Übersicht ist nur eine Kurzfassung, verbindlich ist [`LICENSE.md`](LICENSE.md).
 
 ### Drittanbieter-Software
