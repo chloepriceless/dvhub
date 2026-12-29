@@ -581,12 +581,27 @@ async fn restore_full(
         async move { run.run(&c, &a, &env, 8000).await }
     };
     let drop_new = || psql(database, format!("DROP DATABASE IF EXISTS \"{new_name}\" WITH (FORCE)"), Some("postgres"));
-    let exists = psql(database, format!("SELECT 1 FROM pg_database WHERE datname = '{db_name}'"), Some("postgres")).await;
+    let exists = psql(
+        database,
+        format!("SELECT pg_encoding_to_char(encoding), datcollate, datctype FROM pg_database WHERE datname = '{db_name}'"),
+        Some("postgres"),
+    )
+    .await;
     if !exists.ok {
         return fail(exists.code, format!("DB konnte nicht geprüft werden: {}", exists.stderr));
     }
-    let had_old = exists.stdout.contains('1');
-    let create = psql(database, format!("CREATE DATABASE \"{new_name}\" OWNER \"{owner}\""), Some("postgres")).await;
+    let had_old = !exists.stdout.trim().is_empty();
+    // Aus `template0`: in `template1` legt das offizielle Abbild TimescaleDB an, DVhub hebt aber nur die eigene Datenbank an. Eine
+    // neue Datenbank aus `template1` hätte dann die alte Version, `pg_restore` scheitert. Zeichensatz und Sortierung wie bisher.
+    let quoted = |v: &str| v.replace('\'', "''");
+    let locale = match exists.stdout.trim().split('|').collect::<Vec<_>>()[..] {
+        [enc, collate, ctype] => {
+            format!(" ENCODING '{}' LC_COLLATE '{}' LC_CTYPE '{}'", quoted(enc), quoted(collate), quoted(ctype))
+        }
+        _ => String::new(),
+    };
+    let create =
+        psql(database, format!("CREATE DATABASE \"{new_name}\" OWNER \"{owner}\" TEMPLATE template0{locale}"), Some("postgres")).await;
     if !create.ok {
         return fail(create.code, format!("DB konnte nicht neu angelegt werden: {}", create.stderr));
     }
@@ -985,6 +1000,24 @@ pub(crate) mod tests {
         assert!(i_create < i_restore && i_restore < i_post && i_post < i_park && i_park < i_take && i_take < i_drop, "{c:?}");
         assert!(!c.iter().any(|x| x.contains("DROP DATABASE IF EXISTS \"dvhub\" ")), "Hauptdatenbank wird nie direkt gelöscht");
         assert!(!c.iter().any(|x| x.contains("--clean")), "voller Dump: ohne --clean");
+    }
+
+    /// Die neue Datenbank kommt aus `template0` (in `template1` liegt eine ältere TimescaleDB) und behält Zeichensatz und Sortierung.
+    #[tokio::test]
+    async fn neue_datenbank_aus_template0_mit_bisherigem_zeichensatz() {
+        let alt = CmdOut { ok: true, code: Some(0), stdout: "LATIN1|de_DE@euro|C\n".into(), stderr: String::new() };
+        let leer = CmdOut { ok: true, code: Some(0), stdout: String::new(), stderr: String::new() };
+        for (bisher, zusatz) in [(alt, " ENCODING 'LATIN1' LC_COLLATE 'de_DE@euro' LC_CTYPE 'C'"), (leer, "")] {
+            let r = FakeRunner {
+                answers: vec![("-l /tmp/x.dump", toc_ok()), ("FROM pg_database", bisher), ("FROM pg_extension", one())],
+                ..Default::default()
+            };
+            run_db_restore(&json!({"name": "dvhub", "user": "dvhub"}), "/tmp/x.dump", &PgRuntime::default(), &r).await;
+            let c = calls_of(&r);
+            let create = c.iter().find(|x| x.contains("CREATE DATABASE")).expect("CREATE DATABASE");
+            assert!(create.ends_with(&format!("OWNER \"dvhub\" TEMPLATE template0{zusatz}")), "{create}");
+            assert_eq!(c.iter().any(|x| x.contains("RENAME TO \"dvhub_vor_restore_")), !zusatz.is_empty(), "{c:?}");
+        }
     }
 
     /// V-DB P1: abgeschnittener Dump – nur die neue Datenbank fällt weg, die alte wird nie angefasst.
