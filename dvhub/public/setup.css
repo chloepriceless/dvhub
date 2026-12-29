@@ -1950,3 +1950,8 @@ body:has(.settings-aurora) .location-picker-footer {
 .setup-discovery-pick-btn { padding: 6px 14px; font-size: 12px; border: 1px solid rgba(76,227,108,0.3); border-radius: 6px; }
 .setup-hint-footer { text-align: center; font-size: 12px; color: rgba(232,234,240,0.35); margin-top: 20px; }
 .setup-hint-footer-link { color: var(--flow-green, #4CE36C); text-decoration: none; }
+
+.setup-beta-hint { margin: 8px 12px; font-size: 13px; line-height: 1.4; color: var(--warn, #f7b731); }
+/* Lange Herstellernamen (#59) dürfen die Beschriftung nicht zerdrücken. */
+#setupGrid .config-row-label { flex-shrink: 0; }
+#setupGrid .config-select { min-width: 0; max-width: 100%; flex: 0 1 auto; }

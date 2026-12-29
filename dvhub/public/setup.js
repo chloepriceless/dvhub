@@ -96,7 +96,65 @@ function isSetupFieldVisible(state, field) {
   if (Array.isArray(setup.visibleWhenTransport) && setup.visibleWhenTransport.length && !setup.visibleWhenTransport.includes(getSetupTransportMode(state))) return false;
   if (setup.visibleWhenPath && !matchesSetupVisibilityRule(state, setup.visibleWhenPath)) return false;
   if (setup.hiddenWhenPath && matchesSetupVisibilityRule(state, setup.hiddenWhenPath)) return false;
+  if (Array.isArray(setup.manufacturers) && !setup.manufacturers.includes(resolveSetupManufacturer(state))) return false;
   return true;
+}
+
+function resolveSetupManufacturer(state) {
+  return String(resolveWizardValue(state, 'manufacturer', '') || 'victron');
+}
+
+// Der Assistent bietet alle Profile an (`setup.options`), die Einstellungen nur
+// die für den Update-Kanal (`options`).
+function setupManufacturerOptions(field) {
+  const list = field?.setup?.options?.length ? field.setup.options
+    : (field?.options?.length ? field.options : [{ value: 'victron', label: 'Victron' }]);
+  return list.map((o) => ({ ...o, label: o.beta ? `${o.label} (Beta)` : o.label }));
+}
+
+function setupBetaHint(field, manufacturer) {
+  return setupManufacturerOptions(field).some((o) => o.value === manufacturer && o.beta)
+    ? 'Beta: noch nicht an echter Hardware getestet. Bitte nach dem Speichern prüfen, ob die Werte stimmen.'
+    : '';
+}
+
+// Was der Assistent speichert. Victron und vorhandene Configs wie bisher. Bei
+// einem anderen Hersteller ohne Config nur die Eingaben, wie in den
+// Einstellungen — sonst stünden die Victron-Vorgaben in der neuen config.json.
+function buildSetupConfig(state) {
+  const config = clone(state?.draftConfig || {});
+  const manufacturer = resolveSetupManufacturer(state);
+  const fields = getSetupFieldDefinitions(state?.definition || setupDefinition);
+  const loaded = state?.baseConfig || state?.effectiveConfig || {};
+  // Felder eines anderen Herstellers: Stand beim Laden, nicht die Eingabe.
+  for (const field of fields.filter((f) => f.setup.manufacturers && !f.setup.manufacturers.includes(manufacturer))) {
+    if (hasPath(loaded, field.path)) setPath(config, field.path, clone(getPath(loaded, field.path)));
+    else deletePath(config, field.path, loaded);
+  }
+  if (manufacturer === 'victron' || state?.baseConfig) return config;
+  const own = { manufacturer };
+  // Nur der Schritt, den der Assistent zeigt.
+  for (const field of fields.filter((f) => f.setup.stepId === 'transport')) {
+    if (field.path === 'manufacturer' || !isSetupFieldVisible(state, field)) continue;
+    const value = getPath(config, field.path);
+    if (!isBlankValue(value)) setPath(own, field.path, value);
+  }
+  for (const path of ['optimizer.allowGridCharge', 'optimizer.allowGridDischarge']) {
+    if (hasPath(config, path)) setPath(own, path, getPath(config, path));
+  }
+  return own;
+}
+
+// Pfad entfernen, samt dadurch leer gewordener Blöcke, die es vorher nicht gab.
+function deletePath(obj, path, loaded) {
+  const parts = getParts(path);
+  for (let i = parts.length; i > 0; i--) {
+    const parent = i > 1 ? getPath(obj, parts.slice(0, i - 1).join('.')) : obj;
+    if (!parent || typeof parent !== 'object') continue;
+    const key = parts[i - 1];
+    if (i === parts.length) delete parent[key];
+    else if (!hasPath(loaded, parts.slice(0, i).join('.')) && Object.keys(parent[key] || {}).length === 0) delete parent[key];
+  }
 }
 
 function getVisibleSetupFieldsForStep(state, stepId) {
@@ -174,8 +232,12 @@ function resolveSetupDiscoveryManufacturer(state, field) {
 }
 
 function buildSetupFieldRenderModel(state, field) {
-  const value = resolveWizardValue(state, field.path, field.type === 'boolean' ? false : '');
-  if (!field?.discovery) {
+  // MQTT-Felder zeigen nur Eingetragenes: die wirksame Vorgabe ist die Beispieladresse aus dem Victron-Profil.
+  const value = field.setup?.manufacturers
+    ? getPath(state?.draftConfig, field.path, '')
+    : resolveWizardValue(state, field.path, field.type === 'boolean' ? false : '');
+  // Die Netzwerksuche gibt es nur für Victron.
+  if (!field?.discovery || resolveSetupManufacturer(state) !== 'victron') {
     return {
       value,
       discovery: {
@@ -265,8 +327,13 @@ function validateSetupWizardState(state) {
 
   requireInteger('basics', 'httpPort', 1, 65535, 'Bitte einen gültigen Port zwischen 1 und 65535 eingeben.');
 
-  requireOption('transport', 'manufacturer', ['victron'], 'Bitte einen gültigen Hersteller wählen.');
-  requireText('transport', 'victron.host', 'Bitte den Anlagen-Host oder DNS-Namen angeben.');
+  const transportFields = getSetupFieldsForStep('transport', state?.definition || setupDefinition);
+  const manufacturers = setupManufacturerOptions(transportFields.find((f) => f.path === 'manufacturer')).map((o) => o.value);
+  requireOption('transport', 'manufacturer', manufacturers, 'Bitte einen gültigen Hersteller wählen.');
+  const hostField = transportFields.find((f) => f.path === 'victron.host');
+  if (!hostField || isSetupFieldVisible(state, hostField)) {
+    requireText('transport', 'victron.host', 'Bitte den Anlagen-Host oder DNS-Namen angeben.');
+  }
 
   requireText('dv', 'modbusListenHost', 'Bitte den Modbus-Listen-Host angeben.');
   requireInteger('dv', 'modbusListenPort', 1, 65535, 'Bitte einen gültigen Port zwischen 1 und 65535 eingeben.');
@@ -290,6 +357,7 @@ function validateSetupWizardState(state) {
 function createSetupWizardState(payload = {}) {
   const definition = clone(payload.definition || setupDefinition || {});
   const steps = buildSetupSteps(definition);
+  const freshDraft = !(payload.config && Object.keys(payload.config).length > 0);
   const initialStepId = resolveSetupStepId(payload.activeStepId, steps);
   const state = {
     definition,
@@ -311,6 +379,11 @@ function createSetupWizardState(payload = {}) {
     transportMode: 'modbus',
     validation: buildValidationResult([], steps)
   };
+  if (freshDraft) {
+    for (const field of getSetupFieldDefinitions(definition).filter((f) => f.setup.manufacturers)) {
+      deletePath(state.draftConfig, field.path, {});
+    }
+  }
   return validateSetupWizardState(state);
 }
 
@@ -486,6 +559,9 @@ function buildSetupSaveOutcome(payload, source = 'setup') {
 }
 
 const setupWizardHelpers = {
+  buildSetupConfig,
+  setupBetaHint,
+  setupManufacturerOptions,
   applyDiscoveredSystemToSetupState,
   buildSetupFieldRenderModel,
   buildSetupSaveOutcome,
@@ -697,9 +773,17 @@ function renderSetupForm() {
 
     for (const field of fields) {
       const model = buildSetupFieldRenderModel(setupWizardState, field);
-      const input = createConfigInput(field, model.value);
+      const isManufacturer = field.path === 'manufacturer';
+      const input = createConfigInput(isManufacturer ? { ...field, options: setupManufacturerOptions(field) } : field, model.value);
       const required = field.setup?.required || false;
       group.appendChild(createConfigRow(field.label, input, { required }));
+      const betaHint = isManufacturer ? setupBetaHint(field, String(model.value)) : '';
+      if (betaHint) {
+        const note = document.createElement('p');
+        note.className = 'setup-beta-hint';
+        note.textContent = betaHint;
+        group.appendChild(note);
+      }
 
       // Discovery button — prominent styling
       if (model.discovery.visible) {
@@ -1059,7 +1143,7 @@ if (typeof document !== 'undefined') {
       setBanner(`Bitte zuerst alle Pflichtangaben korrigieren. ${summarizeBlockingErrors(setupWizardState)}`, 'error');
       return;
     }
-    saveSetup(clone(nextState.draftConfig || {})).catch((error) => {
+    saveSetup(buildSetupConfig(nextState)).catch((error) => {
       setBanner(`Setup konnte nicht gespeichert werden: ${error.message}`, 'error');
     });
   });

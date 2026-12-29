@@ -90,6 +90,10 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
   altes, sagt das beim Import und fragt bei Bedarf nach dem neuen.
 - Box ohne Token: Der Hinweis nennt jetzt einen Weg, der bei eingeschränktem Heimnetz geht.
 
+### Einrichtung
+- Der Einrichtungs-Assistent bietet alle Hersteller an, nicht mehr nur Victron. Noch nicht an Hardware getestete tragen „(Beta)“ und
+  einen Hinweis. Bei den MQTT-Profilen fragt er nach der Broker-Adresse (#59).
+
 ### Verbindungen
 - Das VPN verbindet sich nach Stromausfall oder voller Platte von selbst wieder.
 - **IPsec-Profile, die eigene Skripte starten (`leftupdown`, `rightupdown`) oder andere Dateien einbinden (`include`), werden beim Update abgeschaltet**, wenn

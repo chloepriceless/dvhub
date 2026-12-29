@@ -59,12 +59,16 @@ pub fn config_meta_payload(ctx: &Ctx) -> Value {
 
 /// `listManufacturerProfiles(ctx)`: `hersteller/*.json` neben der Config, Beta-Profile nur im dev-Kanal (oder aktiv).
 pub fn list_manufacturer_profiles(ctx: &Ctx) -> Vec<Value> {
+    manufacturer_profiles(ctx, false)
+}
+
+fn manufacturer_profiles(ctx: &Ctx, all: bool) -> Vec<Value> {
     let c = ctx.config.current();
     let raw = &c.raw_config;
     let channel = raw.get("updateChannel").filter(|v| dvhub_config::js::truthy(Some(v))).and_then(Value::as_str).unwrap_or("stable");
     let current =
         raw.get("manufacturer").and_then(Value::as_str).map(dvhub_config::js::trim).filter(|s| !s.is_empty()).unwrap_or("victron");
-    let show_beta = channel == "dev";
+    let show_beta = all || channel == "dev";
     let dir = c.path.parent().map(|p| p.join("hersteller")).unwrap_or_default();
     let mut list: Vec<Value> = Vec::new();
     if let Ok(rd) = std::fs::read_dir(&dir) {
@@ -104,11 +108,30 @@ fn definition_with_manufacturer_options(ctx: &Ctx) -> Value {
     let mut d = config_model::config_definition();
     if let Some(Value::Array(fields)) = d.get_mut("fields") {
         let opts = Value::Array(list_manufacturer_profiles(ctx));
+        // Der Einrichtungs-Assistent bietet alle Profile an und kennzeichnet Beta (#59).
+        let all = Value::Array(manufacturer_profiles(ctx, true));
         for f in fields.iter_mut() {
-            if f.get("path").and_then(Value::as_str) == Some("manufacturer")
-                && let Some(m) = f.as_object_mut()
-            {
-                m.insert("options".into(), opts.clone());
+            let Some(m) = f.as_object_mut() else { continue };
+            match m.get("path").and_then(Value::as_str).unwrap_or_default() {
+                "manufacturer" => {
+                    m.insert("options".into(), opts.clone());
+                    if let Some(setup) = m.get_mut("setup").and_then(Value::as_object_mut) {
+                        setup.insert("options".into(), all.clone());
+                    }
+                }
+                // Verbindungsfelder des Assistenten je Profil; die Einstellungen lesen `setup` nicht.
+                "victron.host" => {
+                    if let Some(setup) = m.get_mut("setup").and_then(Value::as_object_mut) {
+                        setup.insert("hiddenWhenPath".into(), json!({ "path": "manufacturer", "equals": "dvhub-mqtt" }));
+                    }
+                }
+                "victron.mqtt.broker" => {
+                    m.insert("setup".into(), json!({ "stepId": "transport", "order": 30, "manufacturers": ["bridge-mqtt", "dvhub-mqtt"] }));
+                }
+                "victron.mqtt.topicPrefix" => {
+                    m.insert("setup".into(), json!({ "stepId": "transport", "order": 31, "manufacturers": ["dvhub-mqtt"] }));
+                }
+                _ => {}
             }
         }
     }
