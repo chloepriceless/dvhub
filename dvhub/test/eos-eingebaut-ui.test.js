@@ -150,3 +150,13 @@ test('#58: wirkungslose EOS-Felder sind ausgeblendet, gespeicherte Werte bleiben
   const doc = readFileSync(new URL('../../docs/DOCKER-EINSTIEG.md', import.meta.url), 'utf8');
   assert.doesNotMatch(doc, /Adresse des Optimierers|EOSdash|8503/);
 });
+
+test('#58: die Texte zur Betriebsart sprechen vom eingebauten Planer, die Werte bleiben', () => {
+  const def = JSON.parse(readFileSync(new URL('../../crates/dvhub-api/data/config-definition.json', import.meta.url), 'utf8'));
+  const group = def.definition.fields.filter((f) => f.group === 'eosProxy' && !f.hidden);
+  const texts = group.flatMap((f) => [f.groupLabel, f.groupDescription, f.label, f.help, ...(f.options || []).map((o) => o.label)]).join(' | ');
+  assert.doesNotMatch(texts, /Python|EOS-Fork|EOS-Dienst|Docker|eos-native/);
+  const mode = group.find((f) => f.path === 'optimizer.eosProxy.mode');
+  assert.deepEqual(mode.options.map((o) => o.value), ['local', 'local-native']);
+  assert.equal(mode.default, 'local');
+});

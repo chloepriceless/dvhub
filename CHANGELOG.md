@@ -128,6 +128,8 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
   12 Stunden alt werden.
 
 ### Planung
+- Eine früher gespeicherte Adresse eines EOS-Dienstes (z. B. http://eos:8503) verhindert das Speichern anderer Einstellungen nicht mehr.
+- Die Texte zur Betriebsart des EOS-Planers nennen OHMRAKEL und GENETIC statt eines Python-Dienstes.
 - Die Verbrauchsprognose berücksichtigt für jeden Tag den richtigen Wochentag. Von DVhub geplantes Laden von Auto und Heizstab zählt nicht mehr
   doppelt. Plant DVhub dein Auto, lässt die Prognose auch das Laden aus der Zeit vor dem Update weg (auffällig hoher Verbrauch).
 - Startet ein Gerät nach dem Update mit falscher, alter Uhrzeit, wird die Verbrauchsprognose dadurch nicht mehr zu niedrig.
