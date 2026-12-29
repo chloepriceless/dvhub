@@ -16,7 +16,8 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
 ### Leitstand
 - „Forecast & Energiebilanz“: Am Diagramm lässt sich die Vorschau wählen: 24 h (Vorgabe), 48 h, 72 h, 120 h oder alles.
   Der Browser merkt sich die Wahl. Jede Linie endet dort, wo ihre Prognose endet; über mehrere Tage steht an
-  Mitternacht der Wochentag an der Achse. ([#54](https://github.com/chloepriceless/dvhub/issues/54))
+  Mitternacht der Wochentag an der Achse. Endet die Prognose vor dem gewählten Zeitraum, sagt ein Satz unter dem
+  Diagramm, bis wann sie reicht. ([#54](https://github.com/chloepriceless/dvhub/issues/54))
 - Die Kachel „Erwarteter Verbrauch“ und „ganzer Tag“ in der Bilanz zeigen die eigene Verbrauchsprognose von DVhub,
   nicht mehr die Tagessumme von VRM (die deutlich abweichen konnte, zum Beispiel durch altes Autoladen). Nach einem
   Neustart steht bis Mitternacht nur der Rest des Tages da („Rest heute“). Die VRM-Summe erscheint nur noch, wenn auch

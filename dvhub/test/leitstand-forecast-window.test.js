@@ -218,3 +218,35 @@ test('Auswahlwechsel setzt den Zoom ohne Animation zurück (sonst bleiben alte L
   await r.choose('120');
   assert.equal(r.zoomResets.join(), 'none');
 });
+
+// Satz unter dem Diagramm, wenn die Prognose vor dem gewählten Zeitraum endet.
+function reichweite({ pvH, loadH }) {
+  const res = responses();
+  res['/api/forecast/inspector/pv-providers'].providers = {};
+  // Slots ab „jetzt“ (Di 29.12., 11:00 Uhr Berlin); der letzte endet nach pvH bzw. loadH Stunden.
+  const slots = (hours, step) => series(hours - step, step, (start) => ({ start, powerW: 1000 }));
+  res['/api/forecast'].pv = { resolution: '15min', slots: slots(pvH, 0.25) };
+  res['/api/forecast'].rawPv = res['/api/forecast'].pv;
+  res['/api/forecast'].load = { resolution: '1h', slots: slots(loadH, 1) };
+  return res;
+}
+const satz = async (ends, horizon) => (await runLeitstand({ now: NOW, responses: reichweite(ends), stored: { 'dvhub.leitstand.forecastHorizon': horizon } })).el('forecastReachNote').textContent;
+
+test('Prognose endet vor dem gewählten Zeitraum: ein Satz sagt, bis wann sie reicht', async () => {
+  assert.equal(await satz({ pvH: 72, loadH: 72 }, '120'), 'Die Prognose reicht zurzeit bis Fr 01.01., 11:00 Uhr.');
+  assert.equal(await satz({ pvH: 72, loadH: 48 }, '120'), 'Die PV-Prognose reicht zurzeit bis Fr 01.01., 11:00 Uhr, die Verbrauchsprognose bis Do 31.12., 11:00 Uhr.');
+  assert.equal(await satz({ pvH: 30, loadH: 72 }, '48'), 'Die PV-Prognose reicht zurzeit bis Mi 30.12., 17:00 Uhr, die Verbrauchsprognose bis Fr 01.01., 11:00 Uhr.');
+});
+
+test('Daten reichen bis zum Ende des Zeitraums: kein Satz', async () => {
+  assert.equal(await satz({ pvH: 72, loadH: 72 }, '72'), '');
+  assert.equal(await satz({ pvH: 100, loadH: 72 }, '48'), '');
+  assert.equal(await satz({ pvH: 72, loadH: 72 }, 'all'), '');
+});
+
+test('Anbieterkurve reicht weiter als die Basis-Prognose: sie zählt zur PV', async () => {
+  const res = reichweite({ pvH: 72, loadH: 120 });
+  res['/api/forecast/inspector/pv-providers'].providers = { pvlib: series(119, 1, (ts) => ({ ts_utc: ts, power_w: 1500 })) };
+  const r = await runLeitstand({ now: NOW, responses: res, stored: { 'dvhub.leitstand.forecastHorizon': '120' } });
+  assert.equal(r.el('forecastReachNote').textContent, '');
+});
