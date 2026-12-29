@@ -459,3 +459,20 @@ async fn einrichtung_mit_hersteller() {
         assert!(c.valid && !c.needs_setup, "{:?}", c.parse_error);
     }
 }
+
+/// Issue #58: eine alte, heute abgelehnte EOS-Adresse steuert nichts mehr und darf das Speichern nicht blockieren.
+#[tokio::test]
+async fn alte_eos_adresse_blockiert_nicht() {
+    let dir = tmp("altadresse");
+    let old = json!({ "url": "http://eos:8503" });
+    let (ctx, app) = setup(&dir, json!({ "apiToken": TOKEN, "victron": { "host": "h" }, "optimizer": { "eosProxy": old } }));
+    let bearer = format!("Bearer {TOKEN}");
+    let save = |url: &str, port: u16| json!({ "config": { "httpPort": port, "victron": { "host": "h" }, "optimizer": { "eosProxy": { "url": url } } } });
+    let (s, _, b) = call(&app, Method::POST, "/api/config", Some(save("http://eos:8503", 8081)), &[("authorization", &bearer)]).await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    assert_eq!(ctx.config.current().raw_config["httpPort"], 8081);
+    assert_eq!(ctx.config.current().raw_config["optimizer"]["eosProxy"]["url"], "http://eos:8503");
+    // Geänderte Werte werden weiter geprüft.
+    let (s, _, b) = call(&app, Method::POST, "/api/config", Some(save("http://example.com", 8081)), &[("authorization", &bearer)]).await;
+    assert_eq!((s, b["error"].clone()), (StatusCode::BAD_REQUEST, json!("invalid_eos_proxy_url")));
+}

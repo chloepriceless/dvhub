@@ -1133,7 +1133,13 @@ fn validate_config_urls(config_v: &Value, raw_cur: &Value) -> Option<Response> {
     {
         return Some(bad("invalid_epex_price_api_url"));
     }
+    let norm_ep = |v: Option<&Value>| {
+        let s = if matches!(v, None | Some(Value::Null)) { String::new() } else { js_str(v) };
+        dvhub_config::js::trim(&s).trim_end_matches('/').to_string()
+    };
+    // Issue #58: ein unveränderter Altwert (z. B. http://eos:8503) steuert nichts mehr und hat kein Feld in der Oberfläche.
     if let Some(u) = set("optimizer.eosProxy.url")
+        && norm_ep(Some(u)) != norm_ep(get_own(raw_cur, "optimizer.eosProxy.url"))
         && !wurl::parse(&js_str(Some(u))).is_some_and(|u| {
             u.scheme == "https" || (u.scheme == "http" && (is_private_or_loopback_host(&u.hostname) || u.hostname == "localhost"))
         })
@@ -1147,10 +1153,6 @@ fn validate_config_urls(config_v: &Value, raw_cur: &Value) -> Option<Response> {
             return Some(bad(err));
         }
     }
-    let norm_ep = |v: Option<&Value>| {
-        let s = if matches!(v, None | Some(Value::Null)) { String::new() } else { js_str(v) };
-        dvhub_config::js::trim(&s).trim_end_matches('/').to_string()
-    };
     if let Some(ep) = set("optimizer.eosProxy.remote.endpoint")
         && norm_ep(Some(ep)) != norm_ep(get_own(raw_cur, "optimizer.eosProxy.remote.endpoint"))
         && !is_allowed_remote_endpoint(&js_str(Some(ep)))
