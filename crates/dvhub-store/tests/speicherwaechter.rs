@@ -464,6 +464,9 @@ async fn wachstumssatz_nur_bei_offenen_bloecken() {
             let w = a.hooks.komp.lock().unwrap().clone().unwrap();
             assert_eq!(w.contains("110–230 MB pro Tag"), offen > 0, "{ts}, {offen} offen: {w}");
             assert_eq!(w.starts_with("Die Datenbank meldet Fehler, komprimiert aber weiter"), offen == 0, "{ts}: {w}");
+            // Dieselbe Auskunft für die Karten in den Einstellungen.
+            let k = a.lauf().await["compression"].clone();
+            assert_eq!((&k["ok"], &k["keepsUp"]), (&json!(false), &json!(offen == 0)), "{ts}, {offen} offen: {k}");
         }
     }
 }

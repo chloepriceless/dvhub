@@ -4922,9 +4922,11 @@ async function applySystemUpdates() {
 function dbEngineCardView(j, comp) {
   const tsOk = !!(j && j.available && j.extVersion);
   const checked = !!(comp && comp.checkedAt);
-  const compOff = checked && comp.ok === false;
+  // Der Job meldet Fehler, es bleibt aber nichts liegen: warnen, ohne „nicht komprimiert“ und Wachstum zu behaupten.
+  const keepsUp = checked && comp.ok === false && comp.keepsUp === true;
+  const compOff = checked && comp.ok === false && !keepsUp;
   const apache = !!((j && j.edition && j.edition !== 'timescale') || (comp && comp.reason === 'apache'));
-  if (!tsOk && !compOff) return { hidden: true };
+  if (!tsOk && !compOff && !keepsUp) return { hidden: true };
   const growth = 'Die Datenbank wächst dadurch um etwa 110–230 MB pro Tag.';
   const why = comp && comp.label ? ` (${escapeHtml(comp.label)}${comp.detail ? ': ' + escapeHtml(comp.detail) : ''})` : '';
   const prov = j && j.provision;
@@ -4947,6 +4949,9 @@ function dbEngineCardView(j, comp) {
       view.html = `<strong class="sa-text-err">TimescaleDB ${escapeHtml(j.extVersion)}${ed} — Messwerte werden nicht komprimiert${why}.</strong> ${growth}`
         + (apache ? ' Komprimieren kann nur die Community-Edition; DVhub stellt nicht von selbst darauf um.' + provText : '');
       view.showUpgrade = !!(j.updatePending && j.binaryVersion);
+    } else if (keepsUp) {
+      view.html = `<strong class="sa-text-warn">TimescaleDB ${escapeHtml(j.extVersion)} meldet Fehler, komprimiert aber weiter${comp.reason === 'timescale_too_old' ? why : ''}.</strong>`;
+      view.showUpgrade = !!(j.updatePending && j.binaryVersion);
     } else if (j.probeOk === false) {
       view.html = `<span class="sa-text-warn">TimescaleDB ${escapeHtml(j.extVersion)} — Live-Prüfung nicht möglich${j.probeError ? ' (' + escapeHtml(j.probeError) + ')' : ''}. Angezeigt ist der Stand der letzten Prüfung.</span>`;
     } else if (j.updatePending && j.binaryVersion) {
@@ -4962,7 +4967,7 @@ function dbEngineCardView(j, comp) {
   const parts = [];
   const edition = (j && j.edition) || (comp && comp.edition) || null;
   if (edition) parts.push(`Edition: ${escapeHtml(edition)}`);
-  parts.push(`Kompression: ${!checked ? 'unbekannt' : (comp.ok ? 'an' : 'aus')}`);
+  parts.push(`Kompression: ${!checked ? 'unbekannt' : keepsUp ? 'an, mit Fehlern' : (comp.ok ? 'an' : 'aus')}`);
   if (j && j.lastChecked) parts.push(`geprüft: ${fmtTs(j.lastChecked)}`);
   view.meta = parts.join(' · ');
   return view;
@@ -5065,7 +5070,7 @@ function storageCardView(st) {
   if (logs) parts.push(`Protokolle ${fmtMb(logs)}`);
   const opt = (Number(t.optimizer_run_series) || 0) + (Number(t.optimizer_runs) || 0);
   if (opt) parts.push(`Optimierer-Läufe ${fmtMb(opt)}`);
-  const comp = !c.checkedAt ? 'Kompression: noch nicht geprüft' : c.ok ? `Kompression: an${c.edition ? ` (${escapeHtml(c.edition)})` : ''}` : `Kompression: aus — ${escapeHtml(c.label || c.reason || 'unbekannt')}`;
+  const comp = !c.checkedAt ? 'Kompression: noch nicht geprüft' : c.ok ? `Kompression: an${c.edition ? ` (${escapeHtml(c.edition)})` : ''}` : c.keepsUp ? 'Kompression: an, der Hintergrundjob meldet aber Fehler' : `Kompression: aus — ${escapeHtml(c.label || c.reason || 'unbekannt')}`;
   const dbText = [comp, ...parts].join(' · ');
   const hints = [];
   if (st.logMode === 'full') {

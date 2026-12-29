@@ -175,14 +175,14 @@ pub async fn probe_compression(db: &dyn Sql) -> DbResult<Probe> {
     }
     if h.get("failing") == Some(&Value::Bool(true)) {
         // Blöcke jenseits der eingestellten Frist, die noch offen sind (nur Katalog). Ein Tag Nachlauf, weil der Job nur etwa täglich
-        // läuft. Nicht lesbar: wie offen behandeln.
+        // läuft. Nicht lesbar oder ohne Frist: wie offen behandeln.
         let open = db
             .query(
                 "SELECT count(*) AS n FROM timescaledb_information.chunks c
       JOIN timescaledb_information.jobs j ON j.proc_name = 'policy_compression'
        AND j.hypertable_schema = c.hypertable_schema AND j.hypertable_name = c.hypertable_name
       WHERE c.hypertable_name = 'timeseries_samples' AND NOT c.is_compressed
-        AND c.range_end < now() - (j.config->>'compress_after')::interval - INTERVAL '1 day'",
+        AND COALESCE(c.range_end < now() - (j.config->>'compress_after')::interval - INTERVAL '1 day', true)",
                 &[],
             )
             .await;
@@ -329,6 +329,7 @@ pub trait GuardHooks: Send + Sync {
 
 struct Compression {
     reason: Option<&'static str>,
+    keeps_up: bool,
     detail: Option<String>,
     reported_at: i64,
     edition: Option<String>,
@@ -379,7 +380,7 @@ impl StorageGuard {
             recheck: AtomicBool::new(false),
             st: Mutex::new(St {
                 last: None,
-                compression: Compression { reason: None, detail: None, reported_at: 0, edition: None, checked_at: None },
+                compression: Compression { reason: None, keeps_up: false, detail: None, reported_at: 0, edition: None, checked_at: None },
                 compress_fail: None,
                 last_guard_err: None,
                 profile_state: None,
@@ -426,7 +427,8 @@ impl StorageGuard {
             if had {
                 self.hooks.log("storage_compression_ok", json!({"edition": edition}), "info");
             }
-            self.lock().compression = Compression { reason: None, detail: None, reported_at: 0, edition, checked_at: Some(iso(n)) };
+            self.lock().compression =
+                Compression { reason: None, keeps_up: false, detail: None, reported_at: 0, edition, checked_at: Some(iso(n)) };
             self.hooks.set_warning(COMPRESSION_WARNING_ID, None, "warn");
             return;
         };
@@ -451,7 +453,7 @@ impl StorageGuard {
             reported_at = n;
         }
         self.lock().compression =
-            Compression { reason: Some(issue.reason), detail: issue.detail, reported_at, edition, checked_at: Some(iso(n)) };
+            Compression { reason: Some(issue.reason), keeps_up, detail: issue.detail, reported_at, edition, checked_at: Some(iso(n)) };
     }
 
     async fn evaluate_compression(&self, db: &dyn Pool) -> Option<Probe> {
@@ -1458,7 +1460,7 @@ fn strip_effective(v: &Value) -> Value {
 
 fn compression_view(c: &Compression) -> Value {
     json!({
-        "ok": c.reason.is_none(), "reason": c.reason, "label": c.reason.and_then(reason_text),
+        "ok": c.reason.is_none(), "keepsUp": c.keeps_up, "reason": c.reason, "label": c.reason.and_then(reason_text),
         "detail": c.detail, "edition": c.edition, "checkedAt": c.checked_at,
     })
 }

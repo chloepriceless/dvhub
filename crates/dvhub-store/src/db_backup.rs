@@ -594,7 +594,7 @@ async fn restore_full(
     // Aus `template0`: in `template1` legt das offizielle Abbild TimescaleDB an, DVhub hebt aber nur die eigene Datenbank an. Eine
     // neue Datenbank aus `template1` hätte dann die alte Version, `pg_restore` scheitert. Zeichensatz und Sortierung wie bisher.
     let quoted = |v: &str| v.replace('\'', "''");
-    let locale = match exists.stdout.trim().split('|').collect::<Vec<_>>()[..] {
+    let locale = match exists.stdout.trim().lines().next().unwrap_or_default().split('|').collect::<Vec<_>>()[..] {
         [enc, collate, ctype] => {
             format!(" ENCODING '{}' LC_COLLATE '{}' LC_CTYPE '{}'", quoted(enc), quoted(collate), quoted(ctype))
         }

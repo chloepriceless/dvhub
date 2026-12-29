@@ -63,6 +63,16 @@ test('Karte: Community, Kompression aus (z. B. Job scheitert) → rot', () => {
   assert.match(v.meta, /Kompression: aus/);
 });
 
+test('Karten: Der Job meldet Fehler, komprimiert aber weiter → Warnung ohne „nicht komprimiert“ und ohne Wachstumszahl (Issue #57)', () => {
+  const { dbEngineCardView } = loadSettings();
+  const comp = { ...COMP_OK, ok: false, keepsUp: true, reason: 'job_failing', label: 'die automatische Kompression scheitert seit mehreren Tagen' };
+  const v = dbEngineCardView({ ...TS, edition: 'timescale' }, comp);
+  assert.match(v.html, /sa-text-warn/);
+  assert.match(v.html, /meldet Fehler, komprimiert aber weiter/);
+  assert.doesNotMatch(v.html + v.meta, /nicht komprimiert|110–230|Kompression: aus|scheitert/);
+  assert.match(v.meta, /Kompression: an, mit Fehlern/);
+});
+
 test('Karte: von der Community-Edition ist nur bei der Apache-Edition die Rede (Issue #57)', () => {
   const { dbEngineCardView } = loadSettings();
   const provision = { result: 'apache', at: '2026-11-22T01:00:00Z', error: 'alter Stand' };

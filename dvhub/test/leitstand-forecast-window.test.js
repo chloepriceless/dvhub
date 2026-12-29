@@ -235,7 +235,11 @@ const satz = async (ends, horizon) => (await runLeitstand({ now: NOW, responses:
 test('Prognose endet vor dem gewählten Zeitraum: ein Satz sagt, bis wann sie reicht', async () => {
   assert.equal(await satz({ pvH: 72, loadH: 72 }, '120'), 'Die Prognose reicht zurzeit bis Fr 01.01., 11:00 Uhr.');
   assert.equal(await satz({ pvH: 72, loadH: 48 }, '120'), 'Die PV-Prognose reicht zurzeit bis Fr 01.01., 11:00 Uhr, die Verbrauchsprognose bis Do 31.12., 11:00 Uhr.');
-  assert.equal(await satz({ pvH: 30, loadH: 72 }, '48'), 'Die PV-Prognose reicht zurzeit bis Mi 30.12., 17:00 Uhr, die Verbrauchsprognose bis Fr 01.01., 11:00 Uhr.');
+  assert.equal(await satz({ pvH: 30, loadH: 72 }, '48'), 'Die PV-Prognose reicht zurzeit bis Mi 30.12., 17:00 Uhr.');
+});
+
+test('nur die zu kurze Prognose wird genannt: die Anbieterabfrage endet am gewählten Zeitraum, ein Ende dahinter wäre geraten', async () => {
+  assert.equal(await satz({ pvH: 168, loadH: 48 }, '72'), 'Die Verbrauchsprognose reicht zurzeit bis Do 31.12., 11:00 Uhr.');
 });
 
 test('Daten reichen bis zum Ende des Zeitraums: kein Satz', async () => {

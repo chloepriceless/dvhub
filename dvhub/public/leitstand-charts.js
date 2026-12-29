@@ -347,19 +347,18 @@
   // Ende des letzten Slots einer Reihe; ohne eigenes Ende gilt der Abstand zum
   // vorigen Slot (höchstens 1 h). 0 = keine Daten.
   function forecastSeriesEndMs(list, field) {
-    var starts = [], ends = 0;
+    var starts = [], end = 0;
     (list || []).forEach(function (s) {
       var t = Date.parse(s && s[field]);
       if (!(t > 0)) return;
       starts.push(t);
-      var e = Date.parse(s.end);
-      if (e > ends) ends = e;
+      if (t === Math.max.apply(null, starts)) end = Date.parse(s.end) || 0;
     });
-    if (!starts.length) return 0;
+    if (!starts.length || end) return end;
     starts.sort(function (a, b) { return a - b; });
     var last = starts[starts.length - 1];
     var step = last - starts[starts.length - 2] || 15 * 60000;
-    return Math.max(ends, last + Math.min(step, 3600000));
+    return last + Math.min(step, 3600000);
   }
   // Satz unter dem Diagramm, wenn eine Prognose vor dem gewählten Zeitraum endet.
   function forecastReachText(windowEnd) {
@@ -369,9 +368,13 @@
       forecastSeriesEndMs(d.rawPv && d.rawPv.slots, 'start')
     ].concat(Object.keys(lastProviderSlots).map(function (k) { return forecastSeriesEndMs(lastProviderSlots[k], 'ts_utc'); })));
     var load = forecastSeriesEndMs(d.load && d.load.slots, 'start');
-    if (!(pv && pv < windowEnd) && !(load && load < windowEnd)) return '';
+    // Nur nennen, was vorher endet: Die Anbieterabfrage reicht höchstens bis zum gewählten Zeitraum, ein Ende dahinter ist unbekannt.
+    var pvShort = pv && pv < windowEnd, loadShort = load && load < windowEnd;
+    if (!pvShort && !loadShort) return '';
     function at(ms) { return berlinDayLabel(ms) + ', ' + BERLIN_CLOCK.format(new Date(ms)) + ' Uhr'; }
-    if (!pv || !load || pv === load) return 'Die Prognose reicht zurzeit bis ' + at(pv || load) + '.';
+    if (pvShort && loadShort && pv === load) return 'Die Prognose reicht zurzeit bis ' + at(pv) + '.';
+    if (!loadShort) return 'Die PV-Prognose reicht zurzeit bis ' + at(pv) + '.';
+    if (!pvShort) return 'Die Verbrauchsprognose reicht zurzeit bis ' + at(load) + '.';
     return 'Die PV-Prognose reicht zurzeit bis ' + at(pv) + ', die Verbrauchsprognose bis ' + at(load) + '.';
   }
   function forecastWindow(nowMs) {
