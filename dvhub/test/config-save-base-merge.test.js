@@ -281,6 +281,7 @@ describe('Einrichtungsassistent schickt den geladenen Stand mit', () => {
     const setupPath = fileURLToPath(new URL('../public/setup.js', import.meta.url));
     const sandbox = { console, globalThis: {}, window: { DVhubCommon: {}, addEventListener() {}, setTimeout() {} } };
     sandbox.globalThis = sandbox;
+    vm.runInNewContext(fs.readFileSync(path.join(path.dirname(setupPath), 'connection-setup.js'), 'utf8'), sandbox);
     vm.runInNewContext(fs.readFileSync(setupPath, 'utf8'), sandbox, { filename: path.basename(setupPath) });
     return sandbox.DVhubSetupWizard;
   }

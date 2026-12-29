@@ -58,13 +58,14 @@ pub fn config_meta_payload(ctx: &Ctx) -> Value {
 }
 
 /// Hinweis zu Profilen mit `beta: true`, im Assistenten und in den Einstellungen.
-const BETA_HINT: &str = "Beta: noch nicht an echter Hardware getestet. Bitte nach dem Speichern prüfen, ob die Werte stimmen.";
+pub(crate) const BETA_HINT: &str = "Beta: noch nicht an echter Hardware getestet. Bitte nach dem Speichern prüfen, ob die Werte stimmen.";
 
 /// `listManufacturerProfiles(ctx)`: `hersteller/*.json` neben der Config. Anders als Node auch auf stable alle Profile (#59);
 /// Beta steht im Namen.
 pub fn list_manufacturer_profiles(ctx: &Ctx) -> Vec<Value> {
     let c = ctx.config.current();
     let dir = c.path.parent().map(|p| p.join("hersteller")).unwrap_or_default();
+    let current = c.manufacturer.as_str();
     let mut list: Vec<Value> = Vec::new();
     if let Ok(rd) = std::fs::read_dir(&dir) {
         let mut names: Vec<String> = rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
@@ -91,11 +92,27 @@ pub fn list_manufacturer_profiles(ctx: &Ctx) -> Vec<Value> {
             if beta {
                 label.push_str(" (Beta)");
             }
-            list.push(json!({ "value": id, "label": label, "beta": beta }));
+            let mut entry = json!({ "value": id, "label": label, "beta": beta });
+            // Issue #59: nicht ladbare Profile nicht anbieten; das eingestellte bleibt sichtbar, mit Fehler.
+            if id != "victron"
+                && let Some(e) = dvhub_config::load::profile_load_error(dir.join(&f))
+            {
+                if id != current {
+                    continue;
+                }
+                entry["label"] = json!(format!("{label} (Profil fehlerhaft)"));
+                entry["error"] = json!(e);
+            }
+            list.push(entry);
         }
     }
     if !list.iter().any(|x| x["value"] == "victron") {
         list.insert(0, json!({ "value": "victron", "label": "Victron", "beta": false }));
+    }
+    // Eingestellt, aber ohne Datei: trotzdem zeigen, sonst sähe es nach Victron aus.
+    if dvhub_config::load::is_manufacturer_id(current) && !list.iter().any(|x| x["value"] == current) {
+        let error = c.manufacturer_profile_error.as_deref().unwrap_or("Profil fehlt");
+        list.push(json!({ "value": current, "label": format!("{current} (Profil fehlerhaft)"), "beta": false, "error": error }));
     }
     list
 }
@@ -111,17 +128,12 @@ fn definition_with_manufacturer_options(ctx: &Ctx) -> Value {
                     m.insert("options".into(), opts.clone());
                     m.insert("betaHint".into(), json!(BETA_HINT));
                 }
-                // Verbindungsfelder des Assistenten je Profil; die Einstellungen lesen `setup` nicht.
-                "victron.host" => {
-                    if let Some(setup) = m.get_mut("setup").and_then(Value::as_object_mut) {
-                        setup.insert("hiddenWhenPath".into(), json!({ "path": "manufacturer", "equals": "dvhub-mqtt" }));
-                    }
-                }
+                // Verbindungsfelder des Assistenten (je Profil: public/connection-setup.js); die Einstellungen lesen `setup` nicht.
                 "victron.mqtt.broker" => {
-                    m.insert("setup".into(), json!({ "stepId": "transport", "order": 30, "manufacturers": ["bridge-mqtt", "dvhub-mqtt"] }));
+                    m.insert("setup".into(), json!({ "stepId": "transport", "order": 30 }));
                 }
                 "victron.mqtt.topicPrefix" => {
-                    m.insert("setup".into(), json!({ "stepId": "transport", "order": 31, "manufacturers": ["dvhub-mqtt"] }));
+                    m.insert("setup".into(), json!({ "stepId": "transport", "order": 31 }));
                 }
                 _ => {}
             }

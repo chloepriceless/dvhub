@@ -187,22 +187,12 @@ body {
   box-shadow: 0 0 0 3px var(--accent-glow);
 }
 
-.ob-vendor {
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  padding: 9px 14px;
-  border-radius: var(--r-md);
-  background: var(--glass-2);
-  border: 1px solid var(--glass-brd);
-  font-size: 0.9rem;
-  font-weight: 600;
-  color: var(--text);
-}
-.ob-vendor-dot {
-  width: 9px; height: 9px; border-radius: 50%;
-  background: var(--green);
-  box-shadow: 0 0 0 4px rgba(62,224,160,0.18);
+select.ob-input { appearance: auto; }
+.ob-note {
+  margin: 8px 0 0;
+  font-size: 0.82rem;
+  line-height: 1.45;
+  color: var(--text-2);
 }
 
 /* ── Discovery ───────────────────────────────────────────────── */

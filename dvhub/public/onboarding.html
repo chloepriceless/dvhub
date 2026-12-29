@@ -33,7 +33,7 @@
         <h1 class="ob-title">Willkommen bei DVhub</h1>
         <p class="ob-sub">In zwei kurzen Schritten ist dein Speicher startklar. Wir verbinden deine Anlage und sichern den Zugang — ganz ohne Token-Suche.</p>
         <ul class="ob-feats">
-          <li><span class="ob-feat-ic" data-ic="plug"></span><div><strong>Anlage verbinden</strong><span>Victron Cerbo / Ekrano GX automatisch finden</span></div></li>
+          <li><span class="ob-feat-ic" data-ic="plug"></span><div><strong>Anlage verbinden</strong><span>Hersteller wählen – eine Victron-Anlage findet DVhub auch selbst</span></div></li>
           <li><span class="ob-feat-ic" data-ic="shield"></span><div><strong>Zugang sichern</strong><span>Dieses Gerät wird automatisch als vertrauenswürdig hinterlegt</span></div></li>
           <li><span class="ob-feat-ic" data-ic="sun"></span><div><strong>Sofort startklar</strong><span>Danach geht es direkt zum Leitstand</span></div></li>
         </ul>
@@ -46,14 +46,15 @@
       <div class="ob-step" data-step="plant" hidden>
         <p class="ob-kicker">Schritt 1 von 2</p>
         <h1 class="ob-title">Anlage verbinden</h1>
-        <p class="ob-sub">Gib die Adresse deiner Victron-Anlage ein oder lass DVhub im Netzwerk danach suchen.</p>
+        <p class="ob-sub">Wähle den Hersteller deiner Anlage und gib an, wo DVhub sie erreicht.</p>
 
         <div class="ob-field">
-          <span class="ob-label">Hersteller</span>
-          <div class="ob-vendor"><span class="ob-vendor-dot"></span>Victron</div>
+          <label class="ob-label" for="obVendor">Hersteller</label>
+          <select id="obVendor" class="ob-input"><option value="victron">Victron</option></select>
+          <p class="ob-note" id="obVendorHint" role="status" hidden></p>
         </div>
 
-        <div class="ob-field">
+        <div class="ob-field" id="obHostField">
           <label class="ob-label" for="obHost">Anlagenadresse <span class="ob-req">*</span></label>
           <input id="obHost" class="ob-input" type="text" inputmode="url" autocomplete="off" spellcheck="false"
                  placeholder="z.&nbsp;B. 192.168.1.20 oder venus.local">
@@ -62,6 +63,18 @@
           </button>
           <div class="ob-discovery" id="obDiscovery"></div>
           <p class="ob-err" id="obHostErr" hidden></p>
+        </div>
+
+        <div class="ob-field" id="obBrokerField" hidden>
+          <label class="ob-label" for="obBroker">MQTT-Broker-Adresse</label>
+          <input id="obBroker" class="ob-input" type="text" inputmode="url" autocomplete="off" spellcheck="false"
+                 placeholder="z.&nbsp;B. mqtt://192.168.1.5:1883">
+          <p class="ob-err" id="obBrokerErr" hidden></p>
+        </div>
+
+        <div class="ob-field" id="obTopicField" hidden>
+          <label class="ob-label" for="obTopic">Topic-Prefix</label>
+          <input id="obTopic" class="ob-input" type="text" autocomplete="off" spellcheck="false" placeholder="dvhub">
         </div>
 
         <div class="ob-actions">
@@ -110,6 +123,7 @@
   </main>
 
   <script src="/common.js"></script>
+  <script src="/connection-setup.js"></script>
   <script src="/onboarding.js"></script>
 </body>
 </html>

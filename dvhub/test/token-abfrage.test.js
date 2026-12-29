@@ -185,6 +185,7 @@ test('Assistent: nach einer Token-Änderung kennt der Browser das neue Token und
     };
     const sandbox = { console, window, document: { getElementById: () => null }, CustomEvent: class { constructor(type) { this.type = type; } } };
     sandbox.globalThis = sandbox;
+    vm.runInNewContext(src('connection-setup.js'), sandbox);
     vm.runInNewContext(src('setup.js'), sandbox);
     sandbox.__config = config;
     assert.equal(await vm.runInContext('saveSetup(__config, "import")', sandbox), true);

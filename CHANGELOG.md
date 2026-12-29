@@ -95,6 +95,8 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
   einen Hinweis. Bei den MQTT-Profilen fragt er nach der Broker-Adresse (#59).
 - Auch die Einstellungen zeigen auf „stable“ alle Hersteller, mit derselben Kennzeichnung und demselben Hinweis. Wer im Assistenten
   ein Beta-Profil gewählt hat, findet es dort nach einem Wechsel wieder.
+- Auch die Ersteinrichtung auf einer neuen Box bietet alle Hersteller an. Die Anlagenadresse ist nur Pflicht, wenn kein Broker sie
+  ersetzt; Broker-Adressen werden geprüft. Profile, die sich nicht laden lassen, stehen nicht mehr zur Wahl.
 
 ### Verbindungen
 - Das VPN verbindet sich nach Stromausfall oder voller Platte von selbst wieder.

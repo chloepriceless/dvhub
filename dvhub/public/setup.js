@@ -96,7 +96,7 @@ function isSetupFieldVisible(state, field) {
   if (Array.isArray(setup.visibleWhenTransport) && setup.visibleWhenTransport.length && !setup.visibleWhenTransport.includes(getSetupTransportMode(state))) return false;
   if (setup.visibleWhenPath && !matchesSetupVisibilityRule(state, setup.visibleWhenPath)) return false;
   if (setup.hiddenWhenPath && matchesSetupVisibilityRule(state, setup.hiddenWhenPath)) return false;
-  if (Array.isArray(setup.manufacturers) && !setup.manufacturers.includes(resolveSetupManufacturer(state))) return false;
+  if (!window.DVhubConnection.visible(resolveSetupManufacturer(state), field.path)) return false;
   return true;
 }
 
@@ -106,12 +106,15 @@ function resolveSetupManufacturer(state) {
 
 // Liste, „(Beta)“ im Namen und der Hinweis kommen vom Server, wie in den Einstellungen.
 function setupManufacturerOptions(field) {
-  return field?.options?.length ? field.options : [{ value: 'victron', label: 'Victron' }];
+  return window.DVhubConnection.options(field?.options);
 }
 
 function setupBetaHint(field, manufacturer) {
-  return setupManufacturerOptions(field).some((o) => o.value === manufacturer && o.beta) ? (field.betaHint || '') : '';
+  return window.DVhubConnection.hint(field?.options, field?.betaHint, manufacturer);
 }
+
+// Felder, die nur manche Hersteller haben: ohne Eingabe bleiben sie leer.
+const isMqttPath = (path) => path.startsWith('victron.mqtt.');
 
 // Was der Assistent speichert. Victron und vorhandene Configs wie bisher. Bei
 // einem anderen Hersteller ohne Config nur die Eingaben, wie in den
@@ -122,7 +125,7 @@ function buildSetupConfig(state) {
   const fields = getSetupFieldDefinitions(state?.definition || setupDefinition);
   const loaded = state?.baseConfig || state?.effectiveConfig || {};
   // Felder eines anderen Herstellers: Stand beim Laden, nicht die Eingabe.
-  for (const field of fields.filter((f) => f.setup.manufacturers && !f.setup.manufacturers.includes(manufacturer))) {
+  for (const field of fields.filter((f) => !window.DVhubConnection.visible(manufacturer, f.path))) {
     if (hasPath(loaded, field.path)) setPath(config, field.path, clone(getPath(loaded, field.path)));
     else deletePath(config, field.path, loaded);
   }
@@ -228,7 +231,7 @@ function resolveSetupDiscoveryManufacturer(state, field) {
 
 function buildSetupFieldRenderModel(state, field) {
   // MQTT-Felder zeigen nur Eingetragenes: die wirksame Vorgabe ist die Beispieladresse aus dem Victron-Profil.
-  const value = field.setup?.manufacturers
+  const value = isMqttPath(field.path)
     ? getPath(state?.draftConfig, field.path, '')
     : resolveWizardValue(state, field.path, field.type === 'boolean' ? false : '');
   // Die Netzwerksuche gibt es nur für Victron.
@@ -325,9 +328,16 @@ function validateSetupWizardState(state) {
   const transportFields = getSetupFieldsForStep('transport', state?.definition || setupDefinition);
   const manufacturers = setupManufacturerOptions(transportFields.find((f) => f.path === 'manufacturer')).map((o) => o.value);
   requireOption('transport', 'manufacturer', manufacturers, 'Bitte einen gültigen Hersteller wählen.');
-  const hostField = transportFields.find((f) => f.path === 'victron.host');
-  if (!hostField || isSetupFieldVisible(state, hostField)) {
-    requireText('transport', 'victron.host', 'Bitte den Anlagen-Host oder DNS-Namen angeben.');
+  const broker = getPath(state?.draftConfig, 'victron.mqtt.broker', '');
+  const errors = window.DVhubConnection.validate({
+    manufacturer: resolveSetupManufacturer(state),
+    host: resolveWizardValue(state, 'victron.host', ''),
+    broker
+  });
+  if (errors.host) pushValidationError(summary, 'transport', 'victron.host', errors.host);
+  // Ein unveränderter Altwert blockiert das Speichern nicht.
+  if (errors.broker && broker !== getPath(state?.baseConfig, 'victron.mqtt.broker', undefined)) {
+    pushValidationError(summary, 'transport', 'victron.mqtt.broker', errors.broker);
   }
 
   requireText('dv', 'modbusListenHost', 'Bitte den Modbus-Listen-Host angeben.');
@@ -375,7 +385,7 @@ function createSetupWizardState(payload = {}) {
     validation: buildValidationResult([], steps)
   };
   if (freshDraft) {
-    for (const field of getSetupFieldDefinitions(definition).filter((f) => f.setup.manufacturers)) {
+    for (const field of getSetupFieldDefinitions(definition).filter((f) => isMqttPath(f.path))) {
       deletePath(state.draftConfig, field.path, {});
     }
   }

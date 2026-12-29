@@ -10,6 +10,7 @@ import { createDefaultConfig, getConfigDefinition } from '../config-model.js';
 
 const sandbox = { console, window: { DVhubCommon: {}, addEventListener() {}, setTimeout() {} } };
 sandbox.globalThis = sandbox;
+vm.runInNewContext(fs.readFileSync(new URL('../public/connection-setup.js', import.meta.url), 'utf8'), sandbox);
 vm.runInNewContext(fs.readFileSync(new URL('../public/setup.js', import.meta.url), 'utf8'), sandbox);
 const api = sandbox.DVhubSetupWizard;
 

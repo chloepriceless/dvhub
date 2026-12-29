@@ -352,6 +352,11 @@ fn check_loaded_profile(v: &Value) -> Result<ProfileReport, (String, ParseErrorK
         .map_err(|e| (format!("manufacturer profile invalid: {}", e.detail()), ParseErrorKind::ProfileSchema))
 }
 
+/// Nur Rust: warum ein Herstellerprofil nicht ladbar wäre (fehlt, kein JSON, Positivliste); `None` = ladbar.
+pub fn profile_load_error(path: impl AsRef<Path>) -> Option<String> {
+    load_manufacturer_profile(path.as_ref()).and_then(|v| check_loaded_profile(&v).map(|_| ())).err().map(|(msg, _)| msg)
+}
+
 /// `isConfigFileBroken(configPath)`: Datei existiert, ist aber kaputt (Speichern braucht dann eine Bestätigung).
 pub fn is_config_file_broken(path: impl AsRef<Path>) -> bool {
     let path = path.as_ref();

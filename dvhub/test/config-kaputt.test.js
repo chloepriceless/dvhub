@@ -255,6 +255,7 @@ function loadUi(file) {
   const p = path.join(APP_DIR, 'public', file);
   const sandbox = { console, globalThis: {}, window: { DVhubCommon: {}, addEventListener() {}, setTimeout() {} } };
   sandbox.globalThis = sandbox;
+  if (file === 'setup.js') vm.runInNewContext(fs.readFileSync(path.join(APP_DIR, 'public', 'connection-setup.js'), 'utf8'), sandbox);
   vm.runInNewContext(fs.readFileSync(p, 'utf8'), sandbox, { filename: file });
   return sandbox;
 }

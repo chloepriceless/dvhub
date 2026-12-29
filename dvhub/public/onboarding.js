@@ -18,6 +18,10 @@
   let discovering = false;
 
   const byId = (id) => document.getElementById(id);
+  // Felder und Prüfung je Hersteller: wie im Einrichtungs-Assistenten (connection-setup.js).
+  const connection = window.DVhubConnection;
+  let manufacturers = [];
+  let betaHint = '';
 
   // ── Navigation ───────────────────────────────────────────────────────
   function showStep(name) {
@@ -50,15 +54,7 @@
   }
 
   function next() {
-    if (STEPS[stepIndex] === 'plant') {
-      const host = (byId('obHost').value || '').trim();
-      if (!host) {
-        fieldErr('obHostErr', 'Bitte die Anlagenadresse eingeben oder im Netzwerk suchen.');
-        byId('obHost').focus();
-        return;
-      }
-      fieldErr('obHostErr', '');
-    }
+    if (STEPS[stepIndex] === 'plant' && !checkPlant()) return;
     showStep(STEPS[Math.min(stepIndex + 1, STEPS.length - 1)]);
   }
 
@@ -98,6 +94,49 @@
     else { el.hidden = true; }
   }
 
+  // ── Hersteller ───────────────────────────────────────────────────────
+  const vendor = () => byId('obVendor').value || 'victron';
+  const value = (id) => (byId(id).value || '').trim();
+
+  function showVendorFields() {
+    const m = vendor();
+    byId('obHostField').hidden = !connection.visible(m, 'victron.host');
+    byId('obBrokerField').hidden = !connection.visible(m, 'victron.mqtt.broker');
+    byId('obTopicField').hidden = !connection.visible(m, 'victron.mqtt.topicPrefix');
+    // Die Netzwerksuche gibt es nur für Victron.
+    byId('obDiscover').hidden = m !== 'victron';
+    byId('obDiscovery').innerHTML = '';
+    const note = connection.hint(manufacturers, betaHint, m);
+    byId('obVendorHint').textContent = note;
+    byId('obVendorHint').hidden = !note;
+    fieldErr('obHostErr', '');
+    fieldErr('obBrokerErr', '');
+  }
+
+  function fillVendors(list, current) {
+    manufacturers = connection.options(list);
+    const select = byId('obVendor');
+    select.innerHTML = '';
+    manufacturers.forEach((m) => {
+      const option = document.createElement('option');
+      option.value = m.value;
+      option.textContent = m.label;
+      select.appendChild(option);
+    });
+    select.value = manufacturers.some((m) => m.value === current) ? current : 'victron';
+    showVendorFields();
+  }
+
+  function checkPlant() {
+    const errors = connection.validate({ manufacturer: vendor(), host: value('obHost'), broker: value('obBroker') });
+    const search = vendor() === 'victron' && errors.host ? ' Oder im Netzwerk suchen.' : '';
+    fieldErr('obHostErr', errors.host ? errors.host + search : '');
+    fieldErr('obBrokerErr', errors.broker || '');
+    if (errors.host) byId('obHost').focus();
+    else if (errors.broker) byId('obBroker').focus();
+    return !errors.host && !errors.broker;
+  }
+
   // ── Prefill ──────────────────────────────────────────────────────────
   async function loadState() {
     try {
@@ -110,6 +149,10 @@
         return;
       }
       if (data && data.configBroken === true) noteBrokenConfig(data.brokenCopy || null);
+      if (data) {
+        betaHint = data.betaHint || '';
+        fillVendors(data.manufacturers, data.manufacturer);
+      }
       if (data && typeof data.victronHost === 'string' && data.victronHost) {
         byId('obHost').value = data.victronHost;
       }
@@ -178,15 +221,19 @@
 
   // ── Abschluss ────────────────────────────────────────────────────────
   async function finish() {
-    const host = (byId('obHost').value || '').trim();
-    if (!host) {
+    if (!checkPlant()) {
       showStep('plant');
-      fieldErr('obHostErr', 'Bitte die Anlagenadresse eingeben.');
+      checkPlant();
       return;
     }
     const latRaw = (byId('obLat').value || '').trim();
     const lonRaw = (byId('obLon').value || '').trim();
-    const payload = { victronHost: host };
+    const m = vendor();
+    const payload = { manufacturer: m };
+    for (const [key, id, path] of [['victronHost', 'obHost', 'victron.host'], ['mqttBroker', 'obBroker', 'victron.mqtt.broker'],
+      ['topicPrefix', 'obTopic', 'victron.mqtt.topicPrefix']]) {
+      if (connection.visible(m, path) && value(id)) payload[key] = value(id);
+    }
     if (brokenConfigNotice && !brokenConfigConfirmed) {
       if (!window.confirm(brokenConfigNotice + '\n\nTrotzdem einrichten und die kaputte config.json ersetzen?')) return;
       brokenConfigConfirmed = true;
@@ -254,6 +301,8 @@
     });
     const finishBtn = byId('obFinish');
     if (finishBtn) finishBtn.addEventListener('click', finish);
+    byId('obVendor').addEventListener('change', showVendorFields);
+    byId('obBroker').addEventListener('input', () => { fieldErr('obBrokerErr', ''); fieldErr('obHostErr', ''); });
     const discover = byId('obDiscover');
     if (discover) discover.addEventListener('click', runDiscovery);
     const hostInput = byId('obHost');
