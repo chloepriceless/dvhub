@@ -364,7 +364,7 @@ test('Verbrauchs-Warnung folgt der Abdeckungsprüfung der Bilanz', () => {
   const body = src.slice(start, src.indexOf('\n  }\n', start));
   assert.match(body, /var loadKnown = seriesCoversUntil\(loadSlotsAll, loadH, nowMs, midnightMs\);/);
   assert.match(body, /loadRestKwh: loadKnown \? loadKwhRest : null/);
-  assert.match(body, /\} else if \(!loadKnown && !hasTotalsLoad\) \{/);
+  assert.match(body, /\} else if \(!loadKnown && !hasDayLoad\) \{/);
   assert.match(body, /⚠ Load-Forecast reicht nicht bis Mitternacht/);
 });
 

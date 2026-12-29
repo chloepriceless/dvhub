@@ -1098,6 +1098,45 @@
     }
     return Date.UTC(parts[0], parts[1] - 1, parts[2] + 1, 0) - 3600000;
   }
+  // Mitternacht (Berlin), mit der der Tag von nowMs begonnen hat.
+  function berlinDayStart(nowMs) {
+    var t = berlinMidnightAfter(nowMs - 26 * 3600000);
+    while (berlinMidnightAfter(t) <= nowMs) t = berlinMidnightAfter(t);
+    return t;
+  }
+  // Eigene Verbrauchsprognose für den ganzen Tag: /api/forecast beginnt erst beim
+  // letzten Lauf, die Stunden seit Mitternacht liegen in der Datenbank
+  // (/api/forecast/inspector/load) unter dem Namen des laufenden Modells.
+  // Gibt [] zurück, wenn DVhub keine eigene Prognose hat (VRM-Rückfall, Standardlast).
+  var OWN_LOAD_MODELS = {
+    statsforecast: ['statsforecast'],
+    sql_rollup: ['sql_weekday', 'sql_weekday_fallback'],
+    sql_weekday: ['sql_weekday', 'sql_weekday_fallback'],
+  };
+  function ownLoadSeries(slots, inspector, source, dayStartMs) {
+    var names = OWN_LOAD_MODELS[source];
+    if (!names || !slots.length) return [];
+    var first = Math.min.apply(null, slots.map(function (r) { return Date.parse(r.start); }));
+    var byTs = {};
+    names.slice().reverse().forEach(function (name) {
+      ((inspector && inspector.models && inspector.models[name]) || []).forEach(function (r) {
+        var t = Date.parse(r.ts_utc);
+        if (t >= dayStartMs && t < first) byTs[t] = { start: r.ts_utc, powerW: r.power_w };
+      });
+    });
+    return Object.keys(byTs).map(function (k) { return byTs[k]; }).concat(slots);
+  }
+  async function fetchOwnLoadToday() {
+    try {
+      var now = Date.now();
+      var res = await apiFetch('/api/forecast/inspector/load?from=' + encodeURIComponent(new Date(berlinDayStart(now)).toISOString())
+        + '&to=' + encodeURIComponent(new Date(now).toISOString()));
+      var data = res.ok ? await res.json() : null;
+      return data && data.ok ? data : null;
+    } catch {
+      return null;
+    }
+  }
   function kwhOf(slots, fallbackH) {
     var kwh = 0;
     rowSpans(slots, fallbackH).forEach(function (r) { kwh += r.w / 1000 * (r.ms / 3600000); });
@@ -1164,7 +1203,7 @@
     energyBalanceSummary: energyBalanceSummary, energyBalanceView: energyBalanceView, restKwhFrom: restKwhFrom, seriesCoversToday: seriesCoversToday, seriesCoversUntil: seriesCoversUntil, berlinMidnightAfter: berlinMidnightAfter,
   });
 
-  function updateForecastSummary(forecastData, statusData) {
+  function updateForecastSummary(forecastData, statusData, loadInspector) {
     var pvEl = document.getElementById('pv-daily-kwh');
     var detailEl = document.getElementById('pv-daily-detail');
     var loadEl = document.getElementById('load-daily-kwh');
@@ -1198,7 +1237,8 @@
     var berlinTodayKey = new Intl.DateTimeFormat('en-CA', {
       timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit'
     }).format(new Date());
-    var berlinTomorrow = new Date(Date.now() + 24 * 3600 * 1000);
+    // Mittag des Folgetags: +24 h träfe am 25-Stunden-Tag abends noch heute.
+    var berlinTomorrow = new Date(berlinMidnightAfter(Date.now()) + 12 * 3600 * 1000);
     var berlinTomorrowKey = new Intl.DateTimeFormat('en-CA', {
       timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit'
     }).format(berlinTomorrow);
@@ -1232,17 +1272,26 @@
     var pvKwhTomorrow = kwhOf(pvSlotsTomorrow, pvH);
     var loadKwhTomorrow = kwhOf(loadSlotsTomorrow, loadH);
 
-    // Tagesgesamt: VRM-Tagessummen (Vergangenes + Zukunft), aber nur mit
+    // Tagesgesamt. PV: VRM-Tagessummen (Vergangenes + Zukunft), aber nur mit
     // Slots — readDailyTotals liefert ohne VRM-Zeilen 0 statt null
-    // (Gegenprüfung 527906fc). Sonst Rückfall auf den Rest; „ganzer Tag“
-    // entfällt dann in der Bilanz.
+    // (Gegenprüfung 527906fc). Verbrauch: die eigene Prognose, wenn sie den Tag
+    // abdeckt; VRM nur als Rückfall (die VRM-Summe enthielt altes Autoladen).
+    // Sonst Rückfall auf den Rest; „ganzer Tag“ entfällt dann in der Bilanz.
     var totals = forecastData.dailyTotals || null;
     var pvDayKwh = totals?.today?.pvSlots > 0 ? Number(totals.today.pvKwh) : null;
-    var loadDayKwh = totals?.today?.loadSlots > 0 ? Number(totals.today.loadKwh) : null;
     var pvKwh = pvDayKwh !== null ? pvDayKwh : pvKwhRest;
-    var loadKwh = loadDayKwh !== null ? loadDayKwh : loadKwhRest;
     if (totals?.tomorrow?.pvSlots > 0 && totals.tomorrow.pvKwh > 0) pvKwhTomorrow = totals.tomorrow.pvKwh;
-    if (totals?.tomorrow?.loadSlots > 0 && totals.tomorrow.loadKwh > 0) loadKwhTomorrow = totals.tomorrow.loadKwh;
+
+    var loadSource = forecastData.meta?.loadModel;
+    var dayStartMs = berlinDayStart(nowMs);
+    var ownToday = ownLoadSeries(loadSlotsAll, loadInspector, loadSource, dayStartMs);
+    var loadDayKwh = ownToday.length && seriesCoversUntil(ownToday, loadH, dayStartMs, midnightMs)
+      ? restKwhFrom(ownToday, loadH, dayStartMs, midnightMs)
+      : totals?.today?.loadSlots > 0 ? Number(totals.today.loadKwh) : null;
+    var loadKwh = loadDayKwh !== null ? loadDayKwh : loadKwhRest;
+    var ownTomorrow = !!OWN_LOAD_MODELS[loadSource]
+      && seriesCoversUntil(loadSlotsAll, loadH, midnightMs, berlinMidnightAfter(midnightMs));
+    if (!ownTomorrow && totals?.tomorrow?.loadSlots > 0 && totals.tomorrow.loadKwh > 0) loadKwhTomorrow = totals.tomorrow.loadKwh;
 
     // Akku aus /api/status (status.energyBalance.battery, wie EOS ihn sieht);
     // ältere Server ohne das Feld: nur der Ladestand, keine erfundene Größe.
@@ -1290,7 +1339,7 @@
 
     // Load detail: warn if flat baseload
     if (loadDetailEl) {
-      var hasTotalsLoad = !!(totals && totals.today && totals.today.loadKwh > 0);
+      var hasDayLoad = loadDayKwh > 0;
       var loadHint = loadForecastHint(forecastData.meta, loadSlots);
       if (loadHint) {
         loadDetailEl.textContent = '';
@@ -1306,7 +1355,7 @@
           hintDetailEl.style.color = _dimColor;
           loadDetailEl.appendChild(hintDetailEl);
         }
-      } else if (!loadKnown && !hasTotalsLoad) {
+      } else if (!loadKnown && !hasDayLoad) {
         loadDetailEl.innerHTML = '<span class="leitstand-forecast-detail">'
           + (loadSlots.length ? '⚠ Load-Forecast reicht nicht bis Mitternacht' : '⚠ Kein Load-Forecast für heute') + '</span>';
         loadDetailEl.firstChild.style.color = _dangerColor;
@@ -1931,13 +1980,15 @@
       fetchOptimizerData(),
       fetchOptimizerPlan(),
       fetchStatusData(),
-      fetchEosPlan()
+      fetchEosPlan(),
+      fetchOwnLoadToday()
     ]);
 
     var forecastData = results[0].status === 'fulfilled' ? results[0].value : null;
     var optimizerPlan = results[2].status === 'fulfilled' ? results[2].value : null;
     var statusData = results[3].status === 'fulfilled' ? results[3].value : null;
     var eosPlan = results[4].status === 'fulfilled' ? results[4].value : null;
+    var loadInspector = results[5].status === 'fulfilled' ? results[5].value : null;
 
     // Plan 09-04: each chart render is wrapped in DVhubCommon.safeRender so a
     // throw in ONE chart does NOT abort the sibling charts in the same refresh
@@ -1945,7 +1996,7 @@
     // above already isolates the FETCHES; this isolates the RENDERS.
     var sr = (window.DVhubCommon && window.DVhubCommon.safeRender) || function (_, fn) { try { fn(); } catch (e) { console.error('[leitstand-chart-fallback]', _, e); } };
 
-    sr('leitstand.forecast-summary', function () { updateForecastSummary(forecastData, statusData); });
+    sr('leitstand.forecast-summary', function () { updateForecastSummary(forecastData, statusData, loadInspector); });
     sr('leitstand.forecast-providers', function () { renderForecastProviders(); });
     sr('leitstand.eos-plan', function () { renderEosPlanChart(eosPlan); });
     // „Laut EOS-Plan“ unter dem Preis-Chart (eos-plan-summary.js) nutzt denselben
