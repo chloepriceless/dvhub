@@ -386,6 +386,29 @@ async fn alle_hersteller_in_assistent_und_einstellungen() {
     assert_eq!(field("victron.mqtt.topicPrefix")["setup"], json!({ "stepId": "transport", "order": 31 }));
 }
 
+/// Lange Namen stehen ganz in der Liste, „(Beta)“ genau einmal (Review 1.1.1, Befund 7).
+#[tokio::test]
+async fn lange_namen_ganz_und_beta_einmal() {
+    let dir = tmp("langname");
+    std::fs::create_dir_all(dir.join("hersteller")).expect("hersteller");
+    let quelle = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging/hersteller");
+    let mut erwartet = Vec::new();
+    for e in std::fs::read_dir(quelle).expect("profile").flatten().filter(|e| !e.file_name().to_string_lossy().starts_with('.')) {
+        let text = std::fs::read_to_string(e.path()).expect("profil");
+        let label = serde_json::from_str::<Value>(&text).expect("json")["label"].as_str().expect("label").to_string();
+        std::fs::write(dir.join("hersteller").join(e.file_name()), json!({ "label": label, "beta": true }).to_string()).expect("kopie");
+        erwartet.push(format!("{} (Beta)", label.strip_suffix(" (Beta)").unwrap_or(&label)));
+    }
+    let (_ctx, app) = setup(&dir, json!({ "apiToken": TOKEN }));
+    let (_, _, b) = call(&app, Method::GET, "/api/config", None, &[]).await;
+    let fields = b["definition"]["fields"].as_array().expect("felder");
+    let man = fields.iter().find(|f| f["path"] == "manufacturer").expect("feld");
+    let namen: Vec<&str> = man["options"].as_array().expect("liste").iter().filter_map(|o| o["label"].as_str()).collect();
+    for e in &erwartet {
+        assert!(namen.contains(&e.as_str()), "{e} fehlt in {namen:?}");
+    }
+}
+
 /// Issue #59: nicht ladbare Profile werden nicht angeboten; ein schon eingestelltes bleibt sichtbar, mit Fehler.
 #[tokio::test]
 async fn kaputte_profile_nicht_angeboten() {

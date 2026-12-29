@@ -92,7 +92,11 @@ pub fn list_manufacturer_profiles(ctx: &Ctx) -> Vec<Value> {
                 && let Ok(v) = dvhub_config::load::parse_json_text(&t)
             {
                 if let Some(l) = v.get("label").and_then(Value::as_str).map(dvhub_config::js::trim).filter(|s| !s.is_empty()) {
-                    label = dvhub_config::js::utf16_prefix(l, 64);
+                    // Lange Namen ganz; ein „(Beta)“ aus der Datei hängt unten genau einmal wieder an.
+                    label = dvhub_config::js::utf16_prefix(
+                        l.strip_suffix(" (Beta)").filter(|_| v.get("beta") == Some(&json!(true))).unwrap_or(l),
+                        128,
+                    );
                 }
                 beta = v.get("beta") == Some(&json!(true));
             }
