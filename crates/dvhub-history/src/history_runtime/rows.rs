@@ -305,6 +305,11 @@ impl RowsAcc {
             set(row, "cyclesKnown", json!(true));
         }
         addn(row, "slotCount", 1.0);
+        if self.view == "day"
+            && let Some(ct) = slot.get(feed_in::SLOT_FIELD)
+        {
+            set(row, feed_in::SLOT_FIELD, ct.clone());
+        }
         if truthy(slot.get("incomplete")) {
             addn(row, "incompleteSlots", 1.0);
         }
@@ -342,6 +347,16 @@ impl RowsAcc {
             .map(|r| {
                 let mut m = r.m.clone();
                 finalize_aggregate_sums(&mut m, Some(&r.tariff), exclude);
+                if self.view == "day" && m.shift_remove(feed_in::SLOT_FIELD).is_some() {
+                    // Die Apps zählen die Viertelstunden des Tages zusammen („bis jetzt“): Beträge ungerundet lassen.
+                    for k in ["exportRevenueEur", "exportPvRevenueEur", "exportBatteryRevenueEur", "exportSecondBatteryRevenueEur"] {
+                        set(&mut m, k, cp(&r.m, k));
+                    }
+                    let net = n0(&m, "exportRevenueEur") - n0(&m, "selfConsumptionCostEur");
+                    setn(&mut m, "netEur", net);
+                    let gross = net + n0(&m, "avoidedImportGrossEur");
+                    setn(&mut m, "grossReturnEur", gross);
+                }
                 m
             })
             .collect()

@@ -7,7 +7,8 @@
 //! Antworten sind feldgleich. Additionen laufen in derselben Reihenfolge wie in Node (bitgleiche Summen).
 
 use crate::eeg_extension::{extension_from_vollast, vollast_viertelstunden};
-use crate::eeg_rules::{NegPriceRule, get_eeg_negative_price_rule, get_feed_in_compensation_ct_kwh, is_negative_price_slot_affected};
+use crate::eeg_rules::{NegPriceRule, get_feed_in_compensation_ct_kwh, is_negative_price_slot_affected};
+use crate::feed_in::{self, FixedFeedIn};
 use crate::history_tariff::{self as ht, TariffSums};
 use crate::jsv::{
     add_days, date_utc_ms, days_in_month, fin, fin_strict, is_date_only, iso, jn, jo, local_date, local_midnight_iso, local_month,
@@ -49,6 +50,7 @@ use self::premium::*;
 pub(crate) use self::price_index::*;
 pub use self::range::*;
 use self::rows::*;
+pub(crate) use self::summary::earliest_commissioning;
 pub use self::values::*;
 
 /// Fehler von `getSummary` (Node wirft).

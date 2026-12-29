@@ -215,6 +215,12 @@ pub fn sanitize_raw_config(input: &Value, now_ms: i64) -> Result<Sanitized, Node
             m.insert("startDate".into(), Value::Null);
         }
     }
+    if let Some(t) = jspath::get_obj_mut(&mut raw, "optimizer.tariff")
+        && t.get("feedInValidFrom").is_some_and(|d| !d.as_str().is_some_and(is_calendar_date))
+    {
+        warnings.push("optimizer.tariff.feedInValidFrom: must use YYYY-MM-DD — ignored".into());
+        t.shift_remove("feedInValidFrom");
+    }
     if let Some(s) = obj_mut(&mut raw, "schedule")
         && s.contains_key("smallMarketAutomation")
     {

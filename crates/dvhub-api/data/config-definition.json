@@ -3781,7 +3781,41 @@
             "label": "Fest (EEG) — feste Einspeisvergütung"
           }
         ],
-        "help": "Spot: Optimizer bewertet Entladung zum aktuellen Börsenpreis (EPEX Spot). Für Direktvermarktung. Fest: Feste Einspeisvergütung (Standard 7.78 ct/kWh). Für EEG-Volleinspeiser ohne Direktvermarktung."
+        "help": "Spot: Optimizer bewertet Entladung zum aktuellen Börsenpreis (EPEX Spot). Für Direktvermarktung. Fest: Feste Einspeisevergütung nach EEG, ohne Direktvermarktung. Den Satz trägst du im Feld darunter ein, dann rechnet auch die Historie damit."
+      },
+      {
+        "section": "schedule",
+        "group": "feedinTariff",
+        "groupLabel": "Einspeisung & Tarif",
+        "groupDescription": "Wie der Optimizer den Einspeise-/Verkaufserlös bewertet.",
+        "groupOrder": 30,
+        "visibleWhenPath": {
+          "path": "optimizer.tariff.feedInMode",
+          "notEquals": "spot"
+        },
+        "path": "optimizer.tariff.feedInCtKwh",
+        "label": "Feste Einspeisevergütung (ct/kWh)",
+        "type": "number",
+        "min": 0,
+        "max": 100,
+        "step": 0.0001,
+        "help": "Dein Satz laut Abrechnung des Netzbetreibers, z. B. 28,74. Planer und Historie rechnen damit. Leer: Der Planer nimmt 7,78 ct, die Historie bewertet die Einspeisung weiter mit dem Börsenpreis."
+      },
+      {
+        "section": "schedule",
+        "group": "feedinTariff",
+        "groupLabel": "Einspeisung & Tarif",
+        "groupDescription": "Wie der Optimizer den Einspeise-/Verkaufserlös bewertet.",
+        "groupOrder": 30,
+        "visibleWhenPath": {
+          "path": "optimizer.tariff.feedInMode",
+          "notEquals": "spot"
+        },
+        "path": "optimizer.tariff.feedInValidFrom",
+        "label": "Feste Vergütung gilt ab",
+        "type": "date",
+        "empty": "delete",
+        "help": "Nur für die Historie: Davor rechnet sie mit dem Börsenpreis. Leer = für die ganze Historie, denn eine EEG-Vergütung gilt ab Inbetriebnahme 20 Jahre. Eintragen, wenn du aus der Direktvermarktung gewechselt bist."
       },
       {
         "section": "schedule",

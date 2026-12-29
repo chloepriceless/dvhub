@@ -42,8 +42,7 @@ impl HistoryRuntime {
         let exclude = args.exclude_estimated;
         let av = self.resolve_applicable_values(&r).await;
         let plants = r.pricing.get("pvPlants");
-        let earliest = earliest_commissioning(plants);
-        let neg_rule = get_eeg_negative_price_rule(Some(&earliest), summarize_premium_capacity(plants));
+        let neg_rule = feed_in::neg_price_rule(plants);
         let smv = args.solar_market_values.clone().filter(|v| truthy(Some(v))).unwrap_or_else(|| (d.solar_summary)(r.year_of_date));
         let smv_monthly = smv.get("monthlyCtKwhByMonth").filter(|v| truthy(Some(v))).cloned().unwrap_or(json!({}));
         let optimizer = (d.optimizer)();
@@ -86,6 +85,9 @@ impl HistoryRuntime {
         )
         .await;
         recompute_dv_revenue(&mut kpis, view);
+        if let Some(fixed) = c.fixed_feed_in.as_ref() {
+            apply_fixed_feed_in(&mut kpis, &slots, fixed);
+        }
         self.apply_curtailment_estimate(&mut kpis, view, &r, curtail_sections.as_ref()).await;
         self.apply_battery_soc_edges(&mut kpis, nominal, &r, &c).await;
         let fits = self.build_tariff_value(&mut kpis, &detail, &r, exclude).await;
@@ -489,7 +491,7 @@ fn full_feed_applicable_value(
 }
 
 /// Frühestes Inbetriebnahmedatum der Anlagen (für die Negativpreis-Regel).
-fn earliest_commissioning(plants: Option<&Value>) -> Value {
+pub(crate) fn earliest_commissioning(plants: Option<&Value>) -> Value {
     let mut dates: Vec<String> = plants
         .and_then(Value::as_array)
         .map(|a| {
@@ -536,6 +538,7 @@ fn new_calc<'a>(
         smv_monthly: smv_monthly.clone(),
         pv_cost,
         battery_cost,
+        fixed_feed_in: FixedFeedIn::from_optimizer(Some(optimizer)),
         stages,
         capacity_fallback,
         consecutive_neg_hours: 0.0,
@@ -677,6 +680,22 @@ fn recompute_dv_revenue(kpis: &mut Obj, view: &str) {
         set(kpis, "dvRevenueCtKwh", dv_ct);
         set(kpis, "dvExcessEur", opt(excess));
         set(kpis, "dvNetAdvantageEur", opt(net));
+    }
+}
+
+/// Feste Einspeisevergütung im Zeitraum (Issue #49): Satz und Menge ausweisen. Der Vergleich „lohnt sich die
+/// Direktvermarktung?“ entfällt, denn der Erlös stammt nicht (nur) aus ihr.
+fn apply_fixed_feed_in(kpis: &mut Obj, slots: &[Obj], fixed: &FixedFeedIn) {
+    let mut kwh = None;
+    for s in slots.iter().filter(|s| s.contains_key(feed_in::SLOT_FIELD)) {
+        *kwh.get_or_insert(0.0) += n0(s, "exportKwh");
+    }
+    let Some(kwh) = kwh else { return };
+    let mut info = as_obj(fixed.to_json());
+    setn(&mut info, "exportKwh", round2(kwh));
+    set(kpis, "fixedFeedIn", Value::Object(info));
+    for k in ["dvExcessEur", "dvCostEur", "dvNetAdvantageEur"] {
+        set(kpis, k, Value::Null);
     }
 }
 

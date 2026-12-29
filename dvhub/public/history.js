@@ -451,7 +451,7 @@ function renderKpis(summary) {
         curtailedPerHourKwh != null ? `${fmtKwh(curtailedPerHourKwh)}/h` : '-');
       // Pot. Erlös via Börsen-Durchschnittspreis auf Monats-/Jahresbasis (Rate + Basis im Label).
       setText('historyKpiCurtailedRevenueLabel',
-        avgSpotCtKwh != null ? `Pot. Erlös (Börse Ø ${spotBasisLabel} ${fmtCt(avgSpotCtKwh)})` : 'Pot. Erlös (Börsen-Ø)');
+        avgSpotCtKwh != null ? `Pot. Erlös (${kpis?.fixedFeedIn ? 'Einspeisung' : 'Börse'} Ø ${spotBasisLabel} ${fmtCt(avgSpotCtKwh)})` : 'Pot. Erlös (Börsen-Ø)');
       setText('historyKpiCurtailedRevenue',
         curtailedRevenueEur != null ? fmtEur(curtailedRevenueEur) : NO_VALUE);
       // Akzent: orange wenn im Zeitraum §51-Viertelstunden auftraten.
@@ -498,6 +498,14 @@ function renderKpis(summary) {
   }
 
   if (!cardVisible) return;
+
+  // Mit fester Vergütung im Zeitraum stammt der Erlös nicht (nur) von der Börse: neutrale Beschriftung.
+  const fixedFeedIn = !!kpis?.fixedFeedIn;
+  setText('historyDvCardTitle', fixedFeedIn ? 'Einspeisung' : 'Direktvermarktung');
+  setText('historyDvCardSub', fixedFeedIn ? 'Feste Einspeisevergütung' : 'Einspeisevergütung durch DV');
+  setText('historyDvActualLabel', fixedFeedIn ? 'Tatsächlich' : 'Tatsächlich (DV)');
+  setText('historyDvSpotRevenueLabel', fixedFeedIn ? 'Einspeiseerlös' : 'Börsenerlös');
+  setText('historyDvSpotRateLabel', fixedFeedIn ? '∅ Einspeisung ct/kWh' : '∅ Börse ct/kWh');
 
   // --- Column 1: Marktprämie (Berechnungs-Komponenten) ---
   // Alle Werte kommen aus kpis/meta.marketPremium (eine Rechnung auf dem Server, M34).
@@ -669,8 +677,19 @@ function fullFeedReasonDiffers(summary) {
 }
 
 // Der Grund ohne Wert steht genau einmal hier; die Wertzellen zeigen „—“ (M34, Bilder 02.12.).
+// Feste Einspeisevergütung im Zeitraum (kpis.fixedFeedIn, Issue #49): ein Satz für die DV-Karte, sonst ''.
+function fixedFeedInText(fixed) {
+  if (!hasFiniteNumber(fixed?.ctKwh)) return '';
+  const ct = Number(fixed.ctKwh).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
+  const from = fixed.validFrom ? ` seit ${fixed.validFrom.split('-').reverse().join('.')}` : '';
+  return `Feste Einspeisevergütung ${ct} ct/kWh${from}. Dazu gibt es keine Marktprämie.`;
+}
+
 function premiumHintText(meta, summary) {
-  const parts = [];
+  const fixedText = fixedFeedInText(summary?.kpis?.fixedFeedIn);
+  // Nur feste Vergütung im Zeitraum: Hinweise zu fehlenden Marktwerten wären hier falsch.
+  if (fixedText && !(Number(summary.kpis.premiumEligibleExportKwh) > 0)) return fixedText;
+  const parts = fixedText ? [fixedText] : [];
   const av = summary?.meta?.applicableValue || {};
   const months = (av.missingMonths || []).map(monthLabelDe).join(', ');
   if (meta?.reason === 'commissioning_missing') parts.push('Für den anzulegenden Wert fehlt nur noch die Inbetriebnahme.');

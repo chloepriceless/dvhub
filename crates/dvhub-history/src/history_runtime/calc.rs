@@ -20,6 +20,8 @@ pub(super) struct Calc<'a> {
     pub(super) smv_monthly: Value,
     pub(super) pv_cost: f64,
     pub(super) battery_cost: Option<f64>,
+    /// Feste Einspeisevergütung (Issue #49); `None` = alles zum Börsenpreis.
+    pub(super) fixed_feed_in: Option<FixedFeedIn>,
     pub(super) stages: Vec<dvhub_control::battery_stages::BatteryStage>,
     pub(super) capacity_fallback: Option<f64>,
     pub(super) consecutive_neg_hours: f64,
@@ -307,8 +309,14 @@ impl Calc<'_> {
         let self_cons = round2(gs + local_self);
         let export_kwh = number(slot.get("exportKwh"));
         let missing_import = n0(slot, "importKwh") > 0.0 && user_import.is_none();
-        let missing_market = export_kwh > 0.0 && market.is_none();
-        let mk = market.unwrap_or(f64::NAN);
+        let neg_aff = neg.get(ts).copied().unwrap_or(false);
+        let fixed = self.fixed_feed_in.as_ref().and_then(|x| x.ct_at(&local_date(parse_ms(ts).unwrap_or(0)), neg_aff));
+        // Einspeisepreis: fester Satz, sonst Börse. Mit festem Satz wird je Viertelstunde nicht gerundet (0,02 kWh × 28,74 ct
+        // sind 0,57 ct), erst die Summe des Zeitraums.
+        let feed_in = fixed.or(market);
+        let cents = |eur: f64| if fixed.is_some() { eur } else { round2(eur) };
+        let missing_market = export_kwh > 0.0 && feed_in.is_none();
+        let mk = feed_in.unwrap_or(f64::NAN);
         let grid_cost = cost_for_share_eur(number(slot.get("importKwh")), ui);
         let pv_cost = cost_for_share_eur(ps + pv_export, self.pv_cost);
         let batt_cost = cost_for_share_eur(storage_share + batt_export + sec_export, self.battery_cost.unwrap_or(f64::NAN));
@@ -319,17 +327,17 @@ impl Calc<'_> {
         let opp_pv = cost_for_share_eur(ps, mk);
         let opp_batt = cost_for_share_eur(storage_share, mk);
         let sc_cost = round2(grid_cost.unwrap_or(0.0) + pv_cost.unwrap_or(0.0) + batt_cost.unwrap_or(0.0));
-        let export_rev = (!missing_market).then(|| round2((export_kwh * market.unwrap_or(0.0)) / 100.0));
-        let split = market.is_some();
-        let exp_pv = split.then(|| round2((pv_export * mk) / 100.0));
-        let exp_batt = split.then(|| round2((batt_export * mk) / 100.0));
-        let exp_sec = split.then(|| round2((sec_export * mk) / 100.0));
-        let net = round2(export_rev.unwrap_or(0.0) - sc_cost);
-        let prem_elig = if market.is_some_and(|m| m >= 0.0) { round2(n0(slot, "exportKwh")) } else { 0.0 };
+        let export_rev = (!missing_market).then(|| cents((export_kwh * feed_in.unwrap_or(0.0)) / 100.0));
+        let split = feed_in.is_some();
+        let exp_pv = split.then(|| cents((pv_export * mk) / 100.0));
+        let exp_batt = split.then(|| cents((batt_export * mk) / 100.0));
+        let exp_sec = split.then(|| cents((sec_export * mk) / 100.0));
+        let net = cents(export_rev.unwrap_or(0.0) - sc_cost);
+        // Marktprämie gibt es nur in der Direktvermarktung, nie zur festen Vergütung.
+        let prem_elig = if fixed.is_none() && market.is_some_and(|m| m >= 0.0) { round2(n0(slot, "exportKwh")) } else { 0.0 };
         let prem_valued = if prem_elig > 0.0 && self.weighted_av.is_some() && monthly_mv.is_finite() { prem_elig } else { 0.0 };
         let prem_ct = if prem_valued > 0.0 { round2(prem_valued * (self.weighted_av.unwrap_or(0.0) - monthly_mv)) } else { 0.0 };
-        let gross = round2(net + av_gross);
-        let neg_aff = neg.get(ts).copied().unwrap_or(false);
+        let gross = cents(net + av_gross);
         let neg_pv = if neg_aff { 0.0 } else { round2(n0(slot, "pvKwh")) };
         let neg_exp = if neg_aff { 0.0 } else { round2(n0(slot, "exportKwh")) };
         let flows = ht::tariff_flows_value(slot);
@@ -365,6 +373,7 @@ impl Calc<'_> {
                 exp_batt,
                 exp_sec,
                 split,
+                fixed,
                 neg_aff,
                 missing_import,
                 missing_market,
@@ -406,6 +415,7 @@ impl Calc<'_> {
             exp_batt,
             exp_sec,
             split,
+            fixed,
             neg_aff,
             ..
         } = *v;
@@ -436,6 +446,9 @@ impl Calc<'_> {
         setn(out, "secondBatteryShareKwh", sbs);
         setn(out, "selfConsumptionKwh", self_cons);
         set(out, "marketPriceCtKwh", opt(market));
+        if let Some(ct) = fixed {
+            setn(out, feed_in::SLOT_FIELD, ct);
+        }
         set(out, "userImportPriceCtKwh", opt(user_import));
         set(out, "gridCostEur", opt(grid_cost));
         set(out, "pvCostEur", opt(pv_cost));
@@ -562,7 +575,7 @@ impl Calc<'_> {
         if number(slot.get("importKwh")) > 0.0 && slot.get("userImportPriceCtKwh").and_then(nn).is_none() {
             self.missing_import += 1.0;
         }
-        if number(slot.get("exportKwh")) > 0.0 && slot.get("marketPriceCtKwh").and_then(nn).is_none() {
+        if number(slot.get("exportKwh")) > 0.0 && feed_in::slot_price(&slot).and_then(nn).is_none() {
             self.missing_market += 1.0;
         }
         if truthy(slot.get("incomplete")) {
@@ -611,6 +624,7 @@ impl Calc<'_> {
                 "ts",
                 "exportKwh",
                 "marketPriceCtKwh",
+                feed_in::SLOT_FIELD,
                 "pvKwh",
                 "pvAcKwh",
                 "solarDirectUseKwh",
@@ -853,6 +867,7 @@ struct SlotValues {
     exp_batt: Option<f64>,
     exp_sec: Option<f64>,
     split: bool,
+    fixed: Option<f64>,
     neg_aff: bool,
     missing_import: bool,
     missing_market: bool,

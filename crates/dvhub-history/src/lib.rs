@@ -48,6 +48,7 @@ pub mod efficiency_daily;
 pub mod efficiency_storage;
 pub mod energy_costs;
 pub mod energy_source_rule;
+mod feed_in;
 pub mod history_import;
 pub mod history_runtime;
 pub mod history_tariff;

@@ -194,6 +194,38 @@ Ermäßigung) weiter. Dann trägst du hier nichts ein.
 
 ## Marktprämie und Einspeisung
 
+<a id="optimizer.tariff.feedInMode"></a>
+### Einspeise-Modus
+
+- **Konfig-Pfad:** `optimizer.tariff.feedInMode` (in den Einstellungen unter „Einspeisung & Tarif“)
+- **Werte:**
+  - **Spot** (`spot`): Direktvermarktung, die Einspeisung zählt zum Börsenpreis.
+  - **Fest (EEG)** (`fixed`): feste Einspeisevergütung.
+- **Vorgabe:** Der Planer rechnet ohne Eintrag mit „Fest“. Die Historie rechnet erst dann mit einer festen Vergütung,
+  wenn der Modus gespeichert **und** ein Satz eingetragen ist. Sonst nimmt sie den Börsenpreis.
+
+<a id="optimizer.tariff.feedInCtKwh"></a>
+### Feste Einspeisevergütung (ct/kWh)
+
+- **Konfig-Pfad:** `optimizer.tariff.feedInCtKwh`, 0 bis 100
+- Dein Satz laut Abrechnung des Netzbetreibers. Planer und Historie rechnen mit demselben Wert. Trägst du den Satz in
+  der Oberfläche ein, speichert sie den angezeigten Modus „Fest“ mit. Über die Schnittstelle setzt du beides.
+- Die Historie rechnet jede Viertelstunde ungerundet und rundet erst die Summe. Änderst du den Satz, rechnet sie alle
+  Monate und Jahre neu.
+- Mit fester Vergütung gibt es keine Marktprämie, und der Vergleich „Netto DV-Vorteil“ entfällt.
+- **Negative Börsenpreise:** Kürzt § 51 EEG deine Anlage (nach Inbetriebnahme und Größe in „Meine Anlage“), zählt die
+  Einspeisung in diesen Zeiten 0 ct. Sonst gilt der feste Satz weiter.
+- **Vorgabe:** leer. Der Planer nimmt dann 7,78 ct, die Historie den Börsenpreis.
+- **Beispiel:** 28,74 ct/kWh.
+
+<a id="optimizer.tariff.feedInValidFrom"></a>
+### Feste Vergütung gilt ab
+
+- **Konfig-Pfad:** `optimizer.tariff.feedInValidFrom` (JJJJ-MM-TT)
+- Nur für die Historie: Davor rechnet sie mit dem Börsenpreis. Der Planer nimmt den Satz sofort.
+- **Vorgabe:** leer = für die ganze Historie, denn eine EEG-Vergütung gilt ab Inbetriebnahme 20 Jahre.
+- Trag den Tag ein, wenn du aus der Direktvermarktung in die feste Vergütung gewechselt bist.
+
 <a id="userEnergyPricing.marketValueMode"></a>
 ### Marktwert-Modus
 

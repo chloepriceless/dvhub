@@ -57,14 +57,18 @@ pub(super) fn apply_solar_market_values(rows: &mut [Obj], view: &str, date: &str
     set(meta, "solarMarketValue", smv_sum);
 }
 
+/// Börsenpreis der Viertelstunde für die Marktprämie; `NaN` bei fester Vergütung, denn dazu gibt es keine Prämie.
+fn premium_price(slot: &Obj) -> f64 {
+    if slot.contains_key(feed_in::SLOT_FIELD) { f64::NAN } else { number(slot.get("marketPriceCtKwh")) }
+}
+
 /// Förderfähige kWh je Monat (`eligibleExportKwhByMonth`), sortiert nach Monat.
 pub(super) fn eligible_export_kwh_by_month(slots: &[Obj], months: &[String]) -> BTreeMap<String, f64> {
     let mut out: BTreeMap<String, f64> = BTreeMap::new();
     // Node: Map in Einfügereihenfolge; die Slots sind zeitlich sortiert, also auch die Monate.
     for (s, mk) in slots.iter().zip(months) {
-        let pv = s.get("marketPriceCtKwh");
-        let price = number(pv);
-        if pv.is_none_or(Value::is_null) || !price.is_finite() || price < 0.0 {
+        let price = premium_price(s);
+        if s.get("marketPriceCtKwh").is_none_or(Value::is_null) || !price.is_finite() || price < 0.0 {
             continue;
         }
         let kwh = n0(s, "exportKwh");
@@ -79,7 +83,7 @@ pub(super) fn eligible_export_kwh_by_month(slots: &[Obj], months: &[String]) -> 
 
 pub(super) fn premium_eligible_sum(slots: &[Obj]) -> f64 {
     round2(slots.iter().fold(0.0, |sum, s| {
-        let p = number(s.get("marketPriceCtKwh"));
+        let p = premium_price(s);
         if !p.is_finite() || p < 0.0 { sum } else { sum + n0(s, "exportKwh") }
     }))
 }
@@ -126,7 +130,7 @@ pub(super) fn apply_annual_market_premium(
     {
         let (mut valued, mut prem_ct, mut wmv) = (0.0, 0.0, 0.0);
         for (s, mk) in slots.iter().zip(months) {
-            let p = number(s.get("marketPriceCtKwh"));
+            let p = premium_price(s);
             let e = n0(s, "exportKwh");
             let mmv = number(monthly.get(mk.as_str()));
             if !p.is_finite() || p < 0.0 || e <= 0.0 || !mmv.is_finite() {
@@ -300,7 +304,7 @@ pub(super) fn apply_period_premium_display(
     if view == "week" {
         let (mut e, mut wct, mut missing) = (0.0, 0.0, false);
         for (s, mk) in slots.iter().zip(months) {
-            let p = number(s.get("marketPriceCtKwh"));
+            let p = premium_price(s);
             if !(p.is_finite() && p >= 0.0 && n0(s, "exportKwh") > 0.0) {
                 continue;
             }

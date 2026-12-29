@@ -274,8 +274,8 @@
       <section data-accent="green" id="historyDvCard" class="card chart-panel hist-group history-dv-card-hidden">
         <div class="card-head">
           <div>
-            <span class="card-title"><span class="dot dot-green"></span>Direktvermarktung</span>
-            <p class="card-sub">Einspeiseverg&uuml;tung durch DV</p>
+            <span class="card-title"><span class="dot dot-green"></span><span id="historyDvCardTitle">Direktvermarktung</span></span>
+            <p id="historyDvCardSub" class="card-sub">Einspeiseverg&uuml;tung durch DV</p>
           </div>
         </div>
         <div class="dv-grid">
@@ -297,11 +297,11 @@
                  ∅ Börse ct/kWh + Marktprämie ct/kWh ≈ ∅ kombiniert ct/kWh
                  (Rundungs-Differenzen weil unterschiedliche kWh-Basen). -->
           <div class="dv-section">
-            <div class="dv-label">Tats&auml;chlich (DV)</div>
+            <div id="historyDvActualLabel" class="dv-label">Tats&auml;chlich (DV)</div>
             <div id="historyKpiDvRevenue" class="dv-value">-</div>
-            <div class="calc-row-line"><span>B&ouml;rsenerl&ouml;s</span><strong id="historyKpiDvSpotRevenue">-</strong></div>
+            <div class="calc-row-line"><span id="historyDvSpotRevenueLabel">B&ouml;rsenerl&ouml;s</span><strong id="historyKpiDvSpotRevenue">-</strong></div>
             <div class="calc-row-line"><span>+ Marktpr&auml;mie</span><strong id="historyKpiDvMarketPremiumEur">-</strong></div>
-            <div class="calc-row-line"><span>&empty;&nbsp;B&ouml;rse ct/kWh</span><strong id="historyKpiDvSpotRate">-</strong></div>
+            <div class="calc-row-line"><span id="historyDvSpotRateLabel">&empty;&nbsp;B&ouml;rse ct/kWh</span><strong id="historyKpiDvSpotRate">-</strong></div>
             <!-- Börsenerlös je Einspeisequelle: der Speicher entlädt gezielt in
                  teure Stunden, die PV speist in die billigen — der gemeinsame
                  Schnitt verdeckt genau diesen Unterschied. Betrag · ct/kWh je

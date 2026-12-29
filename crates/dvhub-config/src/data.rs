@@ -74,6 +74,9 @@ pub fn defaults() -> Value {
 /// - `forecast.pv.fogMode`: `auto` (Vorgabe auch ohne das Feld) oder `off`: Nebelmodus der PV-Prognose (A-P13-51).
 /// - `userEnergyPricing.dynamicComponents.energyMarkupPct` (0–100, auch je `periods[]`): Aufschlag auf den Börsenpreis
 ///   in Prozent beim eigenen dynamischen Tarif. Fehlt = 0.
+/// - `optimizer.tariff.feedInCtKwh` (0–100): feste Einspeisevergütung für Planer und Historie. Fehlt sie, rechnet der Planer mit
+///   7,78 ct und die Historie mit dem Börsenpreis.
+/// - `optimizer.tariff.feedInValidFrom` (JJJJ-MM-TT): ab wann die Historie den Satz benutzt. Fehlt = immer.
 /// - `foxess.controlEnabled` und `foxess.alleinigerSteuerer`: die zwei Schalter der FoxESS-Akkusteuerung (Beta, Treiber `foxess-h1`,
 ///   Profil `foxess-h1-steuerung`), beide ab Werk aus. Typ `strictBoolean`: beim Laden wird alles außer einem echten JSON-`true` zu
 ///   `false` (keine Node-Wandlung von "ja"/1/Text). Der Treiber schreibt nur, wenn beide an sind.
@@ -95,6 +98,8 @@ const RUST_FIELDS_JSON: &str = r#"[
   {"path": "userEnergyPricing.timeBands", "type": "array"},
   {"path": "forecast.pv.fogMode", "type": "select", "options": ["auto", "off"]},
   {"path": "userEnergyPricing.dynamicComponents.energyMarkupPct", "type": "number", "min": 0, "max": 100},
+  {"path": "optimizer.tariff.feedInCtKwh", "type": "number", "min": 0, "max": 100},
+  {"path": "optimizer.tariff.feedInValidFrom", "type": "date", "empty": "delete"},
   {"path": "foxess.controlEnabled", "type": "strictBoolean"},
   {"path": "foxess.alleinigerSteuerer", "type": "strictBoolean"},
   {"path": "lgEss.controlEnabled", "type": "strictBoolean"},
