@@ -369,7 +369,8 @@
     ].concat(Object.keys(lastProviderSlots).map(function (k) { return forecastSeriesEndMs(lastProviderSlots[k], 'ts_utc'); })));
     var load = forecastSeriesEndMs(d.load && d.load.slots, 'start');
     // Nur nennen, was vorher endet: Die Anbieterabfrage reicht höchstens bis zum gewählten Zeitraum, ein Ende dahinter ist unbekannt.
-    var pvShort = pv && pv < windowEnd, loadShort = load && load < windowEnd;
+    // Eine Stunde Spielraum: Die Slots enden zur vollen Viertelstunde, der Zeitraum minutengenau.
+    var limit = windowEnd - 3600000, pvShort = pv && pv <= limit, loadShort = load && load <= limit;
     if (!pvShort && !loadShort) return '';
     function at(ms) { return berlinDayLabel(ms) + ', ' + BERLIN_CLOCK.format(new Date(ms)) + ' Uhr'; }
     if (pvShort && loadShort && pv === load) return 'Die Prognose reicht zurzeit bis ' + at(pv) + '.';
