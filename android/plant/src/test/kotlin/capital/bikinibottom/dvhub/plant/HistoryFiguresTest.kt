@@ -108,6 +108,14 @@ class HistoryFiguresTest {
         assertFalse(figures("curtailedPvKwh" to 0, "negPriceQuarterHourCount" to 0).hasCurtailment)
     }
 
+    @Test
+    fun fixedFeedInIsNotDirectMarketing() {
+        val f = figures("exportRevenueEur" to 28.74, "fixedFeedInCtKwh" to 28.74)
+        assertFalse(f.hasDirectMarketing)
+        assertClose(28.74, f.fixedFeedInCt)
+        assertNull(figures("dvRevenueEur" to 3, "marketPremiumEur" to 1).fixedFeedInCt)
+    }
+
     // ── Vergleich ───────────────────────────────────────────────────────────
 
     private fun slots(day: Instant, count: Int, revenue: Double, skip: IntRange = IntRange.EMPTY) =

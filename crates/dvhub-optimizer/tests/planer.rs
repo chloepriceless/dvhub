@@ -193,7 +193,14 @@ fn kette_wie_node() {
 
         let av = a["av"].as_f64();
         let enriched = enrich_price_slots_with_costs(&norm_node.price.slots, cfg, av, &import_price);
-        check("enrichPriceSlotsWithCosts", i, &slots_to_json(&enriched), &out["enriched"], &mut bad);
+        // Gewollt anders als Node (Issue #49): Ein ausdrücklich eingetragener fester Satz geht vor dem anzulegenden Wert.
+        let mut soll = out["enriched"].clone();
+        if let (Some(f), Some(_)) = (dvhub_config::fixed_feed_in::FixedFeedIn::from_config(cfg), av) {
+            for s in soll.as_array_mut().unwrap().iter_mut().filter(|s| s["feedInCtKwh"] == json!(av)) {
+                s["feedInCtKwh"] = json!(f.ct);
+            }
+        }
+        check("enrichPriceSlotsWithCosts", i, &slots_to_json(&enriched), &soll, &mut bad);
         let enriched_node = slots_from_json(Some(&out["enriched"]));
         check("toEosStrompreisArray", i, &json!(to_eos_strompreis_array(&enriched_node)), &out["strompreis"], &mut bad);
 

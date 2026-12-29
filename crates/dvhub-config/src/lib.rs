@@ -17,6 +17,7 @@ pub mod data;
 pub mod effective;
 pub mod effective_pv;
 mod ev_weekly;
+pub mod fixed_feed_in;
 pub mod forecast_window;
 pub mod ip_access;
 pub mod ipsec_profile;

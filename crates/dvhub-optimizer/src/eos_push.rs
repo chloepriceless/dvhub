@@ -896,9 +896,12 @@ fn prepare_push_series(
         .filter_map(|s| import_ct_of(s).map(|ct| with_est(s, ct / 100.0 / 1000.0)))
         .collect();
 
-    let FeedInSeries { tariff, feed_in_spot, factor, premium, slots: feed_in, basis_now } =
+    let FeedInSeries { tariff, feed_in_spot, factor, premium, slots: feed_in, basis_now, fixed_from } =
         build_feed_in_series(cfg, &price_ct, now, deps, log);
-    let feed_in_ct_of = |s: &Value| feed_in_ct(s, &tariff, feed_in_spot, factor, premium);
+    let feed_in_ct_of = |s: &Value| match to_number(s.get("ctKwh")) {
+        spot if before_fixed(s, fixed_from) && spot.is_finite() => Some(spot),
+        _ => feed_in_ct(s, &tariff, feed_in_spot, factor, premium),
+    };
 
     let (load_eos, heater) = reserve_heater_load(cfg, state, deps, &load, &pv, &feed_in, now);
 
@@ -971,6 +974,13 @@ struct FeedInSeries {
     premium: f64,
     slots: Vec<Value>,
     basis_now: Value,
+    /// Beginn einer eingetragenen festen Vergütung („gilt ab“, Issue #49): Davor zählt der Börsenpreis.
+    fixed_from: Option<i64>,
+}
+
+/// Gilt die feste Vergütung am Slot `s` noch nicht?
+fn before_fixed(s: &Value, fixed_from: Option<i64>) -> bool {
+    fixed_from.is_some_and(|from| parse(s.get("start")) < from as f64)
 }
 
 /// Einspeisewert-Reihe nach Tarifart (fest oder Spot mit Faktor und Marktprämie) samt Grundlage für `eosFeedInBasis`.
@@ -983,6 +993,7 @@ fn build_feed_in_series(cfg: &Value, price_ct: &[Value], now: f64, deps: &dyn Pu
         if f.is_finite() { f } else { 1.0 }
     };
     let premium = resolve_feed_in_market_premium(cfg, &tariff, now, deps, log);
+    let fixed_from = dvhub_config::fixed_feed_in::FixedFeedIn::from_config(cfg).and_then(|f| f.from_ms);
     let feed_in: Vec<Value> = if feed_in_spot {
         price_ct
             .iter()
@@ -998,15 +1009,29 @@ fn build_feed_in_series(cfg: &Value, price_ct: &[Value], now: f64, deps: &dyn Pu
             })
             .collect()
     } else {
-        b::fixed_feed_in_slots(price_ct, Some(&tariff))
+        let mut slots = b::fixed_feed_in_slots(price_ct, Some(&tariff));
+        if fixed_from.is_some() {
+            let spot: std::collections::HashMap<&str, f64> =
+                price_ct.iter().filter_map(|s| Some((s.get("start")?.as_str()?, to_number(s.get("ctKwh"))))).collect();
+            for s in slots.iter_mut().filter(|s| before_fixed(s, fixed_from)) {
+                let ct = s["start"].as_str().and_then(|t| spot.get(t)).copied().filter(|c| c.is_finite());
+                if let Some(ct) = ct {
+                    s["powerW"] = num(ct / 100.0 / 1000.0);
+                }
+            }
+        }
+        slots
     };
-    let basis_now = if feed_in_spot {
+    let basis_now = if !feed_in_spot && fixed_from.is_some_and(|from| now < from as f64) {
+        // Beginnt der feste Satz mitten in der Prognose, gibt es keine Grundlage für den ganzen Plan.
+        if feed_in.iter().all(|s| before_fixed(s, fixed_from)) { json!({"feedIn": "spot"}) } else { json!({}) }
+    } else if feed_in_spot {
         json!({"feedIn": if premium > 0.0 { "spot_premium" } else { "spot" }})
     } else {
         let c = to_number(tariff.get("feedInCtKwh"));
         json!({"feedIn": "fixed", "fixedCtKwh": num(if c.is_finite() { c } else { 7.78 })})
     };
-    FeedInSeries { tariff, feed_in_spot, factor, premium, slots: feed_in, basis_now }
+    FeedInSeries { tariff, feed_in_spot, factor, premium, slots: feed_in, basis_now, fixed_from }
 }
 
 /// Einspeisewert eines Slots in ct/kWh (Node `feedInCtOf`); bei Spotbezug `None`, wenn der Preis fehlt, bei Festvergütung immer ein Wert.

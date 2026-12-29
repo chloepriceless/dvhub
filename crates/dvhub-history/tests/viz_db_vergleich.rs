@@ -390,3 +390,75 @@ async fn viz_karten_wie_node_an_wegwerf_db() {
         bad.iter().take(40).cloned().collect::<Vec<_>>().join("\n")
     );
 }
+
+/// Karten mit fester Einspeisevergütung (Issue #49): Export zum festen Satz ab dem Datum in der Zone der Anlage, §51 und
+/// fehlender Preis wie in der Historie, Bezug weiter zum Börsenpreis; ein anderer Satz rechnet sofort neu.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn karten_mit_fester_verguetung() {
+    let db = wegwerf_db("vk_viz_fest").await;
+    // 10.05.2030 (Sommerzeit): Export 2 kWh zu 5 ct, 1 kWh zu −3 ct, 1 kWh ohne Preis, Bezug 1 kWh zu 10 ct; am Tag davor
+    // 22:15 UTC (in Berlin schon der 10.) 1 kWh und 10:00 UTC 2 kWh, beide zu 5 ct.
+    db.batch(
+        "INSERT INTO energy_slots_15m (slot_start_utc, series_key, source_kind, quality, value_num, unit, meta_json) VALUES
+           ('2030-05-09T10:00:00Z', 'grid_export_w', 'local_live', 'ok', 2, 'kWh', NULL),
+           ('2030-05-09T22:15:00Z', 'grid_export_w', 'local_live', 'ok', 1, 'kWh', NULL),
+           ('2030-05-10T10:00:00Z', 'grid_export_w', 'local_live', 'ok', 2, 'kWh', NULL),
+           ('2030-05-10T10:15:00Z', 'grid_export_w', 'local_live', 'ok', 1, 'kWh', NULL),
+           ('2030-05-10T10:30:00Z', 'grid_export_w', 'local_live', 'ok', 1, 'kWh', NULL),
+           ('2030-05-10T11:00:00Z', 'grid_import_w', 'local_live', 'ok', 1, 'kWh', NULL);
+         INSERT INTO timeseries_samples (series_key, scope, source, quality, ts_utc, resolution_seconds, value_num, unit) VALUES
+           ('price_ct_kwh', 'history', 'epex', 'ok', '2030-05-09T10:00:00Z', 900, 5, 'ct/kWh'),
+           ('price_ct_kwh', 'history', 'epex', 'ok', '2030-05-09T22:15:00Z', 900, 5, 'ct/kWh'),
+           ('price_ct_kwh', 'history', 'epex', 'ok', '2030-05-10T10:00:00Z', 900, 5, 'ct/kWh'),
+           ('price_ct_kwh', 'history', 'epex', 'ok', '2030-05-10T10:15:00Z', 900, -3, 'ct/kWh'),
+           ('price_ct_kwh', 'history', 'epex', 'ok', '2030-05-10T11:00:00Z', 900, 10, 'ct/kWh');
+         SET session_replication_role = replica;
+         INSERT INTO opt.plan_slots (plan_id, site_id, slot_start, slot_end, resolution_seconds, grid_import_wh, grid_export_wh, expected_profit_eur)
+           VALUES (gen_random_uuid(), gen_random_uuid(), '2030-05-10T10:00:00Z', '2030-05-10T10:15:00Z', 900, 0, 2000, 0.5748);
+         INSERT INTO shared.market_price_slots (run_id, site_id, slot_start, slot_end, resolution_seconds, price_kind, price_ct_kwh)
+           VALUES (gen_random_uuid(), gen_random_uuid(), '2030-05-10T10:00:00Z', '2030-05-10T10:15:00Z', 900, 'market', 5);
+         SET session_replication_role = DEFAULT;",
+    )
+    .await
+    .unwrap();
+    let cfg = Arc::new(std::sync::Mutex::new(json!({})));
+    let c = cfg.clone();
+    let viz = dvhub_history::aggregator::VizAggregator::new(dvhub_history::aggregator::VizDeps {
+        db: Some(Arc::new(dvhub_history::pg::PortDb(db.clone() as dvhub_core::Db))),
+        raw: None,
+        store: None,
+        cfg: Arc::new(move || c.lock().unwrap().clone()),
+        now_ms: Arc::new(|| dvhub_history::jsv::parse_ms("2030-06-01T00:00:00.000Z").unwrap()),
+        log: Arc::new(|_, _| {}),
+    });
+    let spot = json!({ "feedInMode": "spot", "feedInCtKwh": 28.74 });
+    let fest = json!({ "feedInMode": "fixed", "feedInCtKwh": 28.74, "feedInValidFrom": "2030-05-10" });
+    let paragraf = json!([{ "kwp": 10, "commissionedAt": "2025-03-01" }]);
+    // (Tarif, Anlagen, Wert am 9., Wert am 10., Satz und Betrag der besten Viertelstunde)
+    for (tariff, plants, neunter, zehnter, satz, bester) in [
+        (json!({}), json!([]), 0.1, 0.02, 5.0, 0.1),
+        (spot, json!([]), 0.1, 0.02, 5.0, 0.1),
+        (fest.clone(), json!([]), 0.1, 1.337, 28.74, 0.575),
+        (fest, paragraf, 0.1, 0.762, 28.74, 0.575),
+        (json!({ "feedInMode": "fixed", "feedInCtKwh": 10 }), json!([]), 0.2, 0.4, 10.0, 0.2),
+    ] {
+        *cfg.lock().unwrap() = json!({ "optimizer": { "tariff": tariff }, "userEnergyPricing": { "pvPlants": plants } });
+        let frage = |card: &'static str, view: &'static str, date: &'static str| {
+            let viz = viz.clone();
+            async move {
+                let r = viz.card(card, Some(view), Some(date), None).await.unwrap();
+                match r.raw {
+                    Some((_, text)) => serde_json::from_str::<Value>(&text).unwrap(),
+                    None => r.body,
+                }
+            }
+        };
+        let jahr = frage("cal-year", "year", "2030-01-01").await;
+        let tag = |d: &str| jahr["matrix"].as_array().unwrap().iter().find(|m| m["y"] == d).map_or(f64::NAN, |m| num(&m["v"]));
+        assert!(gleich(tag("9"), neunter) && gleich(tag("10"), zehnter), "{tariff} {plants}: {} {}", tag("9"), tag("10"));
+        let top = frage("top10", "month", "2030-05-01").await;
+        assert_eq!((num(&top["slots"][0]["priceCt"]), num(&top["slots"][0]["revenueEur"])), (satz, bester), "{tariff} {plants}");
+        let ledger = frage("ledger", "day", "2030-05-10").await;
+        assert_eq!(num(&ledger["slots"][0]["priceCt"]), satz, "Handelsliste {tariff}");
+    }
+}

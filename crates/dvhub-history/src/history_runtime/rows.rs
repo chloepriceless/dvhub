@@ -142,6 +142,15 @@ pub(super) fn finalize_tariff_compare(t: &mut Obj) {
 
 /// `finalizeAggregateSums(target, AGGREGATE_SUM_FIELDS, options)`; `tariff` = Summen der Zeile (falls vorhanden).
 pub(super) fn finalize_aggregate_sums(t: &mut Obj, tariff: Option<&TariffSums>, exclude: bool) {
+    // Mit fester Vergütung sind Beträge und Mengen noch ungerundet: Die Sätze (ct/kWh) kommen aus diesen Summen, sonst
+    // würden aus 0,02 kWh zu 28,74 ct „50 ct/kWh“.
+    let exact = t.contains_key(feed_in::FIXED_KWH).then(|| t.clone());
+    for f in [feed_in::FIXED_KWH, feed_in::BEFORE_KWH] {
+        if t.contains_key(f) {
+            let v = round2(n0(t, f));
+            setn(t, f, v);
+        }
+    }
     if t.contains_key("fixedCompareSlotCount") {
         finalize_tariff_compare(t);
     }
@@ -193,6 +202,7 @@ pub(super) fn finalize_aggregate_sums(t: &mut Obj, tariff: Option<&TariffSums>, 
         setn(t, "grossReturnEur", v);
     }
     let rate = |t: &Obj, rev: &str, kwh: &str| {
+        let t = exact.as_ref().unwrap_or(t);
         let k = n0(t, kwh);
         if k > 0.0 { jn(round2((n0(t, rev) / k) * 100.0)) } else { Value::Null }
     };
@@ -209,10 +219,11 @@ pub(super) fn finalize_aggregate_sums(t: &mut Obj, tariff: Option<&TariffSums>, 
         set(t, "exportSecondBatteryCtKwh", v);
     }
     if t.contains_key("exportSpotCtKwh") {
-        let valued = n0(t, "exportPvValuedKwh") + n0(t, "exportBatteryValuedKwh") + n0(t, "exportSecondBatteryValuedKwh");
+        let s = exact.as_ref().unwrap_or(t);
+        let valued = n0(s, "exportPvValuedKwh") + n0(s, "exportBatteryValuedKwh") + n0(s, "exportSecondBatteryValuedKwh");
         let v = if valued > 0.0 {
             jn(round2(
-                ((n0(t, "exportPvRevenueEur") + n0(t, "exportBatteryRevenueEur") + n0(t, "exportSecondBatteryRevenueEur")) / valued)
+                ((n0(s, "exportPvRevenueEur") + n0(s, "exportBatteryRevenueEur") + n0(s, "exportSecondBatteryRevenueEur")) / valued)
                     * 100.0,
             ))
         } else {
@@ -248,7 +259,7 @@ impl RowsAcc {
         Self { view: view.to_string(), order: Vec::new(), rows: HashMap::new() }
     }
 
-    pub(super) fn add(&mut self, slot: &Obj, cap_kwh: Option<f64>) {
+    pub(super) fn add(&mut self, slot: &Obj, cap_kwh: Option<f64>, fixed: Option<&FixedFeedIn>) {
         let ms = ms_of(slot);
         let (key, label) = match self.view.as_str() {
             "week" | "month" => {
@@ -305,6 +316,14 @@ impl RowsAcc {
             set(row, "cyclesKnown", json!(true));
         }
         addn(row, "slotCount", 1.0);
+        if let Some(fixed) = fixed {
+            add_fixed_kwh(row, slot, fixed);
+        }
+        if self.view == "day"
+            && let Some(ct) = slot.get(feed_in::SLOT_FIELD)
+        {
+            set(row, feed_in::SLOT_FIELD, ct.clone());
+        }
         if truthy(slot.get("incomplete")) {
             addn(row, "incompleteSlots", 1.0);
         }
@@ -342,6 +361,24 @@ impl RowsAcc {
             .map(|r| {
                 let mut m = r.m.clone();
                 finalize_aggregate_sums(&mut m, Some(&r.tariff), exclude);
+                if self.view == "day" && m.shift_remove(feed_in::SLOT_FIELD).is_some() {
+                    // Die Apps zählen die Viertelstunden des Tages zusammen („bis jetzt“): Beträge ungerundet lassen.
+                    for k in [
+                        "exportRevenueEur",
+                        "exportPvRevenueEur",
+                        "exportBatteryRevenueEur",
+                        "exportSecondBatteryRevenueEur",
+                        "opportunityCostEur",
+                        "opportunityCostPvEur",
+                        "opportunityCostBatteryEur",
+                    ] {
+                        set(&mut m, k, cp(&r.m, k));
+                    }
+                    let net = n0(&m, "exportRevenueEur") - n0(&m, "selfConsumptionCostEur");
+                    setn(&mut m, "netEur", net);
+                    let gross = net + n0(&m, "avoidedImportGrossEur");
+                    setn(&mut m, "grossReturnEur", gross);
+                }
                 m
             })
             .collect()

@@ -436,11 +436,13 @@ pub fn tariff_flows_value(slot: &Map<String, Value>) -> Value {
 
 fn add_self_use(su: &mut SelfUse, slot: &Map<String, Value>, flows: &[f64; 7]) {
     let p = number(slot.get("userImportPriceCtKwh"));
-    let s = number(slot.get("marketPriceCtKwh"));
+    // Wert der Einspeisung: fester Satz der Viertelstunde, sonst Börse.
+    let feed_in = crate::feed_in::slot_price(slot);
+    let s = number(feed_in);
     let [solar_direct, grid_direct, batt_direct, solar_to_batt, grid_to_batt, batt_to_grid, solar_to_grid] = *flows;
     let load = solar_direct + grid_direct + batt_direct;
     let any_flow = load + solar_to_batt + grid_to_batt + batt_to_grid + solar_to_grid > 0.0;
-    if !truthy(slot.get("importPriceKnown")) || !p.is_finite() || finite(slot.get("marketPriceCtKwh")).is_none() {
+    if !truthy(slot.get("importPriceKnown")) || !p.is_finite() || finite(feed_in).is_none() {
         if any_flow || kwh_of(slot.get("loadKwh")) > 0.0 {
             su.skipped_no_price_slots += 1.0;
         }

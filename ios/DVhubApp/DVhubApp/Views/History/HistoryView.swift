@@ -325,6 +325,7 @@ struct HistoryView: View {
         grid(plantCards(f, c), columns: columns == 3 ? 4 : columns)
         if f.hasCurtailment { grid([curtailedCard(f, c)], columns: 1) }
         if f.hasDirectMarketing { grid([marketingCard(f, c)], columns: 1) }
+        if let ct = f.fixedFeedInCt { grid([fixedFeedInCard(f, c, ct: ct)], columns: 1) }
     }
 
     /// Womit verglichen wird — einmal für alle Karten.
@@ -432,12 +433,22 @@ struct HistoryView: View {
     private func curtailedCard(_ f: HistoryFigures, _ c: HistoryComparison?) -> Card {
         var items = [
             Item(name: String(localized: "Negative Preise"), value: Format.hours(f.negativeSlots.map { $0 / 4 })),
-            Item(name: String(localized: "Entgangener Börsenwert"), value: Format.euro(f.curtailedValueEur), hint: String(localized: "zum mittleren Börsenpreis")),
+            Item(name: f.fixedFeedInCt == nil ? String(localized: "Entgangener Börsenwert") : String(localized: "Entgangene Vergütung"), value: Format.euro(f.curtailedValueEur),
+                 hint: f.fixedFeedInCt == nil ? String(localized: "zum mittleren Börsenpreis") : String(localized: "zum mittleren Einspeisesatz")),
         ]
         if let v = f.curtailedPerHourKwh { items.append(Item(name: String(localized: "Je Stunde"), value: Format.energy(v))) }
         if let v = f.fullLoadQuarterHours { items.append(Item(name: String(localized: "Volllast-Viertelstunden"), value: Format.number(v, digits: 0))) }
         if let v = f.extensionMonths { items.append(Item(name: String(localized: "Förderung verlängert um"), value: String(localized: "\(Format.number(v)) Monate"))) }
         return card(.curtailed, String(localized: "Abgeregelt"), Brand.orange, Format.energy(f.curtailedKwh), change: c?.change(\.curtailedKwh, format: Format.energy), items: items)
+    }
+
+    /// Statt der Karte „Direktvermarktung“, wenn im ganzen Zeitraum die feste Einspeisevergütung galt.
+    private func fixedFeedInCard(_ f: HistoryFigures, _ c: HistoryComparison?, ct: Double) -> Card {
+        card(.marketing, String(localized: "Einspeisevergütung"), Brand.violet, Format.euro(f.revenueEur), note: Format.ctPerKwh(ct),
+             change: c?.change(\.revenueEur, format: Format.euro), items: [
+            Item(name: String(localized: "Einspeisevergütung Solar"), value: Format.euro(f.exportPvRevenueEur)),
+            Item(name: String(localized: "Einspeisevergütung Akku"), value: Format.euro(f.exportBatteryRevenueEur)),
+        ])
     }
 
     private func marketingCard(_ f: HistoryFigures, _ c: HistoryComparison?) -> Card {

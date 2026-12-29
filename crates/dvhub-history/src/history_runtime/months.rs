@@ -158,6 +158,9 @@ impl HistoryRuntime {
             if c.provider_tariff {
                 head["providerRev"] = json!(PROVIDER_CACHE_REVISION);
             }
+            if let Some(fixed) = &c.feed_in.fixed {
+                head["fixedFeedIn"] = feed_in::fixed_fingerprint(fixed);
+            }
             // Alte Monatsstände ohne letzte geprüfte Stunde sind für
             // stundenbasierte Regeln an Lücken nicht zuverlässig fortsetzbar.
             if hour_based {

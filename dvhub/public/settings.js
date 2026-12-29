@@ -4223,6 +4223,14 @@ function collectConfigFromForm() {
     next.optimizer.mispel = next.optimizer.mispel || {};
     next.optimizer.mispel.changes = serializeMispelChanges(mispelChangesDraft);
   }
+  // Wer am festen Einspeisesatz oder seinem Datum etwas ändert, meint den angezeigten Modus „Fest“. Ohne diesen Schritt
+  // bliebe der Modus ungespeichert, und die Historie rechnete weiter mit dem Börsenpreis (sie verlangt den Modus
+  // ausdrücklich, Issue #49). Erst hier, nicht im Entwurf: Es zählt, was am Ende gespeichert wird.
+  const tariff = next.optimizer.tariff;
+  const changed = (key) => (tariff[key] ?? '') !== (getPath(currentRawConfig, `optimizer.tariff.${key}`) ?? '');
+  if (typeof tariff?.feedInCtKwh === 'number' && tariff.feedInMode === undefined && (changed('feedInCtKwh') || changed('feedInValidFrom'))) {
+    tariff.feedInMode = 'fixed';
+  }
   return next;
 }
 

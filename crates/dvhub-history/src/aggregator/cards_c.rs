@@ -7,6 +7,7 @@ use super::{
     iso_week, num_or0, resolve_range, round1, round3, utc_parts, validate,
 };
 use crate::api::ApiResponse;
+use crate::feed_in::FeedIn;
 use crate::jsv::{self, jn};
 use dvhub_types::js::math_round;
 use serde_json::{Value, json};
@@ -45,8 +46,17 @@ pub(crate) fn hourly_price_expansion_cte_sql(series_key: &str, range_sql: &str) 
     )
 }
 
-/// `dispatchSlotsCte()`.
-fn dispatch_slots_cte() -> String {
+/// `dispatchSlotsCte()`; Bezug zum Börsenpreis, Einspeisung zu ihrem Wert ([`FeedIn::sql_ct`], Issue #49). `price_ct_kwh` ist
+/// der Preis der Einspeisung, ohne feste Vergütung also der Börsenpreis.
+fn dispatch_slots_cte(feed_in: &FeedIn) -> String {
+    let price = feed_in.sql_ct("f.ts", "p.price_ct_kwh");
+    let net = if feed_in.fixed.is_none() {
+        "(COALESCE(f.export_kwh, 0) - COALESCE(f.import_kwh, 0))
+            * COALESCE(p.price_ct_kwh, 0) / 100.0"
+            .to_string()
+    } else {
+        format!("(COALESCE(f.export_kwh, 0) * ({price}) - COALESCE(f.import_kwh, 0) * COALESCE(p.price_ct_kwh, 0)) / 100.0")
+    };
     format!(
         "
       WITH slot_src AS (
@@ -84,9 +94,8 @@ fn dispatch_slots_cte() -> String {
           f.ts,
           COALESCE(f.import_kwh, 0) AS import_kwh,
           COALESCE(f.export_kwh, 0) AS export_kwh,
-          COALESCE(p.price_ct_kwh, 0) AS price_ct_kwh,
-          (COALESCE(f.export_kwh, 0) - COALESCE(f.import_kwh, 0))
-            * COALESCE(p.price_ct_kwh, 0) / 100.0 AS net_eur
+          {price} AS price_ct_kwh,
+          {net} AS net_eur
         FROM slot_flows f
         LEFT JOIN slot_price p ON p.ts = f.ts
       )",
@@ -489,7 +498,8 @@ impl VizAggregator {
         if view == "day" {
             return ApiResponse::err(400, "view not supported (top10 is week|month|year only)");
         }
-        let key = format!("top10:{view}:{date}");
+        let feed_in = FeedIn::from_config(&self.cfg());
+        let key = format!("top10{}:{view}:{date}", feed_in.cache_tag());
         if let Some(h) = self.hit(&key) {
             return h;
         }
@@ -503,7 +513,7 @@ impl VizAggregator {
         ORDER BY net_eur DESC NULLS LAST
         LIMIT 10
       ",
-            dispatch_slots_cte()
+            dispatch_slots_cte(&feed_in)
         );
         let rows = match self.query(&sql, &[json!(start), json!(end)]).await {
             Ok(r) => r,
@@ -550,7 +560,8 @@ impl VizAggregator {
         if view != "year" {
             return ApiResponse::err(400, "view not supported (cal-year is year-only)");
         }
-        let key = format!("cal-year:{view}:{date}");
+        let feed_in = FeedIn::from_config(&self.cfg());
+        let key = format!("cal-year{}:{view}:{date}", feed_in.cache_tag());
         if let Some(h) = self.hit(&key) {
             return h;
         }
@@ -566,7 +577,7 @@ impl VizAggregator {
         GROUP BY 1
         ORDER BY 1
       ",
-            dispatch_slots_cte()
+            dispatch_slots_cte(&feed_in)
         );
         let rows = match self.query(&sql, &[json!(start), json!(end)]).await {
             Ok(r) => r,
@@ -615,7 +626,8 @@ impl VizAggregator {
         if view == "day" {
             return ApiResponse::err(400, "view not supported (scatter is week|month|year only)");
         }
-        let key = format!("scatter:{view}:{date}");
+        let feed_in = FeedIn::from_config(&self.cfg());
+        let key = format!("scatter{}:{view}:{date}", feed_in.cache_tag());
         if let Some(h) = self.hit(&key) {
             return h;
         }
@@ -655,7 +667,7 @@ impl VizAggregator {
         JOIN daily_weather w ON w.d = n.d
         ORDER BY n.d
       ",
-            dispatch_slots_cte()
+            dispatch_slots_cte(&feed_in)
         );
         let rows = match self.query(&sql, &[json!(start), json!(end)]).await {
             Ok(r) => r,

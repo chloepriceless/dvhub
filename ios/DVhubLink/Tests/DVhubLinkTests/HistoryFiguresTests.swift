@@ -86,6 +86,14 @@ final class HistoryFiguresTests: XCTestCase {
         XCTAssertFalse(HistoryFigures(values: ["curtailedPvKwh": 0, "negPriceQuarterHourCount": 0]).hasCurtailment)
     }
 
+    /// Rein fest vergütet: Die Box schickt keine Werte der Direktvermarktung, nur den Durchschnittssatz.
+    func testFixedFeedInIsNotDirectMarketing() {
+        let f = HistoryFigures(values: ["exportRevenueEur": 28.74, "fixedFeedInCtKwh": 28.74])
+        XCTAssertFalse(f.hasDirectMarketing)
+        XCTAssertEqual(f.fixedFeedInCt, 28.74)
+        XCTAssertNil(HistoryFigures(values: ["dvRevenueEur": 3, "marketPremiumEur": 1]).fixedFeedInCt)
+    }
+
     // MARK: Vergleich
 
     private func slots(_ day: Date, count: Int, revenue: Double, skip: Set<Int> = []) -> [HistoryRow] {

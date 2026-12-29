@@ -361,6 +361,7 @@ private fun Figures(
     FigureGrid(plantCards(f, c), if (columns == 3) 4 else columns, expanded, open)
     if (f.hasCurtailment) FigureGrid(listOf(curtailedCard(f, c)), 1, expanded, open)
     if (f.hasDirectMarketing) FigureGrid(listOf(marketingCard(f, c)), 1, expanded, open)
+    f.fixedFeedInCt?.let { FigureGrid(listOf(fixedFeedInCard(f, c, it)), 1, expanded, open) }
 }
 
 /** Kosten stehen wie im Web mit Minus. */
@@ -459,11 +460,27 @@ private fun curtailedCard(f: HistoryFigures, c: HistoryComparison?) = FigureCard
     c?.change(HistoryFigures::curtailedKwh, Format::energy),
     listOfNotNull(
         Item(tr("Negative Preise"), Format.hours(f.negativeSlots?.let { it / 4 })),
-        Item(tr("Entgangener Börsenwert"), Format.euro(f.curtailedValueEur), tr("zum mittleren Börsenpreis")),
+        if (f.fixedFeedInCt == null) {
+            Item(tr("Entgangener Börsenwert"), Format.euro(f.curtailedValueEur), tr("zum mittleren Börsenpreis"))
+        } else {
+            Item(tr("Entgangene Vergütung"), Format.euro(f.curtailedValueEur), tr("zum mittleren Einspeisesatz"))
+        },
         f.curtailedPerHourKwh?.let { Item(tr("Je Stunde"), Format.energy(it)) },
         f.fullLoadQuarterHours?.let { Item(tr("Volllast-Viertelstunden"), Format.number(it, 0)) },
         f.extensionMonths?.let { Item(tr("Förderung verlängert um"), tr("%@ Monate", Format.number(it))) },
     ),
+)
+
+/** Statt der Karte „Direktvermarktung“, wenn im ganzen Zeitraum die feste Einspeisevergütung galt. */
+@Composable
+private fun fixedFeedInCard(f: HistoryFigures, c: HistoryComparison?, ct: Double) = FigureCard(
+    "marketing", tr("Einspeisevergütung"), Brand.colors.violet, Format.euro(f.revenueEur),
+    c?.change(HistoryFigures::revenueEur, Format::euro),
+    listOf(
+        Item(tr("Einspeisevergütung Solar"), Format.euro(f.exportPvRevenueEur)),
+        Item(tr("Einspeisevergütung Akku"), Format.euro(f.exportBatteryRevenueEur)),
+    ),
+    note = Format.ctPerKwh(ct),
 )
 
 @Composable

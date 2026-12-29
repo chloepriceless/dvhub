@@ -178,6 +178,12 @@ data class HistoryFigures(
         get() = dvRevenueEur != null &&
             (abs(marketPremiumEur ?: 0.0) > 0.004 || fixedFullEur != null || fixedSurplusEur != null)
 
+    /**
+     * Durchschnittlicher Satz eines Zeitraums, in dem nur die feste Einspeisevergütung galt; sonst
+     * schickt die Box ihn nicht.
+     */
+    val fixedFeedInCt: Double? get() = v("fixedFeedInCtKwh")
+
     companion object {
         /** Wie `round2` im Web: kaufmännisch, für negative Zahlen gespiegelt. */
         fun round2(v: Double): Double {

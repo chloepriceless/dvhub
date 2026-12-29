@@ -31,6 +31,8 @@ pub struct HistoryDeps {
     pub tariff: Arc<dyn TariffModel>,
     pub pricing: Arc<dyn Fn() -> Value + Send + Sync>,
     pub optimizer: Arc<dyn Fn() -> Value + Send + Sync>,
+    /// Eingestellte Zeitzone der Anlage; in ihr beginnt der „gilt ab“-Tag der festen Einspeisevergütung (Issue #49).
+    pub time_zone: Arc<dyn Fn() -> String + Send + Sync>,
     /// `getSolarMarketValueSummary({year})` (Vorgabe: leer).
     pub solar_summary: Arc<dyn Fn(Option<i64>) -> Value + Send + Sync>,
     pub applicable: Arc<dyn ApplicableValues>,
@@ -60,6 +62,7 @@ impl HistoryDeps {
             tariff,
             pricing: Arc::new(|| json!({})),
             optimizer: Arc::new(|| json!({})),
+            time_zone: Arc::new(|| dvhub_types::zones::BERLIN.to_string()),
             solar_summary: Arc::new(|_| json!({ "monthlyCtKwhByMonth": {}, "annualCtKwhByYear": {} })),
             applicable: Arc::new(crate::tariff_model::StaticApplicableValues(json!({ "applicableValueCtKwhByMonth": {} }))),
             applicable_loader: None,

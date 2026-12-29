@@ -161,6 +161,8 @@ public struct HistoryFigures: Equatable, Sendable {
     public var hasDirectMarketing: Bool {
         dvRevenueEur != nil && (abs(marketPremiumEur ?? 0) > 0.004 || fixedFullEur != nil || fixedSurplusEur != nil)
     }
+    /// Durchschnittlicher Satz eines Zeitraums, in dem nur die feste Einspeisevergütung galt; sonst schickt die Box ihn nicht.
+    public var fixedFeedInCt: Double? { v("fixedFeedInCtKwh") }
 }
 
 // MARK: - Vergleich mit dem vorigen Zeitraum

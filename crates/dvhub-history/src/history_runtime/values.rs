@@ -140,7 +140,7 @@ pub(crate) fn summarize_premium_capacity_pub(plants: Option<&Value>) -> Option<f
 }
 
 /// `summarizePremiumCapacity(pvPlants)`.
-pub(super) fn summarize_premium_capacity(plants: Option<&Value>) -> Option<f64> {
+pub(crate) fn summarize_premium_capacity(plants: Option<&Value>) -> Option<f64> {
     let exact = premium_plants_kwp(plants);
     let linked =
         plants.and_then(Value::as_array).is_some_and(|a| a.iter().any(|p| p.get("kwpSource").and_then(Value::as_str) == Some("plant")));

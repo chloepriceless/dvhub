@@ -6,6 +6,7 @@
 //! neuer `meter.updatedAt` vorliegt (Abweichung P12 Nr. 6). Bezugspreis über den Port `TariffModel` (`dvhub-prices`) wie Node
 //! `resolveUserImportPriceCtKwhForSlot`, Börsenpreis aus der Scheibe `epex` wie `epexNowNext().current`.
 
+use crate::feed_in::FeedIn;
 use dvhub_core::ports::{PollCycle, PollCycleListener};
 use dvhub_core::{Ctx, Severity, Slice, SliceWriter};
 use dvhub_types::js::to_fixed;
@@ -74,6 +75,7 @@ impl Energy {
         let zone = cfg.pointer("/schedule/timezone").and_then(Value::as_str).filter(|z| !z.is_empty()).unwrap_or("Europe/Berlin");
         let pricing = cfg.get("userEnergyPricing").unwrap_or(&Value::Null);
         let tariff = ctx.ports.tariff_model.get();
+        let feed_in = FeedIn::from_config(cfg);
         // Tarifgrenzen liegen auf vollen Minuten, Marktpreise auf Viertelstunden.
         // [start, end) gehört bis zur Grenze noch vollständig zum alten Tarif.
         let split = pricing.is_object() || epex["ok"] == true;
@@ -91,7 +93,7 @@ impl Energy {
                 }
             } else {
                 self.export_wh += wh;
-                if let Some(ct) = market {
+                if let Some(ct) = feed_in.price_alone(start, market).ct {
                     self.revenue_eur += wh * ct / 100_000.0;
                 } else {
                     self.unpriced_export_wh += wh;
