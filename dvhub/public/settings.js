@@ -1506,8 +1506,8 @@ function isFieldVisible(field) {
   if (field.hidden) return false;
 
   // Beta-Gate (29.07.2026): ein Feld mit `beta: true` gehört zu einem Feature,
-  // das noch im Feldtest ist. Es erscheint nur im Bleeding-Edge-Kanal — genau
-  // wie die Beta-Herstellerprofile im Hersteller-Dropdown. Das Verstecken ist
+  // das noch im Feldtest ist. Es erscheint nur im Bleeding-Edge-Kanal (die
+  // Beta-Herstellerprofile stehen dagegen in jedem Kanal zur Wahl, #59). Das Verstecken ist
   // nur die halbe Miete; wirkungslos gemacht werden die Schalter serverseitig
   // in beta-features.js, damit ein Kanalwechsel sie auch wirklich abschaltet.
   if (field.beta === true && getVisibilityValue('updateChannel') !== 'dev') return false;
@@ -5607,10 +5607,11 @@ function initSettingsPage() {
     const banner = document.getElementById('connectionBanner');
     if (!banner) return;
     const ok = status?.victron?.connected;
+    const vendor = window.DVhubCommon?.vendorName(status?.setup?.plant) || 'Anlage';
     banner.className = `config-banner ${ok ? 'success' : 'warn'}`;
     banner.textContent = ok
-      ? `Verbunden mit ${status.victron?.host || 'Victron'}`
-      : 'Keine Verbindung zum Victron-System.';
+      ? `Verbunden mit ${status.victron?.host || vendor}`
+      : `Keine Verbindung zur Anlage (${vendor}).`;
   }).catch(() => {
     const banner = document.getElementById('connectionBanner');
     if (banner) {
