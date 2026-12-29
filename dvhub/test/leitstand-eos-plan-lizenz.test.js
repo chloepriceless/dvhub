@@ -78,7 +78,7 @@ for (const [reason, erwartet] of [
   ['machine_slot_taken', /nicht an diese Box gebunden/],
   ['adopted_from_other_box', /nicht an diese Box gebunden/],
   ['capacity_exceeded', /größer, als deine Lizenz erlaubt \(bis 30 kWp\)/],
-  ['plant_exceeds_license', /größer, als deine Lizenz erlaubt \(bis 30 kWp\)/],
+  ['plant_exceeds_license', /Gemessen wurde mehr PV-Leistung, als deine Lizenz erlaubt \(bis 30 kWp\)\. Bitte prüfe die PV-Messung/],
   ['etwas_neues', /mit deiner Lizenz gerade nicht verfügbar/],
 ]) {
   test(`mit Lizenz (${reason}): nennt den Grund, nicht „fehlt“`, async () => {

@@ -59,6 +59,8 @@ test('Integrationen: Karte trägt Hersteller und Übertragungsweg, Victron unver
   const bridge = card({ ...profil('bridge-mqtt'), transport: 'mqtt' });
   assert.match(bridge, /class="conn-name">Universal \(MQTT-Bridge\)</);
   assert.match(bridge, /class="conn-cat">Wechselrichter · lokal \(MQTT\)</);
+  // Dieses Profil liest je nach Einrichtung vom Broker oder nur per HTTP-Push.
+  assert.match(card({ ...profil('dvhub-mqtt'), transport: 'mqtt' }), /class="conn-cat">Wechselrichter · lokal \(MQTT oder HTTP\)</);
   const victron = card({ ...profil('victron'), transport: 'modbus' });
   assert.match(victron, /class="conn-logo">V<\/div>.*class="conn-name">Victron Wechselrichter<\/div><div class="conn-cat">Wechselrichter · lokal \(Modbus\)</);
 });

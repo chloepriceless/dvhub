@@ -286,7 +286,7 @@ async fn integrationen_eingang_discovery_wie_node() {
     // Gesundheit: Tracker + featured, MQTT nur wenn eingeschaltet.
     dvhub_api::integrations_health::record_sample(
         "victron",
-        &dvhub_api::integrations_health::Sample { latency_ms: Some(12.0), success: Some(true), firmware: None },
+        &dvhub_api::integrations_health::Sample { latency_ms: Some(12.0), success: Some(true), firmware: None, every_ms: None },
         1_796_731_200_000 - 4_000,
     );
     dvhub_api::integrations_health::record_sample("mqtt", &Default::default(), 1_796_731_200_000);

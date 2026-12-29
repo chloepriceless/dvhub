@@ -33,7 +33,12 @@ impl dvhub_core::ports::IntegrationHealthSink for P15IntegrationHealthSink {
         }
         dvhub_api::integrations_health::record_sample(
             system,
-            &dvhub_api::integrations_health::Sample { latency_ms: Some(latency_ms as f64), success: Some(ok), firmware: None },
+            &dvhub_api::integrations_health::Sample {
+                latency_ms: Some(latency_ms as f64),
+                success: Some(ok),
+                firmware: None,
+                every_ms: None,
+            },
             self.0.clock.now_ms(),
         );
     }
