@@ -55,7 +55,9 @@ Die Datenbank kommt aus `timescale/timescaledb:<TIMESCALE_TAG>`. Für schwache G
 
 Das mitgelieferte Abbild (TimescaleDB 2.30.2, PostgreSQL 17.11) ist vom Fehler
 [timescale/timescaledb#11038](https://github.com/timescale/timescaledb/issues/11038) nicht betroffen. PostgreSQL darf dort nie ohne
-TimescaleDB 2.30.3 oder neuer auf 17.12 steigen, sonst scheitern alle Hintergrundjobs, auch die Kompression.
+eine reparierte TimescaleDB auf 17.12 oder neuer steigen, sonst scheitern alle Hintergrundjobs, auch die Kompression.
+Sicher sind 2.27.3, 2.28.5, 2.29.3, 2.30.3, 2.31.2, 2.32.1 und jeweils neuere derselben Reihe sowie alles ab 2.32.1;
+2.31.0, 2.31.1 und 2.32.0 sind betroffen.
 
 ## Release veröffentlichen
 
