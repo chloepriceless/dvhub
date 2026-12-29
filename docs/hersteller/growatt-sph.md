@@ -120,7 +120,7 @@ Betriebsarten statt einer Regelung auf den Netzpunkt:
 |---|---|---|
 | über +300 W (Netzladen) | Battery First mit Netzladen | 1090 Laderate %, 1091 Stop-SoC (100), 1092 AC charge = 1; Fenster 1100–1102 = 00:00–23:59, an |
 | unter −300 W (Entladen ins Netz) | Grid First | 1070 Entladerate %, 1071 Stop-SoC = Entlade-Boden; Fenster 1080–1082 = 00:00–23:59, an |
-| dazwischen, „Akku halten“ | Load First (Eigenverbrauch) | eigenes Fenster aus (FC 06 1102 bzw. 1082 = 0) |
+| dazwischen, „Akku halten“ | Load First (Eigenverbrauch) | eigenes Fenster aus (Block 1100–1102 bzw. 1080–1082, letztes Register = 0) |
 
 - **Raten in 10-%-Schritten**, gerechnet gegen `optimizer.maxChargeW`/`maxDischargeW` (die Doku nennt die Bezugsgröße
   nicht). Eine Betriebsart bleibt mindestens 10 Minuten, eine Rate ändert sich erst ab 20 Prozentpunkten — die

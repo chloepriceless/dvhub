@@ -83,8 +83,11 @@ einmal zurück (unten „Freigabe“) und schreibt danach nichts mehr. Besitz un
 Neustart; ohne Sollwert stellt der neue Prozess sie zurück. Regler-Einstellungen stehen im Profil unter
 `controlWrite.gridSetpointW.batteryLoop`.
 
-**Bewusst nicht geschrieben:** 47086 Arbeitsmodus, 47087 Netzladen, 47088 Netzlade-Grenz-SoC, 47242/47244 Netzlade-
-leistung (Kunde/Installateur; ob Zwangsladen ohne 47087 = 1 aus dem Netz lädt, sagt das Dokument nicht), 47075/47077
+**Netzladen (47087):** Hast du Netzladen erlaubt und steht das Register auf 0, setzt DVhub es beim Laden auf 1 und bei der
+Freigabe zurück auf den gesicherten Wert. Ohne Erlaubnis schreibt DVhub es nie.
+
+**Bewusst nicht geschrieben:** 47086 Arbeitsmodus, 47088 Netzlade-Grenz-SoC, 47242/47244 Netzladeleistung
+(Kunde/Installateur), 47075/47077
 (maximale Leistung, nur gelesen), 47081/47082 Lade-/Entlade-Abschaltkapazität = Min-/Max-SoC (Kundenwerte, H-8),
 47084 (I32 „Do not store“: das Dokument sagt nicht, welcher Befehl ihn nutzt). Ladestrom hat kein Register.
 
