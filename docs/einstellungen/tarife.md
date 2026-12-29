@@ -217,7 +217,8 @@ Ermäßigung) weiter. Dann trägst du hier nichts ein.
   Einspeisevergütung. Liegt ein Wechsel aus der Direktvermarktung darin, bleiben Marktprämie und Vergleichswerte
   stehen, nur „DV-Mehrerlös“, „DV-Kosten“ und „Netto DV-Vorteil“ entfallen.
 - **Negative Börsenpreise:** Kürzt § 51 EEG deine Anlage (nach Inbetriebnahme und Größe in „Meine Anlage“), zählt die
-  Einspeisung in diesen Zeiten 0 ct. Sonst gilt der feste Satz weiter.
+  Einspeisung in diesen Zeiten 0 ct. Sonst gilt der feste Satz weiter. Der Planer rechnet bei negativen Preisen immer mit
+  0 ct, er speist dann also eher weniger ein.
 - **Fehlt ein Börsenpreis:** Ohne § 51-Kürzung zählt der feste Satz trotzdem. Mit Kürzung ist offen, ob es Geld gab, und
   die Viertelstunde zählt als „Preis fehlt“.
 - **Vorgabe:** leer. Der Planer nimmt dann 7,78 ct, die Historie den Börsenpreis.
