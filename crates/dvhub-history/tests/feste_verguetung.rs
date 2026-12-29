@@ -313,6 +313,38 @@ async fn saetze_kommen_aus_ungerundeten_summen() {
     }
 }
 
+/// Menge und Durchschnittssatz zählen ab der ersten Viertelstunde, aber nur, was einen Preis hat. „Null“ aus §51 ist einer.
+#[tokio::test]
+async fn menge_und_durchschnitt_nur_ueber_bewertete_einspeisung() {
+    let ab = |tag: &str| json!({ "feedInMode": "fixed", "feedInCtKwh": 28.74, "feedInValidFrom": tag });
+    let ts = ["2026-04-01T21:30:00.000Z", "2026-04-01T21:45:00.000Z", "2026-04-01T22:00:00.000Z", "2026-04-01T22:15:00.000Z"];
+    // Je Viertelstunde 1 kWh; die ersten beiden liegen vor dem 02.04. (Berlin). `None`: Preis fehlt.
+    for (preise, tag, menge, satz) in [
+        (vec![(2, Some(5.0))], "2026-01-01", 1.0, Some(28.74)),
+        (vec![(2, Some(5.0)), (3, None)], "2026-01-01", 1.0, Some(28.74)),
+        (vec![(2, Some(5.0)), (3, Some(-1.0))], "2026-01-01", 2.0, Some(14.37)),
+        (vec![(2, None), (3, None)], "2026-01-01", 0.0, None),
+        (vec![(0, Some(0.0)), (1, None), (2, Some(5.0))], "2026-04-02", 1.0, Some(14.37)),
+    ] {
+        let energy = preise.iter().map(|(i, _)| {
+            let mut s = solar(1.0);
+            s["ts"] = json!(ts[*i]);
+            s
+        });
+        let prices = preise.iter().filter_map(|(i, ct)| ct.map(|ct| json!({ "ts": ts[*i], "priceCtKwh": ct, "priceEurMwh": ct * 10.0 })));
+        let rt = laufzeit(energy.collect(), prices.collect(), anlage_51(), ab(tag)).0;
+        for (view, date) in &ANSICHTEN[1..] {
+            let k = &summary(&rt, view, date).await["kpis"];
+            assert_eq!(f(&k["fixedFeedIn"]["exportKwh"]), menge, "{view} {preise:?}");
+            assert_eq!(k["avgSpotPriceCtKwh"].as_f64(), satz, "{view} {preise:?}");
+            // Nur der rein feste Zeitraum nennt den Apps den Satz, der gemischte behält die Direktvermarktung.
+            let gemischt = tag == "2026-04-02";
+            assert_eq!(k["dvRevenueEur"].is_number(), gemischt, "{view} {preise:?}");
+            assert_eq!(k["fixedFeedInCtKwh"].as_f64(), satz.filter(|_| !gemischt), "{view} {preise:?}");
+        }
+    }
+}
+
 /// Entgangene Einspeisung: 100 × 0,02 kWh zu 28,74 ct sind 0,57 €, nicht 100 × 0,01 €.
 #[tokio::test]
 async fn entgangene_einspeisung_rundet_erst_am_ende() {

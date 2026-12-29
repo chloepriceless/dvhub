@@ -506,7 +506,7 @@ function renderKpis(summary) {
   for (const id of ['historyDvPremiumSection', 'historyDvHypSection', 'historyDvCompareSection', 'historyDvPremiumEurRow',
     'historyDvPremiumRateRow', 'historyDvCombinedRateRow', 'historyDvMarketValueRow', 'historyDvApplicableRow']) setHidden(id, onlyFixed);
   setText('historyDvCardTitle', fixedFeedIn ? 'Einspeisung' : 'Direktvermarktung');
-  setText('historyDvCardSub', fixedFeedIn ? (onlyFixed ? fixedFeedInText(kpis.fixedFeedIn) : 'Feste Einspeisevergütung') : 'Einspeisevergütung durch DV');
+  setText('historyDvCardSub', fixedFeedIn ? (onlyFixed ? fixedFeedInText(kpis) : 'Feste Einspeisevergütung') : 'Einspeisevergütung durch DV');
   setText('historyDvActualLabel', fixedFeedIn ? 'Tatsächlich' : 'Tatsächlich (DV)');
   setText('historyDvSpotRevenueLabel', fixedFeedIn ? 'Einspeiseerlös' : 'Börsenerlös');
   setText('historyDvPriceTitle', `Monatsverlauf: Marktwert Solar vs. erzielter ${fixedFeedIn ? 'Einspeisesatz' : 'Börsenpreis'}`);
@@ -547,8 +547,8 @@ function renderKpis(summary) {
     //  - ⌀ kombiniert: effektiver ct/kWh inkl. Netzbetreiber-Marktprämie.
     const dvExportKwh = Number(kpis?.exportKwh || 0);
     const spotRevenueEur = Number(kpis?.exportRevenueEur || 0);
-    const spotRateCtKwh = hasFiniteNumber(kpis?.fixedFeedInCtKwh) ? Number(kpis.fixedFeedInCtKwh)
-      : dvExportKwh > 0 ? (spotRevenueEur / dvExportKwh) * 100 : null;
+    // Mit fester Vergütung den Durchschnitt des Servers: Aus den gerundeten Summen kämen bei kleinen Mengen falsche Sätze.
+    const spotRateCtKwh = fixedFeedIn ? kpis.avgSpotPriceCtKwh : dvExportKwh > 0 ? (spotRevenueEur / dvExportKwh) * 100 : null;
 
     // Effektive DV-Zahlen: genau die Werte des Servers (M34, eine Rechnung für alle Anzeigen).
     const effDvRevenueEur = onlyFixed ? spotRevenueEur : (hasFiniteNumber(kpis?.dvRevenueEur) ? Number(kpis.dvRevenueEur) : null);
@@ -684,17 +684,20 @@ function fullFeedReasonDiffers(summary) {
 
 // Der Grund ohne Wert steht genau einmal hier; die Wertzellen zeigen „—“ (M34, Bilder 02.12.).
 // Feste Einspeisevergütung im Zeitraum (kpis.fixedFeedIn, Issue #49): ein Satz für die DV-Karte, sonst ''.
-function fixedFeedInText(fixed) {
+function fixedFeedInText(kpis) {
+  const fixed = kpis?.fixedFeedIn;
   if (!hasFiniteNumber(fixed?.ctKwh)) return '';
-  const ct = Number(fixed.ctKwh).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
-  const from = fixed.validFrom ? ` seit ${fixed.validFrom.split('-').reverse().join('.')}` : '';
-  return `Feste Einspeisevergütung ${ct} ct/kWh${from}. Dazu gibt es keine Marktprämie.`;
+  const ct = `${Number(fixed.ctKwh).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 4 })} ct/kWh`;
+  const from = fixed.validFrom?.split('-').reverse().join('.');
+  // Mit Werten der Direktvermarktung ist der Zeitraum gemischt: Sie galt bis zum Datum.
+  if (kpis.dvRevenueEur != null) return `Seit ${from} gilt die feste Einspeisevergütung von ${ct}, ab dann ohne Marktprämie.`;
+  return `Feste Einspeisevergütung ${ct}${from ? ` seit ${from}` : ''}. Dazu gibt es keine Marktprämie.`;
 }
 
 function premiumHintText(meta, summary) {
-  const fixedText = fixedFeedInText(summary?.kpis?.fixedFeedIn);
+  const fixedText = fixedFeedInText(summary?.kpis);
   // Nur feste Vergütung im Zeitraum: Hinweise zu fehlenden Marktwerten wären hier falsch.
-  if (fixedText && !(Number(summary.kpis.premiumEligibleExportKwh) > 0)) return fixedText;
+  if (fixedText && summary.kpis.dvRevenueEur == null) return fixedText;
   const parts = fixedText ? [fixedText] : [];
   const av = summary?.meta?.applicableValue || {};
   const months = (av.missingMonths || []).map(monthLabelDe).join(', ');

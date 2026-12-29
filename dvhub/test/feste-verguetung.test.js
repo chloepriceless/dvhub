@@ -10,16 +10,19 @@ const read = (p) => fs.readFileSync(fileURLToPath(new URL(p, import.meta.url)), 
 const definition = JSON.parse(read('../../crates/dvhub-api/data/config-definition.json')).definition;
 const RATE = 'optimizer.tariff.feedInCtKwh';
 
-/** Seite laden, Felder zeichnen, Eingaben machen, Speichern auslesen. */
-function save(config, edits = {}) {
+/** Seite laden, Felder zeichnen, Eingaben machen (je Runde wie beim Tippen in den Entwurf), Speichern auslesen. */
+function save(config, ...rounds) {
   const { context, inputs } = loadSettingsPage();
   context.__p = { config, effectiveConfig: config, definition, meta: {} };
   vm.runInContext('loadConfigPayloadState(__p)', context);
   for (const field of definition.fields.filter((f) => f.path.startsWith('optimizer.tariff.feedIn'))) {
     const model = context.buildFieldRenderModel(field);
     const input = context.createConfigInput(field, model.value, model.inherited);
-    if (field.path in edits) input.value = edits[field.path];
     inputs.set(input.id, input);
+  }
+  for (const edits of rounds) {
+    for (const [path, value] of Object.entries(edits)) inputs.get(context.fieldId(path)).value = value;
+    vm.runInContext('syncRenderedFieldsToDraft()', context);
   }
   return JSON.parse(JSON.stringify(vm.runInContext('collectConfigFromForm()', context))).optimizer.tariff;
 }
@@ -34,6 +37,11 @@ test('Nur das Datum ändern speichert „Fest“ ebenfalls mit', () => {
     { feedInCtKwh: 9, feedInValidFrom: '2026-04-16', feedInMode: 'fixed' });
   // Ohne Satz gibt es nichts, was ab dem Datum gelten könnte.
   assert.deepEqual(save({}, { [FROM]: '2026-04-16' }), { feedInValidFrom: '2026-04-16' });
+});
+
+test('Datum setzen und wieder leeren speichert kein „Fest“ mit', () => {
+  const FROM = 'optimizer.tariff.feedInValidFrom';
+  assert.equal(save({ optimizer: { tariff: { feedInCtKwh: 9 } } }, { [FROM]: '2026-04-16' }, { [FROM]: '' }).feedInMode, undefined);
 });
 
 test('Ohne Eingabe wird nichts festgeschrieben, auch kein Modus zu einem alten Satz', () => {
@@ -78,7 +86,7 @@ const month = (kpis) => ({ view: 'month', kpis: { exportKwh: 100, exportRevenueE
 
 test('Historie-Karte nennt den festen Satz statt Börse und Direktvermarktung', () => {
   const page = historyPage();
-  page.render(month({ fixedFeedIn: { ctKwh: 28.74, validFrom: '2026-04-16', exportKwh: 100 }, premiumEligibleExportKwh: 0, marketPremiumEur: null }));
+  page.render(month({ fixedFeedIn: { ctKwh: 28.74, validFrom: '2026-04-16', exportKwh: 100 }, dvRevenueEur: null, marketPremiumEur: null }));
   assert.equal(page.text('historyDvCardTitle'), 'Einspeisung');
   assert.equal(page.text('historyDvSpotRevenueLabel'), 'Einspeiseerlös');
   assert.equal(page.text('historyKpiDvNetAdvantage'), '—');
@@ -102,4 +110,14 @@ test('Rein feste Vergütung: Karte ohne Marktprämie und Vergleich', () => {
   page.render(month({ marketPremiumEur: 1 }));
   assert.equal(page.hidden('historyDvPremiumSection'), false);
   assert.equal(page.hidden('historyDvCompareSection'), false);
+});
+
+test('Gemischter Zeitraum: eigener Hinweis und der Durchschnitt des Servers', () => {
+  const page = historyPage();
+  // 0,02 kWh zu 0 ct und 0,02 kWh zu 28,74 ct: Aus den gerundeten Summen kämen 25 ct heraus.
+  page.render(month({ exportKwh: 0.04, exportRevenueEur: 0.01, dvRevenueEur: 0.01, avgSpotPriceCtKwh: 14.37,
+    fixedFeedIn: { ctKwh: 28.74, validFrom: '2026-04-16', exportKwh: 0.02 } }));
+  assert.match(page.text('historyKpiDvSpotRate'), /14,37/);
+  assert.equal(page.text('historyPremiumHint'), 'Seit 16.04.2026 gilt die feste Einspeisevergütung von 28,74 ct/kWh, ab dann ohne Marktprämie.'
+    + ' Für den anzulegenden Wert fehlt nur noch die Inbetriebnahme.');
 });

@@ -694,14 +694,15 @@ impl Calc<'_> {
     }
 }
 
-/// Einspeisung der Viertelstunde den Summenfeldern der festen Vergütung zuordnen: fest bewertet oder aus der Zeit davor.
+/// Bewertete Einspeisung der Viertelstunde (Preis bekannt, auch 0 ct) der festen Vergütung oder der Zeit davor zuordnen.
+/// Schon das Feld sagt, dass es die feste Vergütung oder Einspeisung davor gab, auch mit 0 kWh.
 pub(super) fn add_fixed_kwh(sum: &mut Obj, slot: &Obj, fixed: &FixedFeedIn) {
     let kwh = n0(slot, "exportKwh");
-    if fixed.applies_at(ms_of(slot)) {
-        // Auch ohne Einspeisung anlegen: Das Feld sagt, dass die Vergütung galt.
-        addn(sum, feed_in::FIXED_KWH, if slot.get(feed_in::SLOT_FIELD).and_then(nn).is_some() { kwh } else { 0.0 });
-    } else if kwh > 0.0 {
-        addn(sum, feed_in::BEFORE_KWH, kwh);
+    let applies = fixed.applies_at(ms_of(slot));
+    if applies || kwh > 0.0 {
+        let key = if applies { feed_in::FIXED_KWH } else { feed_in::BEFORE_KWH };
+        let valued = if feed_in::slot_price(slot).and_then(nn).is_some() { kwh } else { 0.0 };
+        setn(sum, key, n0(sum, key) + valued);
     }
 }
 

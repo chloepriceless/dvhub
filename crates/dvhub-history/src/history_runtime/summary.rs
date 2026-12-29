@@ -605,9 +605,11 @@ fn finish_kpi_totals(c: &mut Calc<'_>, neg_rule: &NegPriceRule, view: &str) -> (
         "eegExtensionMonthsVlv",
         if view == "year" { jn(round2(num0(extension_from_vollast(vlv).get("accruedMonths")))) } else { Value::Null },
     );
-    let sums = exact.as_ref().unwrap_or(&kpis);
-    let wek = n0(sums, "exportKwh");
-    let wer = n0(sums, "exportRevenueEur");
+    // Mit fester Vergütung nur über die bewertete Menge: Ohne Preis ist auch kein Erlös gezählt.
+    let (wek, wer) = match &exact {
+        Some(x) => (n0(x, feed_in::FIXED_KWH) + n0(x, feed_in::BEFORE_KWH), n0(x, "exportRevenueEur")),
+        None => (n0(&kpis, "exportKwh"), n0(&kpis, "exportRevenueEur")),
+    };
     set(&mut kpis, "avgSpotPriceCtKwh", if wek > 0.0 { jn(round2((wer / wek) * 100.0)) } else { Value::Null });
     set(&mut kpis, "avgSpotPriceBasis", json!(view));
     for k in ["exportPvRevenueEur", "exportBatteryRevenueEur", "exportPvValuedKwh", "exportBatteryValuedKwh"] {

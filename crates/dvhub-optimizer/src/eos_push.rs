@@ -899,7 +899,7 @@ fn prepare_push_series(
     let FeedInSeries { tariff, feed_in_spot, factor, premium, slots: feed_in, basis_now, fixed_from } =
         build_feed_in_series(cfg, &price_ct, now, deps, log);
     let feed_in_ct_of = |s: &Value| match to_number(s.get("ctKwh")) {
-        spot if before_fixed(s, fixed_from) && spot.is_finite() => Some(spot.max(0.0)),
+        spot if before_fixed(s, fixed_from) && spot.is_finite() => Some(spot),
         _ => feed_in_ct(s, &tariff, feed_in_spot, factor, premium),
     };
 
@@ -1016,14 +1016,15 @@ fn build_feed_in_series(cfg: &Value, price_ct: &[Value], now: f64, deps: &dyn Pu
             for s in slots.iter_mut().filter(|s| before_fixed(s, fixed_from)) {
                 let ct = s["start"].as_str().and_then(|t| spot.get(t)).copied().filter(|c| c.is_finite());
                 if let Some(ct) = ct {
-                    s["powerW"] = num(ct.max(0.0) / 100.0 / 1000.0);
+                    s["powerW"] = num(ct / 100.0 / 1000.0);
                 }
             }
         }
         slots
     };
     let basis_now = if !feed_in_spot && fixed_from.is_some_and(|from| now < from as f64) {
-        json!({"feedIn": "spot"})
+        // Beginnt der feste Satz mitten in der Prognose, gibt es keine Grundlage für den ganzen Plan.
+        if feed_in.iter().all(|s| before_fixed(s, fixed_from)) { json!({"feedIn": "spot"}) } else { json!({}) }
     } else if feed_in_spot {
         json!({"feedIn": if premium > 0.0 { "spot_premium" } else { "spot" }})
     } else {
