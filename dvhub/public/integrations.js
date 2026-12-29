@@ -788,7 +788,8 @@
         return [
           { label: 'Optimizer', value: fmtBool(data.enabled, 'Aktiv', 'Aus') },
           { label: 'Quelle', value: data.primarySource === 'eos' ? 'EOS' : (data.primarySource === 'best' ? 'Best' : 'Intern') },
-          { label: 'Steuerung', value: window.DVhubCommon?.notHaltActive?.() ? 'angehalten (Not-Halt)' : (data.active ? 'EOS führt' : 'nicht führend') },
+          { label: 'Steuerung', value: window.DVhubCommon?.notHaltInfo?.().unreset ? 'Not-Halt: Geräte offen'
+            : (window.DVhubCommon?.notHaltActive?.() ? 'angehalten (Not-Halt)' : (data.active ? 'EOS führt' : 'nicht führend')) },
           // 1.0.11: Preisprognose für den EOS-Schwanz.
           { label: 'Preisprognose', value: priceOutlookLabel(data.priceOutlook) }
         ];
@@ -1053,7 +1054,7 @@
         + '<span class="conn-status-chip"><span class="dot ' + dotClass + '"></span>' + esc(label) + '</span>'
       + '</header>'
       + '<div class="conn-stats">' + statsHtml + '</div>'
-      + (sys.key === 'dveos' ? '<p class="nothalt-hinweis" role="status" data-nothalt-hinweis>Not-Halt aktiv: DVhub steuert gerade nichts. Der EOS-Plan ist nur eine Anzeige.</p>' : '')
+      + (sys.key === 'dveos' ? '<p class="nothalt-hinweis" role="status" data-nothalt-hinweis>' + esc(window.DVhubCommon?.notHaltInfo?.().text || 'Not-Halt aktiv: DVhub steuert gerade nichts. Der EOS-Plan ist nur eine Anzeige.') + '</p>' : '')
       + badges
       + actions
     + '</article>';
@@ -3444,6 +3445,33 @@
 
   // === EOS Drawer ===
   // Stand des eingebauten Planers (/api/integrations/dveos).
+  // Was die Schublade über die Steuerung sagt: hängt am Not-Halt und wird bei jedem Wechsel neu geschrieben.
+  var dveosDrawerData = null;
+  function renderDveosSteuerung() {
+    var d = dveosDrawerData;
+    if (!d) return;
+    var el = function (id) { return document.getElementById(id); };
+    var srcLabel = d.primarySource === 'eos' ? 'EOS'
+      : (d.primarySource === 'best' ? 'Best (intern/EOS)' : 'Intern');
+    var halt = window.DVhubCommon?.notHaltInfo?.() || {};
+    var angehalten = halt.unreset ? 'Not-Halt: Geräte noch nicht zurückgesetzt' : 'Not-Halt: nichts wird gesteuert';
+    if (el('dveos-active')) el('dveos-active').textContent = halt.active ? angehalten : (d.active ? 'EOS führt die Steuerung' : 'EOS nicht führend');
+    var st = el('dveos-status');
+    if (!st) return;
+    st.hidden = false;
+    if (!d.enabled) {
+      st.textContent = 'Der EOS-Planer ist ausgeschaltet. Einschalten unter Einstellungen → Betriebsart.';
+    } else if (!d.reachable) {
+      st.textContent = '⚠ Der EOS-Planer antwortet gerade nicht. Einzelheiten stehen im Protokoll.';
+    } else if (halt.active) {
+      st.textContent = 'Der EOS-Planer rechnet weiter.';
+    } else if (d.active) {
+      st.textContent = '✓ EOS läuft und steuert die Batterie (Quelle: ' + srcLabel + ').';
+    } else {
+      st.textContent = 'EOS rechnet mit, führt aber nicht die Steuerung (primarySource = ' + d.primarySource + ').';
+    }
+  }
+
   async function loadDveosDrawer() {
     var el = function (id) { return document.getElementById(id); };
     try {
@@ -3455,24 +3483,9 @@
         : (d.primarySource === 'best' ? 'Best (intern/EOS)' : 'Intern');
       if (el('dveos-enabled')) el('dveos-enabled').textContent = d.enabled ? 'Ja' : 'Nein';
       if (el('dveos-source')) el('dveos-source').textContent = srcLabel;
-      var notHalt = !!window.DVhubCommon?.notHaltActive?.();
-      if (el('dveos-active')) el('dveos-active').textContent = notHalt ? 'Not-Halt: nichts wird gesteuert' : (d.active ? 'EOS führt die Steuerung' : 'EOS nicht führend');
       if (el('dveos-reachable')) el('dveos-reachable').textContent = d.reachable ? '✓ ja' : '✗ nein';
-      var st = el('dveos-status');
-      if (st) {
-        st.hidden = false;
-        if (!d.enabled) {
-          st.textContent = 'Der EOS-Planer ist ausgeschaltet. Einschalten unter Einstellungen → Betriebsart.';
-        } else if (!d.reachable) {
-          st.textContent = '⚠ Der EOS-Planer antwortet gerade nicht. Einzelheiten stehen im Protokoll.';
-        } else if (notHalt) {
-          st.textContent = 'Der EOS-Planer rechnet weiter.';
-        } else if (d.active) {
-          st.textContent = '✓ EOS läuft und steuert die Batterie (Quelle: ' + srcLabel + ').';
-        } else {
-          st.textContent = 'EOS rechnet mit, führt aber nicht die Steuerung (primarySource = ' + d.primarySource + ').';
-        }
-      }
+      dveosDrawerData = d;
+      renderDveosSteuerung();
     } catch (e) {
       showDrawerToast('dveos', 'err', '✗ EOS-Status laden fehlgeschlagen: ' + e.message);
     }
@@ -4891,6 +4904,7 @@
   // Start polling
   fetchStatus();
   setInterval(fetchStatus, POLL_INTERVAL_MS);
+  window.DVhubCommon?.onNotHalt?.(function () { renderDveosSteuerung(); renderAll(lastData); });
   window.DVhubCommon?.watchNotHalt?.();
   loadMqttTilesEditor();
 })();

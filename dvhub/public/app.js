@@ -2366,7 +2366,7 @@ function renderSupportTunnelBanner(st) {
 // aktualisiert nur den Text-Span (kein Listener-Verlust durch re-render).
 function renderEmergencyStop(es, eebus) {
   const active = !!(es && es.active);
-  window.DVhubCommon?.setNotHalt?.(active);
+  window.DVhubCommon?.setNotHalt?.(es);
   // Fable R2 P2-6 (Christin 10.11.2026: so gewollt, „als ob aus“): DVhubs
   // Herzschlag zu den EEBUS-Geräten endet im Not-Halt — sie gehen nach kurzer
   // Zeit in ihren eigenen Rückfallbetrieb, genau wie bei ausgeschaltetem DVhub.

@@ -74,8 +74,69 @@ test('#58: eine Quelle für den Not-Halt: /api/status.emergencyStop', async () =
   assert.equal(api.notHaltActive(), false);
   assert.ok(!classes.has('not-halt-aktiv'));
   // Der Leitstand fragt den Status schon selbst und reicht ihn nur weiter.
-  assert.match(read('app.js'), /setNotHalt\?\.\(active\)/);
+  assert.match(read('app.js'), /setNotHalt\?\.\(es\)/);
   for (const f of ['integrations.js', 'settings.js']) assert.match(read(f), /watchNotHalt\?\.\(\)/, f);
+});
+
+/** common.js samt ui-1.1/nothalt.js wie in der ausgelieferten Box; `antwort()` liefert je Aufruf den Status. */
+function seite(antwort) {
+  const hints = [{ textContent: '' }];
+  const document = {
+    body: { classList: { toggle() {} } }, documentElement: {}, addEventListener() {},
+    querySelector: () => null, getElementById: () => null,
+    querySelectorAll: (q) => (q === '[data-nothalt-hinweis]' ? hints : [])
+  };
+  const storage = { getItem: () => '', setItem() {}, removeItem() {} };
+  const window = {
+    location: { href: 'http://box/', origin: 'http://box', pathname: '/' },
+    localStorage: storage, sessionStorage: storage, history: { replaceState() {} },
+    addEventListener() {}, dispatchEvent() {}
+  };
+  const timers = [];
+  const sandbox = vm.createContext({
+    window, document, URL, Headers, console,
+    setInterval: (fn) => timers.push(fn), setTimeout: () => 0, clearTimeout() {},
+    fetch: async () => ({ status: 200, ok: true, headers: { get: () => null }, json: antwort })
+  });
+  vm.runInContext(read('common.js'), sandbox);
+  vm.runInContext(readFileSync(new URL('../../ui-1.1/nothalt.js', import.meta.url), 'utf8'), sandbox);
+  return { api: window.DVhubCommon, hints, poll: () => timers[timers.length - 1]() };
+}
+
+test('#58: offene Geräte — nirgends „DVhub steuert nichts“, sondern die Warnung aus nothalt.js', async () => {
+  const offen = { open: true, devices: [{ device: 'a', label: 'Akku', kind: 'Akku', state: 'failed', outcome: 'notDelivered', attempts: 6, maxAttempts: 6 }] };
+  for (const [release, muster] of [[offen, /Akku nicht zurückgesetzt!/], [{ open: false, pending: true, devices: [] }, /setzt die Geräte gerade zurück/]]) {
+    let status = { emergencyStop: { active: true, release } };
+    const s = seite(async () => status);
+    const stand = [];
+    s.api.onNotHalt((n) => stand.push(n.unreset));
+    await s.api.watchNotHalt();
+    assert.match(s.hints[0].textContent, muster);
+    assert.doesNotMatch(s.hints[0].textContent, /steuert (gerade )?nichts/);
+    assert.equal(s.api.notHaltInfo().unreset, true);
+    status = { emergencyStop: { active: true, release: { open: false, devices: [] } } };
+    await s.poll();
+    assert.match(s.hints[0].textContent, /steuert gerade nichts/);
+    assert.deepEqual(stand, [true, false], 'Schublade und Karte erfahren jeden Wechsel');
+  }
+});
+
+test('#58: eine ältere Antwort überschreibt keine neuere', async () => {
+  const offen = [];
+  const s = seite(() => new Promise((r) => offen.push(r)));
+  const alt = s.api.watchNotHalt();
+  const neu = s.poll();
+  await new Promise((r) => setImmediate(r));
+  offen[1]({ emergencyStop: { active: true } });
+  await neu;
+  offen[0]({ emergencyStop: { active: false } });
+  await alt;
+  assert.equal(s.api.notHaltActive(), true);
+});
+
+test('#58: Hinweis auch in der einfachen Ansicht, Schublade folgt dem Stand', () => {
+  assert.match(between(read('index.html'), 'id="eosPlanSummary"', 'id="eosPlanSummaryHelp"'), HINWEIS);
+  assert.match(read('integrations.js'), /onNotHalt\?\.\(/);
 });
 
 test('#58: wirkungslose EOS-Felder sind ausgeblendet, gespeicherte Werte bleiben im Schema', () => {

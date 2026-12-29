@@ -31,6 +31,8 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
   Preiszeitraum. Ohne Eintrag rechnet DVhub wie bisher.
 
 ### Not-Halt
+- Sind nach dem Not-Halt noch Geräte nicht zurückgesetzt, steht beim EOS-Plan (auch in der einfachen Ansicht), in den Einstellungen und
+  auf den Integrationen dieselbe Warnung wie im Leitstand statt „DVhub steuert nichts“. Alle Hinweise folgen dem laufenden Stand (#58).
 - Der Not-Halt sperrt sofort, auch wenn ein Gerät nicht antwortet.
 - Kommt das Zurücksetzen bei einem Gerät nicht an, versucht DVhub es zwei Minuten lang bis zu fünfmal erneut. Bis es geklappt hat, steht das
   Gerät deutlich als „nicht zurückgesetzt“ da.
