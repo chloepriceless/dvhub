@@ -344,6 +344,36 @@
     Object.keys(lastProviderSlots).forEach(function (k) { take(lastProviderSlots[k], 'ts_utc'); });
     return end;
   }
+  // Ende des letzten Slots einer Reihe; ohne eigenes Ende gilt der Abstand zum
+  // vorigen Slot (höchstens 1 h). 0 = keine Daten.
+  function forecastSeriesEndMs(list, field) {
+    var starts = [], ends = 0;
+    (list || []).forEach(function (s) {
+      var t = Date.parse(s && s[field]);
+      if (!(t > 0)) return;
+      starts.push(t);
+      var e = Date.parse(s.end);
+      if (e > ends) ends = e;
+    });
+    if (!starts.length) return 0;
+    starts.sort(function (a, b) { return a - b; });
+    var last = starts[starts.length - 1];
+    var step = last - starts[starts.length - 2] || 15 * 60000;
+    return Math.max(ends, last + Math.min(step, 3600000));
+  }
+  // Satz unter dem Diagramm, wenn eine Prognose vor dem gewählten Zeitraum endet.
+  function forecastReachText(windowEnd) {
+    var d = lastForecastData || {};
+    var pv = Math.max.apply(null, [
+      forecastSeriesEndMs(d.pv && d.pv.slots, 'start'),
+      forecastSeriesEndMs(d.rawPv && d.rawPv.slots, 'start')
+    ].concat(Object.keys(lastProviderSlots).map(function (k) { return forecastSeriesEndMs(lastProviderSlots[k], 'ts_utc'); })));
+    var load = forecastSeriesEndMs(d.load && d.load.slots, 'start');
+    if (!(pv && pv < windowEnd) && !(load && load < windowEnd)) return '';
+    function at(ms) { return berlinDayLabel(ms) + ', ' + BERLIN_CLOCK.format(new Date(ms)) + ' Uhr'; }
+    if (!pv || !load || pv === load) return 'Die Prognose reicht zurzeit bis ' + at(pv || load) + '.';
+    return 'Die PV-Prognose reicht zurzeit bis ' + at(pv) + ', die Verbrauchsprognose bis ' + at(load) + '.';
+  }
   function forecastWindow(nowMs) {
     var H = 3600000;
     var end = nowMs + (Number(forecastHorizon) || FORECAST_DEFAULT_H) * H;
@@ -634,6 +664,8 @@
       if (oldLegend) oldLegend.style.display = 'none';
       var oldSummary = document.getElementById('forecastDaySummary');
       if (oldSummary) oldSummary.textContent = '';
+      var oldNote = document.getElementById('forecastReachNote');
+      if (oldNote) oldNote.textContent = '';
       if (card) card.style.display = '';
       if (skeleton) {
         skeleton.style.display = '';
@@ -723,6 +755,8 @@
 
     applyProviderCurves(gridTs);
     forecastCompChart.update('none');
+    var note = document.getElementById('forecastReachNote');
+    if (note) note.textContent = forecastReachText(win.max);
     var legend = document.getElementById('forecastCompLegend');
     if (legend) legend.style.display = 'flex';
 
