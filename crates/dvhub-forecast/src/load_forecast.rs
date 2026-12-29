@@ -11,6 +11,7 @@ use crate::load_bias_corrector::LoadBiasCorrector;
 use crate::tz;
 use async_trait::async_trait;
 use serde_json::{Map, Value, json};
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 pub const LOAD_FORECAST_HOURS: f64 = 72.0;
@@ -112,6 +113,7 @@ const HOUR_SAMPLES: f64 = 4.0;
 /// So viele Stunden am Stück werden aus den Nachbarstunden gefüllt: Länger kann weggelassenes Laden nicht sein (höchstens ein
 /// Fünftel der Werte, `house_load.rs`).
 const MAX_GAP_HOURS: usize = 5;
+const HOUR_MS: i64 = 3_600_000;
 
 /// Gemessenes Lastprofil: Summe und Anzahl je Wochentag (0 = Sonntag) und Stunde, Ortszeit.
 pub struct LoadProfile([[(f64, f64); 24]; 7]);
@@ -231,6 +233,9 @@ pub struct LoadForecast {
     sf: Option<Arc<dyn StatsForecastLoad>>,
     corrector: LoadBiasCorrector,
     lf_state: Mutex<Value>,
+    /// Ausgelieferte Werte je Stunde (mit Nachtkorrektur), Grundlage der Tagessumme. `None` = in dieser Stunde lief
+    /// keine eigene Prognose (VRM-Rückfall, Standardlast).
+    served: Mutex<BTreeMap<i64, Option<f64>>>,
     task: Mutex<Option<tokio::task::JoinHandle<()>>>,
     running: tokio::sync::Mutex<()>,
 }
@@ -286,6 +291,7 @@ impl LoadForecast {
             lf_state: Mutex::new(
                 json!({ "source": "unknown", "status": "ok", "consecutiveNonSfRuns": 0, "lastUpdatedAt": null, "coldStart": null }),
             ),
+            served: Mutex::new(BTreeMap::new()),
             task: Mutex::new(None),
             running: tokio::sync::Mutex::new(()),
         })
@@ -427,8 +433,69 @@ impl LoadForecast {
         Ok((slots, confidence, cold, profile.hours_with_data(), model))
     }
 
+    fn served(&self) -> std::sync::MutexGuard<'_, BTreeMap<i64, Option<f64>>> {
+        self.served.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    }
+
+    /// Eigener Verbrauch in kWh für `[start, end)`; `None`, sobald eine Stunde davon keine eigene Prognose hat.
+    pub fn own_kwh(&self, start: i64, end: i64) -> Option<f64> {
+        let served = self.served();
+        let wh: Option<f64> = (start..end).step_by(HOUR_MS as usize).map(|h| served.get(&h).copied().flatten()).sum();
+        wh.map(|wh| dvhub_types::js::math_round(wh / 10.0) / 100.0)
+    }
+
+    /// Nach einem Lauf: die ausgelieferten Werte merken. Fehlende Stunden seit Mitternacht (Neustart) kommen aus der
+    /// Datenbank, nur aus Zeilen einer eigenen Prognose, mit derselben Nachtkorrektur. Geschrieben wird nichts.
+    async fn remember_served(&self) {
+        let source = self.get_state();
+        let model = match source.get("source").and_then(Value::as_str) {
+            Some("sql_rollup") => Some("sql_weekday"),
+            Some("statsforecast") => Some("statsforecast"),
+            _ => None,
+        };
+        let hour_value = |s: &Value| Some((js::ts_of(s.get("ts_utc"))?, js::number(s.get("power_w"))));
+        let data = lock(&self.state).pointer("/load/data").and_then(Value::as_array).cloned().unwrap_or_default();
+        let slots: Vec<(i64, f64)> = data.iter().filter_map(hour_value).collect();
+        let Some(first) = slots.iter().map(|s| s.0).min() else { return };
+        let zone = dvhub_config::system_timezone::effective_time_zone(&self.env.cfg());
+        let today = tz::set_local_hms(self.env.now(), &zone, 0, 0, 0, 0);
+        let missing = {
+            let served = self.served();
+            (today..first).step_by(HOUR_MS as usize).any(|h| !served.contains_key(&h))
+        };
+        let mut past = Vec::new();
+        if let Some(model) = model.filter(|_| missing) {
+            match self.store.get_latest_load_forecast(&json!(js::iso(today)), &json!(js::iso(first - 1))).await {
+                Ok(mut rows) => {
+                    rows.retain(|r| r.get("model").and_then(Value::as_str) == Some(model));
+                    self.corrector.apply_night_correction(&mut rows).await;
+                    past = rows.iter().filter_map(hour_value).collect();
+                }
+                Err(e) => self.env.log("load_forecast_history_error", json!({ "error": e.message })),
+            }
+        }
+        let mut served = self.served();
+        // Ab dem Lauf gilt nur er; Älteres als gestern braucht niemand mehr.
+        served.split_off(&first);
+        served.retain(|t, _| *t >= today - 24 * HOUR_MS);
+        for (t, w) in past {
+            served.entry(t).or_insert(Some(w).filter(|w| w.is_finite()));
+        }
+        for (t, w) in slots {
+            served.insert(t, Some(w).filter(|w| model.is_some() && w.is_finite()));
+        }
+    }
+
     /// `runForecast()`.
     pub async fn run_forecast(self: &Arc<Self>) -> Result<(), String> {
+        let result = self.forecast_once().await;
+        if result.is_ok() {
+            self.remember_served().await;
+        }
+        result
+    }
+
+    async fn forecast_once(self: &Arc<Self>) -> Result<(), String> {
         let cfg = self.env.cfg();
         let default_power = cfg.pointer("/forecast/load/defaultPowerW").filter(|v| !v.is_null()).cloned().unwrap_or(json!(800));
         if let Some((slots, source, confidence)) = self.try_stats_forecast().await {

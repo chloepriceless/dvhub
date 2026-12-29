@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { createForecastSolar } from '../services/forecast/forecast-solar.js';
 import { createInspector } from '../services/forecast/inspector.js';
 
-// Leitstand-Energie: power_w × Δt (wie providerForecastEnergyKwh in leitstand-charts.js).
+// Leitstand-Energie: power_w × Δt (wie providerForecastWindow in leitstand-charts.js).
 function energyKwh(slots) {
   const s = slots.slice().sort((a, b) => new Date(a.ts_utc) - new Date(b.ts_utc));
   let kwh = 0;

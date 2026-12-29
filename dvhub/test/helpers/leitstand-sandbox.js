@@ -25,6 +25,7 @@ export async function runLeitstand({ now, responses, stored = {} }) {
   const el = (id) => { if (!elements.has(id)) elements.set(id, element()); return elements.get(id); };
   const requests = [];
   let chart = null;
+  let tick = null;
   class Chart {
     constructor(canvas, config) {
       this.canvas = canvas; this.data = config.data; this.options = config.options;
@@ -47,7 +48,7 @@ export async function runLeitstand({ now, responses, stored = {} }) {
     console, Date: FixedDate, Math, Number, JSON, Intl, Set, Map, Promise, encodeURIComponent, Chart,
     window: { localStorage: storage },
     document: { readyState: 'complete', addEventListener() {}, getElementById: el, createElement: element, createTextNode: () => ({}), querySelector: () => null },
-    setInterval() {}, setTimeout() {},
+    setInterval(fn) { tick = fn; }, setTimeout() {},
     fetch: async (url) => {
       requests.push(url);
       const body = responses[url.split('?')[0]];
@@ -58,7 +59,9 @@ export async function runLeitstand({ now, responses, stored = {} }) {
   vm.runInNewContext(src, sandbox, { filename: 'leitstand-charts.js' });
   await settle();
   return {
-    el, requests, stored, chart, lib: sandbox.window.DVhubLeitstand,
+    el, requests, stored, chart, settle,
+    // Der 30-s-Takt der Seite.
+    async refresh() { tick(); await settle(); }, lib: sandbox.window.DVhubLeitstand,
     async choose(value) { el('forecastHorizonSelect').value = value; el('forecastHorizonSelect').emit('change'); await settle(); },
   };
 }

@@ -680,3 +680,104 @@ fn protokoll_stufe_aus_dem_namen_wie_node() {
     dvhub_forecast::env::Env::from_ctx(&c).log("x_error", json!({}));
     assert_eq!(c.events.recent(1)[0].severity, Severity::Error);
 }
+
+/// Verbrauch „heute/morgen“ (Kachel im Leitstand): die eigene Prognose des ganzen Kalendertags, sonst die VRM-Summe.
+/// `past`: gespeicherte Zeilen `(Stunde, Modell)` mit 500 W; `history`: ob Messwerte für eine eigene Prognose da sind.
+async fn tageslast(cfg: Value, past: Vec<(i64, &'static str)>, history: bool, night_w: Option<f64>) -> Value {
+    let db: Arc<FnSql> = Arc::new(FnSql {
+        f: Box::new(move |sql| {
+            if sql.contains("FROM vrm_forecasts") && sql.contains("GROUP BY") {
+                let day = |d: &str, kwh: f64| json!({ "forecast_type": "consumption", "day_local": d, "kwh": kwh, "slots": 24 });
+                return vec![day("2026-12-08", 64.6), day("2026-12-09", 70.2)];
+            }
+            if sql.contains("day_of_week") && history {
+                return (0..7 * 24)
+                    .map(|i| json!({ "day_of_week": i / 24, "hour_of_day": i % 24, "avg_power_w": 1000 + i % 24, "sample_count": 8 }))
+                    .collect();
+            }
+            if sql.contains("night_date") {
+                let Some(w) = night_w else { return Vec::new() };
+                return [22, 23, 0, 1, 2, 3, 4, 5]
+                    .iter()
+                    .flat_map(|h| {
+                        ["2026-12-05", "2026-12-06", "2026-12-07"]
+                            .map(|d| json!({ "night_date": d, "h": h, "series_key": "load_power_w", "avg_w": w, "n": 4 }))
+                    })
+                    .collect();
+            }
+            if sql.contains("FROM load_forecasts") {
+                return past.iter().map(|(t, m)| json!({ "ts_utc": dvhub_forecast::js::iso(*t), "power_w": 500, "model": m })).collect();
+            }
+            Vec::new()
+        }),
+        calls: Mutex::new(Vec::new()),
+    });
+    let b = build(cfg, NOW, Some(db.clone()), None, false, Value::Null);
+    b.rt.store.ensure_schema(db).await.unwrap();
+    b.rt.load.run_forecast().await.unwrap();
+    b.rt.build_forecast_response().await
+}
+
+/// 07.12.2026 23:00 UTC = Mitternacht in Berlin; `NOW` ist 18:11 Uhr, der Lauf beginnt 17:00 UTC.
+const MITTERNACHT: i64 = 1_796_684_400_000;
+
+fn stunden(von: i64, bis: i64, modell: &'static str) -> Vec<(i64, &'static str)> {
+    (von..bis).step_by(3_600_000).map(|t| (t, modell)).collect()
+}
+
+fn ohne_nachtkorrektur() -> Value {
+    let mut cfg = mock_cfg();
+    cfg["forecast"]["load"]["adaptiveNight"] = json!({ "enabled": false });
+    cfg
+}
+
+fn verbrauch(r: &Value) -> [f64; 2] {
+    ["today", "tomorrow"].map(|d| r["dailyTotals"][d]["loadKwh"].as_f64().unwrap())
+}
+
+#[tokio::test]
+async fn tageslast_ist_die_eigene_prognose_des_ganzen_tages() {
+    let past = stunden(MITTERNACHT, MITTERNACHT + 18 * 3_600_000, "sql_weekday");
+    let r = tageslast(ohne_nachtkorrektur(), past, true, None).await;
+    // Heute 18 h × 500 W aus der Datenbank und 18–24 Uhr aus dem Lauf; morgen 24 h aus dem Lauf.
+    assert_eq!(verbrauch(&r), [15.12, 24.28]);
+    assert_eq!(r["dailyTotals"]["today"]["loadSlots"], 24);
+    assert_eq!(r["meta"]["dailyLoadSource"], json!({ "today": "dvhub", "tomorrow": "dvhub" }));
+}
+
+#[tokio::test]
+async fn tageslast_ohne_die_erste_stunde_oder_nur_aus_kaltstart_zeilen_bleibt_vrm() {
+    let ende = MITTERNACHT + 18 * 3_600_000;
+    for past in [stunden(MITTERNACHT + 3_600_000, ende, "sql_weekday"), stunden(MITTERNACHT, ende, "sql_weekday_fallback")] {
+        let r = tageslast(ohne_nachtkorrektur(), past, true, None).await;
+        assert_eq!(verbrauch(&r), [64.6, 24.28]);
+        assert_eq!(r["meta"]["dailyLoadSource"], json!({ "today": "vrm", "tomorrow": "dvhub" }));
+    }
+}
+
+#[tokio::test]
+async fn tageslast_ohne_eigene_prognose_bleibt_vrm() {
+    let past = stunden(MITTERNACHT, MITTERNACHT + 18 * 3_600_000, "sql_weekday");
+    let r = tageslast(ohne_nachtkorrektur(), past, false, None).await;
+    assert_eq!(verbrauch(&r), [64.6, 70.2]);
+}
+
+#[tokio::test]
+async fn tageslast_nimmt_die_eingestellte_zeitzone() {
+    let mut cfg = ohne_nachtkorrektur();
+    cfg["schedule"] = json!({ "timezone": "Europe/London" });
+    // Die Zeile um 23:00 UTC gehört in London noch zum Vortag.
+    let past = stunden(MITTERNACHT, MITTERNACHT + 18 * 3_600_000, "sql_weekday");
+    let r = tageslast(cfg, past, true, None).await;
+    // 00–17 Uhr: 17 × 500 W; 17–24 Uhr: Σ(1017…1023) W.
+    assert_eq!(verbrauch(&r)[0], 15.64);
+}
+
+#[tokio::test]
+async fn tageslast_rechnet_vergangene_nachtstunden_wie_ausgeliefert() {
+    let past = stunden(MITTERNACHT, MITTERNACHT + 18 * 3_600_000, "sql_weekday");
+    let ohne = verbrauch(&tageslast(ohne_nachtkorrektur(), past.clone(), true, Some(1600.0)).await)[0];
+    let mit = verbrauch(&tageslast(mock_cfg(), past, true, Some(1600.0)).await)[0];
+    // 00–06 Uhr aus der Datenbank (500 W) und 22–24 Uhr aus dem Lauf steigen Richtung gemessener 1600 W.
+    assert!(mit > ohne + 1.5, "{mit} {ohne}");
+}

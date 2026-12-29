@@ -20,6 +20,7 @@ use crate::pv_provider_setup::plan_pv_providers;
 use crate::pvnode_client::PvnodeClient;
 use crate::pvnode_quota::PvnodeQuota;
 use crate::solcast_client::SolcastClient;
+use crate::tz;
 use crate::vrm_forecast::{DbPointsSink, VrmForecast, VrmSiteResolver};
 use crate::weather_fetch::WeatherFetch;
 use async_trait::async_trait;
@@ -577,6 +578,37 @@ impl ForecastRuntime {
         json!({ "resolution": "1h", "slots": slots })
     }
 
+    /// `dailyTotals.*.loadKwh` (Kachel „Erwarteter Verbrauch“): die eigene Prognose, wenn sie den ganzen Kalendertag
+    /// der Anlagenzone abdeckt; sonst bleibt die VRM-Summe stehen (sie enthielt z. B. altes Autoladen).
+    /// Rückgabe: Quelle je Tag (`dvhub`, `vrm`, `null`); `None` ohne Tagessummen.
+    fn own_daily_load(&self, daily: &mut Value) -> Option<Value> {
+        let zone = dvhub_config::system_timezone::effective_time_zone(&self.env.cfg());
+        let start = tz::set_local_hms(self.env.now(), &zone, 0, 0, 0, 0);
+        let tomorrow = tz::add_local_days(start, &zone, 1);
+        let days = [("today", start, tomorrow), ("tomorrow", tomorrow, tz::add_local_days(start, &zone, 2))];
+        let own = days.map(|(key, from, to)| (key, self.load.own_kwh(from, to), (to - from) / 3_600_000));
+        if daily.is_null() {
+            if own.iter().all(|d| d.1.is_none()) {
+                return None;
+            }
+            let blank = json!({ "pvKwh": 0, "loadKwh": 0, "pvSlots": 0, "loadSlots": 0 });
+            *daily = json!({ "today": blank.clone(), "tomorrow": blank });
+        }
+        let mut sources = json!({});
+        for (key, kwh, hours) in own {
+            sources[key] = match kwh {
+                Some(kwh) => {
+                    daily[key]["loadKwh"] = js::jnum(kwh);
+                    daily[key]["loadSlots"] = json!(hours);
+                    json!("dvhub")
+                }
+                None if js::number(daily[key].get("loadSlots")) > 0.0 => json!("vrm"),
+                None => Value::Null,
+            };
+        }
+        Some(sources)
+    }
+
     /// `buildForecastResponse()`.
     pub async fn build_forecast_response(&self) -> Value {
         let cfg = self.env.cfg();
@@ -616,6 +648,8 @@ impl ForecastRuntime {
                 *kwh = js::jnum(js::number(Some(kwh)) * f);
             }
         }
+
+        let load_sources = self.own_daily_load(&mut daily);
 
         let mut actual: Vec<Value> = Vec::new();
         let mut past: Vec<Value> = Vec::new();
@@ -700,6 +734,9 @@ impl ForecastRuntime {
             "consumption": consumption,
             "vrmSolar": cap(vrm_solar, "w"),
         });
+        if let Some(s) = load_sources {
+            resp["meta"]["dailyLoadSource"] = s;
+        }
         if let Some(f) = self.fog.status() {
             resp["meta"]["nebel"] = f;
         }

@@ -60,13 +60,14 @@ test('Auswahl „alles“: Achse endet mit der längsten Reihe, Abfrage bleibt i
   assert.equal(spanH(r.chart.options.scales.x), 100);
   assert.equal(r.stored['dvhub.leitstand.forecastHorizon'], 'all');
   const q = new URL(r.requests.filter((u) => u.includes('pv-providers')).at(-1), 'http://x');
-  assert.equal(Date.parse(q.searchParams.get('to')) - NOW, 168 * H);
+  // Ab der vollen Stunde vor „jetzt“; höchstens 7 Tage Spanne.
+  assert.equal(Date.parse(q.searchParams.get('to')) - Date.parse(q.searchParams.get('from')), 168 * H);
 });
 
 test('Tabelle der PV-Dienste bleibt bei den nächsten 24 h (Tages-Peak, Energie)', async () => {
   const r = await runLeitstand({ now: NOW, responses: responses(), stored: { 'dvhub.leitstand.forecastHorizon': '120' } });
-  // Solcast 2 kW: 49 Halbstunden-Zeilen bis +24 h = 49 kWh (nicht 100 h = 201 kWh).
-  assert.match(r.el('forecastProvidersBody').innerHTML, />49,0 kWh</);
+  // Solcast 2 kW über genau 24 h = 48 kWh (nicht 100 h = 201 kWh).
+  assert.match(r.el('forecastProvidersBody').innerHTML, />48,0 kWh</);
 });
 
 test('Unbekannter gemerkter Wert: Vorgabe 24 h', async () => {
@@ -88,4 +89,69 @@ test('Achse über Tage: Ticks auf Berliner Uhrzeit, Mitternacht mit Wochentag, a
     for (const day of days) assert.ok(labels.includes(day), labels.join('|'));
     assert.ok(labels.every((l) => /^\d\d:00$|^(Mo|Di|Mi|Do|Fr|Sa|So) \d\d\.\d\d\.$/.test(l)), labels.join('|'));
   }
+});
+
+test('Anbieter-Energie über die echte Überlappung mit 24 h: die angebrochene Stunde zählt anteilig', async () => {
+  // 10:01 Uhr; der Inspektor liefert die Viertelstunden ab der vollen Stunde.
+  const now = NOW + 60000;
+  const res = responses();
+  res['/api/forecast/inspector/pv-providers'] = (url) => {
+    const q = new URL(url, 'http://x').searchParams;
+    const slots = [];
+    // Stundenzeilen in [from, to], jede auf vier Viertelstunden gefüllt (inspector.rs).
+    for (let t = NOW; t <= NOW + 25 * H; t += H) {
+      if (t < Date.parse(q.get('from')) || t > Date.parse(q.get('to'))) continue;
+      for (let i = 0; i < 4; i++) slots.push({ ts_utc: new Date(t + i * H / 4).toISOString(), power_w: 2000 });
+    }
+    return { ok: true, providers: { solcast: slots }, providerStatus: { solcast: { status: 'member' } }, ensembleActive: true };
+  };
+  const r = await runLeitstand({ now, responses: res });
+  assert.match(r.el('forecastProvidersBody').innerHTML, />48,0 kWh</);
+});
+
+test('Anbieterkurve, die erst nach 24 h beginnt, bleibt im Diagramm', async () => {
+  const res = responses();
+  res['/api/forecast/inspector/pv-providers'].providers.pvlib = series(50, 1, (ts) => ({ ts_utc: new Date(Date.parse(ts) + 30 * H).toISOString(), power_w: 1500 }));
+  const r = await runLeitstand({ now: NOW, responses: res, stored: { 'dvhub.leitstand.forecastHorizon': '120' } });
+  assert.equal(lastValueH(dataset(r.chart, 'pvlib')), 80);
+});
+
+test('überholte Anbieter-Antwort wird verworfen', async () => {
+  const res = responses();
+  const full = res['/api/forecast/inspector/pv-providers'];
+  let release;
+  let calls = 0;
+  res['/api/forecast/inspector/pv-providers'] = () => {
+    calls += 1;
+    if (calls > 1) return full;
+    // Die erste, kurze Abfrage antwortet zuletzt.
+    return new Promise((ok) => { release = () => ok({ ...full, providers: { solcast: full.providers.solcast.slice(0, 49) } }); });
+  };
+  const r = await runLeitstand({ now: NOW, responses: res });
+  await r.choose('all');
+  release();
+  await r.settle();
+  assert.equal(lastValueH(dataset(r.chart, 'Solcast')), 100);
+});
+
+test('„alles“ endet spätestens nach 7 Tagen, auch bei einem Zeitstempel weit in der Zukunft', async () => {
+  const res = responses();
+  res['/api/forecast'].load.slots.push({ start: '2027-03-01T00:00:00Z', powerW: 800 });
+  const r = await runLeitstand({ now: NOW, responses: res, stored: { 'dvhub.leitstand.forecastHorizon': 'all' } });
+  assert.equal(spanH(r.chart.options.scales.x), 168);
+  assert.ok(dataset(r.chart, 'Last-Prognose').data.length <= (12 + 168) * 4 + 2);
+});
+
+test('keine PV-Daten mehr: alte Kurven kommen nicht aus dem Zwischenspeicher zurück', async () => {
+  const res = responses();
+  const full = res['/api/forecast'];
+  const empty = { ...full, pv: { slots: [] }, rawPv: { slots: [] }, load: { slots: [] } };
+  let calls = 0;
+  res['/api/forecast'] = () => (calls++ ? empty : full);
+  const r = await runLeitstand({ now: NOW, responses: res, stored: { 'dvhub.leitstand.forecastHorizon': 'all' } });
+  r.el('forecastCompSkeleton').style.display = 'none';
+  await r.refresh();
+  assert.equal(r.el('forecastCompSkeleton').style.display, '');
+  await r.choose('all');
+  assert.equal(r.el('forecastCompSkeleton').style.display, '');
 });
