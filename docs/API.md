@@ -23,7 +23,7 @@ Quelle ist der Router `dvhub/routes-api.js`. Die interaktive Swagger-Oberfläche
 | Format | JSON (`Content-Type: application/json`), wenn nicht anders angegeben. Ausnahmen: `/dv/control-value`, `/api/integration/loxone`, `/api/metrics` (Text), Exporte (CSV/Parquet/Datei) |
 | Token | `Authorization: Bearer <apiToken>` — der `apiToken` steht in `/etc/dvhub/config.json` (Installer erzeugt ihn). **`?token=` in der URL wird abgewiesen**, einzige Ausnahme `/api/config/export` (Datei-Download) |
 | Ohne Token | hängt von **Einstellungen → Sicherheit → LAN-Vertrauen** (`security.lanTrust`) ab: `open` (Standard) = jedes Gerät im Heimnetz darf alles; `restricted` = im Heimnetz nur die LAN-sicheren GET-Endpunkte der freigegebenen Gruppen (`security.lanSafeGroups`), alles andere mit Token; `strict` = nur die Box selbst (127.0.0.1) ohne Token. Aufrufe von außerhalb des Heimnetzes brauchen immer ein Token |
-| Rate-Limit | `/api/*`, `/dv/*` und `/eosdash/*`: 120 Anfragen/min je IP von außen, 600/min aus dem Heimnetz → `429`. `/healthz` und `/health` sind nicht begrenzt |
+| Rate-Limit | `/api/*` und `/dv/*`: 120 Anfragen/min je IP von außen, 600/min aus dem Heimnetz → `429`. `/healthz` und `/health` sind nicht begrenzt |
 | Pro | Mit *Pro* markierte Endpunkte antworten ohne aktive DVhub-Pro-Lizenz mit `403` |
 | Nonce | Einige Einstellungs-Aktionen verlangen zusätzlich zum LAN-Zugang einen Einmal-Wert `uiToken` im Body (Schutz gegen Cross-Site-Anfragen). Man bekommt ihn aus dem zugehörigen `GET …/status`. Ein gültiges Bearer-Token ersetzt ihn |
 | Config speichern | `POST /api/config` ersetzt die **gesamte** Config. Einzelne Bereiche über die spezialisierten Endpunkte ändern (sie mergen serverseitig) |
@@ -61,7 +61,6 @@ Spalte **Zugang** in den Tabellen:
 | GET | `/api-docs.html`, `/api-docs`, `/openapi.json` | Token | Swagger-Oberfläche / OpenAPI-Spezifikation |
 | GET | `/api/setup/state` | Setup | Stand der Ersteinrichtung |
 | POST | `/api/setup/complete` | Setup | Ersteinrichtung abschließen |
-| * | `/eosdash/…` | Token | Proxy auf die EOSdash-Oberfläche (127.0.0.1:8504) |
 
 ### 3.2 Status & DV
 
