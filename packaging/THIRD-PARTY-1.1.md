@@ -62,8 +62,9 @@ Lizenzdatei). Die Texte stehen in `THIRD-PARTY-LICENSES.md` Abschnitt 5 und, sow
 | `alloc-no-stdlib` | 2.0.4 | BSD-3-Clause | Daniel Reiter Horn |
 | `alloc-stdlib` | 0.2.4 | BSD-3-Clause | Daniel Reiter Horn |
 | `anyhow` | 1.0.105 | MIT OR Apache-2.0 | David Tolnay |
+| `arrow-bit-utils` | 60.3.0 | Apache-2.0 | Apache Arrow |
 | `ascii` | 1.1.0 | Apache-2.0 OR MIT | Thomas Bahn; Torbjørn Birch Moltu; Simon Sapin |
-| `async-trait` | 0.1.92 | MIT OR Apache-2.0 | David Tolnay |
+| `async-trait` | 0.1.95 | MIT OR Apache-2.0 | David Tolnay |
 | `atomic-waker` | 1.1.2 | Apache-2.0 OR MIT | Stjepan Glavina; Contributors to futures-rs |
 | `axum` | 0.8.9 | MIT | Copyright (c) 2019 axum Contributors |
 | `axum-core` | 0.5.6 | MIT | Copyright (c) 2019–2025 axum Contributors |
@@ -82,7 +83,7 @@ Lizenzdatei). Die Texte stehen in `THIRD-PARTY-LICENSES.md` Abschnitt 5 und, sow
 | `chacha20` | 0.10.2 | MIT OR Apache-2.0 | RustCrypto Developers |
 | `chacha20` | 0.9.1 | Apache-2.0 OR MIT | RustCrypto Developers |
 | `chacha20poly1305` | 0.10.1 | Apache-2.0 OR MIT | RustCrypto Developers |
-| `chrono` | 0.4.45 | MIT OR Apache-2.0 | Copyright (c) 2014, Kang Seonghoon. / copyright notice that is included in or attached to the work / copyright license to reproduce, prepare Derivative Works of, |
+| `chrono` | 0.4.46 | MIT OR Apache-2.0 | Copyright (c) 2014, Kang Seonghoon. / copyright notice that is included in or attached to the work / copyright license to reproduce, prepare Derivative Works of, |
 | `chrono-tz` | 0.10.4 | MIT OR Apache-2.0 | Copyright (c) 2016-2024 Benjamin Sago & the chronotope maintainers / copyright notice that is included in or attached to the work / copyright license to reproduce, prepare Derivative Works of, |
 | `chunked_transfer` | 1.5.0 | MIT OR Apache-2.0 | Corey Farwell |
 | `cipher` | 0.4.4 | MIT OR Apache-2.0 | RustCrypto Developers |
@@ -122,7 +123,7 @@ Lizenzdatei). Die Texte stehen in `THIRD-PARTY-LICENSES.md` Abschnitt 5 und, sow
 | `ff` | 0.14.0 | MIT/Apache-2.0 | Sean Bowe; Jack Grigg |
 | `fixedbitset` | 0.5.9 | MIT OR Apache-2.0 | bluss |
 | `flagset` | 0.4.7 | Apache-2.0 | Nathaniel McCallum |
-| `flate2` | 1.1.11 | MIT OR Apache-2.0 | Alex Crichton; Josh Triplett |
+| `flate2` | 1.2.0 | MIT OR Apache-2.0 | Alex Crichton; Josh Triplett |
 | `flume` | 0.11.1 | Apache-2.0/MIT | Joshua Barretto |
 | `fnv` | 1.0.7 | Apache-2.0 / MIT | Alex Crichton |
 | `foldhash` | 0.2.0 | Zlib | Orson Peters |
@@ -158,7 +159,7 @@ Lizenzdatei). Die Texte stehen in `THIRD-PARTY-LICENSES.md` Abschnitt 5 und, sow
 | `hybrid-array` | 0.4.15 | MIT OR Apache-2.0 | RustCrypto Developers |
 | `hyper` | 1.13.1 | MIT | Sean McArthur |
 | `hyper-rustls` | 0.27.10 | Apache-2.0 OR ISC OR MIT | copyright notice that is included in or attached to the work / copyright license to reproduce, prepare Derivative Works of, / (c) You must retain, in the Source form of any Derivative Works |
-| `hyper-util` | 0.1.21 | MIT | Sean McArthur |
+| `hyper-util` | 0.1.23 | MIT | Sean McArthur |
 | `iana-time-zone` | 0.1.65 | MIT OR Apache-2.0 | Andrew Straw; René Kijewski; Ryan Lopopolo |
 | `icu_collections` | 2.4.0 | Unicode-3.0 | The ICU4X Project Developers |
 | `icu_locale_core` | 2.4.0 | Unicode-3.0 | The ICU4X Project Developers |
@@ -175,7 +176,7 @@ Lizenzdatei). Die Texte stehen in `THIRD-PARTY-LICENSES.md` Abschnitt 5 und, sow
 | `ipnet` | 2.12.3 | MIT OR Apache-2.0 | Kris Price |
 | `itoa` | 1.0.19 | MIT OR Apache-2.0 | David Tolnay |
 | `lazy_static` | 1.5.1 | MIT OR Apache-2.0 | Marvin Löbel |
-| `libc` | 0.2.191 | MIT OR Apache-2.0 | copyright notice that is included in or attached to the work / copyright license to reproduce, prepare Derivative Works of, / (c) You must retain, in the Source form of any Derivative Works |
+| `libc` | 0.2.192 | MIT OR Apache-2.0 | copyright notice that is included in or attached to the work / copyright license to reproduce, prepare Derivative Works of, / (c) You must retain, in the Source form of any Derivative Works |
 | `libm` | 0.2.16 | MIT | Alex Crichton; Amanieu d'Antras; Jorge Aparicio; Trevor Gross |
 | `linux-raw-sys` | 0.12.1 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | Dan Gohman |
 | `litemap` | 0.8.3 | Unicode-3.0 | The ICU4X Project Developers |
@@ -202,7 +203,7 @@ Lizenzdatei). Die Texte stehen in `THIRD-PARTY-LICENSES.md` Abschnitt 5 und, sow
 | `p256` | 0.14.0 | Apache-2.0 OR MIT | RustCrypto Developers |
 | `parking_lot` | 0.12.5 | MIT OR Apache-2.0 | Amanieu d'Antras |
 | `parking_lot_core` | 0.9.12 | MIT OR Apache-2.0 | Amanieu d'Antras |
-| `parquet` | 60.2.0 | Apache-2.0 | Apache Arrow |
+| `parquet` | 60.3.0 | Apache-2.0 | Apache Arrow |
 | `pem-rfc7468` | 1.0.0 | Apache-2.0 OR MIT | RustCrypto Developers |
 | `percent-encoding` | 2.3.2 | MIT OR Apache-2.0 | The rust-url developers |
 | `phf` | 0.12.1 | MIT | Steven Fackler |
@@ -242,7 +243,7 @@ Lizenzdatei). Die Texte stehen in `THIRD-PARTY-LICENSES.md` Abschnitt 5 und, sow
 | `ring` | 0.17.14 | Apache-2.0 AND ISC | copyright notice that is included in or attached to the work / copyright license to reproduce, prepare Derivative Works of, / (c) You must retain, in the Source form of any Derivative Works |
 | `rumqttc` | 0.25.1 | Apache-2.0 | tekjar |
 | `rustc-hash` | 2.1.4 | Apache-2.0 OR MIT | The Rust Project Developers |
-| `rustix` | 1.1.6 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | Dan Gohman; Jakub Konka |
+| `rustix` | 1.1.7 | Apache-2.0 WITH LLVM-exception OR Apache-2.0 OR MIT | Dan Gohman; Jakub Konka |
 | `rustls` | 0.23.48 | Apache-2.0 OR ISC OR MIT | copyright notice that is included in or attached to the work / copyright license to reproduce, prepare Derivative Works of, / (c) You must retain, in the Source form of any Derivative Works |
 | `rustls-pki-types` | 1.16.0 | MIT OR Apache-2.0 | copyright notice that is included in or attached to the work / copyright license to reproduce, prepare Derivative Works of, / (c) You must retain, in the Source form of any Derivative Works |
 | `rustls-webpki` | 0.103.17 | ISC | Copyright 2015 Brian Smith. / copyright notice and this permission notice appear in all copies. |
@@ -252,9 +253,9 @@ Lizenzdatei). Die Texte stehen in `THIRD-PARTY-LICENSES.md` Abschnitt 5 und, sow
 | `scopeguard` | 1.2.0 | MIT OR Apache-2.0 | bluss |
 | `sec1` | 0.8.1 | Apache-2.0 OR MIT | RustCrypto Developers |
 | `seq-macro` | 0.3.6 | MIT OR Apache-2.0 | David Tolnay |
-| `serde` | 1.0.228 | MIT OR Apache-2.0 | Erick Tryzelaar; David Tolnay |
-| `serde_core` | 1.0.228 | MIT OR Apache-2.0 | Erick Tryzelaar; David Tolnay |
-| `serde_derive` | 1.0.228 | MIT OR Apache-2.0 | Erick Tryzelaar; David Tolnay |
+| `serde` | 1.0.230 | MIT OR Apache-2.0 | Erick Tryzelaar; David Tolnay |
+| `serde_core` | 1.0.230 | MIT OR Apache-2.0 | Erick Tryzelaar; David Tolnay |
+| `serde_derive` | 1.0.230 | MIT OR Apache-2.0 | Erick Tryzelaar; David Tolnay |
 | `serde_derive_internals` | 0.30.0 | MIT OR Apache-2.0 | Erick Tryzelaar; David Tolnay |
 | `serde_json` | 1.0.157 | MIT OR Apache-2.0 | copyright notice that is included in or attached to the work / copyright license to reproduce, prepare Derivative Works of, / (c) You must retain, in the Source form of any Derivative Works |
 | `serde_path_to_error` | 0.1.20 | MIT OR Apache-2.0 | David Tolnay |
@@ -282,16 +283,16 @@ Lizenzdatei). Die Texte stehen in `THIRD-PARTY-LICENSES.md` Abschnitt 5 und, sow
 | `syn` | 3.0.10 | MIT OR Apache-2.0 | David Tolnay |
 | `sync_wrapper` | 1.0.3 | Apache-2.0 | Actyx AG |
 | `synstructure` | 0.14.0 | MIT | Nika Layzell |
-| `thiserror` | 2.0.21 | MIT OR Apache-2.0 | David Tolnay |
-| `thiserror-impl` | 2.0.21 | MIT OR Apache-2.0 | David Tolnay |
+| `thiserror` | 2.0.27 | MIT OR Apache-2.0 | David Tolnay |
+| `thiserror-impl` | 2.0.27 | MIT OR Apache-2.0 | David Tolnay |
 | `thread_local` | 1.1.10 | MIT OR Apache-2.0 | Amanieu d'Antras |
 | `tiny-keccak` | 2.0.2 | CC0-1.0 | debris |
-| `tiny_http` | 0.12.0 | MIT OR Apache-2.0 | pierre.krieger1708@gmail.com; Corey Farwell |
+| `tiny_http` | 0.12.2 | MIT OR Apache-2.0 | pierre.krieger1708@gmail.com; Corey Farwell |
 | `tinystr` | 0.8.5 | Unicode-3.0 | The ICU4X Project Developers |
 | `tinyvec` | 1.13.3 | Zlib OR Apache-2.0 OR MIT | Lokathor |
 | `tls_codec` | 0.4.2 | Apache-2.0 OR MIT | RustCrypto Developers |
 | `tls_codec_derive` | 0.4.2 | Apache-2.0 OR MIT | RustCrypto Developers |
-| `tokio` | 1.54.1 | MIT | Tokio Contributors |
+| `tokio` | 1.55.1 | MIT | Tokio Contributors |
 | `tokio-macros` | 2.7.2 | MIT | Tokio Contributors |
 | `tokio-postgres` | 0.7.19 | MIT OR Apache-2.0 | Steven Fackler |
 | `tokio-rustls` | 0.26.6 | MIT OR Apache-2.0 | copyright notice that is included in or attached to the work / copyright license to reproduce, prepare Derivative Works of, / (c) You must retain, in the Source form of any Derivative Works |
@@ -303,10 +304,10 @@ Lizenzdatei). Die Texte stehen in `THIRD-PARTY-LICENSES.md` Abschnitt 5 und, sow
 | `tower-http` | 0.6.11 | MIT | Tower Maintainers |
 | `tower-layer` | 0.3.3 | MIT | Tower Maintainers |
 | `tower-service` | 0.3.3 | MIT | Tower Maintainers |
-| `tracing` | 0.1.44 | MIT | Eliza Weisman; Tokio Contributors |
-| `tracing-attributes` | 0.1.31 | MIT | Tokio Contributors; Eliza Weisman; David Barsky |
+| `tracing` | 0.1.45 | MIT | Eliza Weisman; Tokio Contributors |
+| `tracing-attributes` | 0.1.32 | MIT | Tokio Contributors; Eliza Weisman; David Barsky |
 | `tracing-core` | 0.1.36 | MIT | Tokio Contributors |
-| `tracing-subscriber` | 0.3.23 | MIT | Eliza Weisman; David Barsky; Tokio Contributors |
+| `tracing-subscriber` | 0.3.24 | MIT | Eliza Weisman; David Barsky; Tokio Contributors |
 | `try-lock` | 0.2.5 | MIT | Sean McArthur |
 | `tungstenite` | 0.27.0 | MIT OR Apache-2.0 | Alexey Galakhov; Daniel Abramov |
 | `tungstenite` | 0.29.0 | MIT OR Apache-2.0 | Alexey Galakhov; Daniel Abramov |
@@ -323,7 +324,7 @@ Lizenzdatei). Die Texte stehen in `THIRD-PARTY-LICENSES.md` Abschnitt 5 und, sow
 | `utf-8` | 0.7.6 | MIT OR Apache-2.0 | Simon Sapin |
 | `utf8_iter` | 1.1.0 | Apache-2.0 OR MIT | Henri Sivonen |
 | `utf_types` | 1.0.0 | Apache-2.0 OR MIT | Henri Sivonen |
-| `uuid` | 1.29.3 | Apache-2.0 OR MIT | copyright notice that is included in or attached to the work / copyright license to reproduce, prepare Derivative Works of, / (c) You must retain, in the Source form of any Derivative Works |
+| `uuid` | 1.30.0 | Apache-2.0 OR MIT | copyright notice that is included in or attached to the work / copyright license to reproduce, prepare Derivative Works of, / (c) You must retain, in the Source form of any Derivative Works |
 | `want` | 0.3.2 | MIT | Sean McArthur |
 | `webpki-roots` | 0.26.11 | CDLA-Permissive-2.0 | (Quellpaket nennt keinen Rechteinhaber) |
 | `webpki-roots` | 1.0.12 | CDLA-Permissive-2.0 | (Quellpaket nennt keinen Rechteinhaber) |
@@ -331,7 +332,7 @@ Lizenzdatei). Die Texte stehen in `THIRD-PARTY-LICENSES.md` Abschnitt 5 und, sow
 | `wnaf` | 0.14.1 | Apache-2.0 OR MIT | RustCrypto Developers |
 | `writeable` | 0.6.4 | Unicode-3.0 | The ICU4X Project Developers |
 | `x25519-dalek` | 3.0.0 | BSD-3-Clause | Isis Lovecruft; DebugSteven; Henry de Valence |
-| `x509-cert` | 0.3.1 | Apache-2.0 OR MIT | RustCrypto Developers |
+| `x509-cert` | 0.3.2 | Apache-2.0 OR MIT | RustCrypto Developers |
 | `yoke` | 0.8.4 | Unicode-3.0 | Manish Goregaokar |
 | `yoke-derive` | 0.8.4 | Unicode-3.0 | Manish Goregaokar |
 | `zerocopy` | 0.8.66 | BSD-2-Clause OR Apache-2.0 OR MIT | copyright notice that is included in or attached to the work / copyright license to reproduce, prepare Derivative Works of, / (c) You must retain, in the Source form of any Derivative Works |
@@ -345,7 +346,7 @@ Lizenzdatei). Die Texte stehen in `THIRD-PARTY-LICENSES.md` Abschnitt 5 und, sow
 | `zerovec-derive` | 0.11.7 | Unicode-3.0 | Manish Goregaokar |
 | `zmij` | 1.0.23 | MIT | David Tolnay |
 
-290 Pakete.
+291 Pakete.
 
 ## 3. Weitere Lizenztexte (wörtlich aus den Quellpaketen)
 

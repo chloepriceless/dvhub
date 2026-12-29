@@ -13,8 +13,8 @@
 # Seit 1.1 (20.12.2026): Rust-Image statt Node. Gebaut wird genau wie lokal mit docker/energylink/build.sh (DB=extern,
 # das Image für docker/compose.yml mit getrenntem TimescaleDB-Container), je Architektur nativ auf einem eigenen
 # Läufer (amd64: ubuntu-24.04, arm64: ubuntu-24.04-arm), ohne QEMU. Es gibt keinen EOS-Container mehr (OHMRAKEL rechnet
-# in DVhub); dvhub-eos wird nicht mehr veröffentlicht. Die Node-Dateien der Oberfläche kommen per git archive vom
-# Node-Pin (testdata/vectors/PIN.txt, ref=), der in diesem Repo liegt.
+# in DVhub); dvhub-eos wird nicht mehr veröffentlicht. Die Node-Dateien der Oberfläche und dvhub-eebus kommen per
+# git archive aus genau dem gebauten Commit (testdata/vectors/PIN.txt gilt nur für die Golden-Vektoren).
 #
 # Ablauf: volle schnelle CI (rust-ci.yml) → Tag = Cargo-Version, Docker-Hub-Token da → je Architektur bauen, mit
 # docker/compose.yml (TimescaleDB) starten und prüfen (Gesundheit, Version, Telemetrie/Migrationen, Container-Sperre
@@ -106,16 +106,14 @@ jobs:
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL
           df -h /
 
-      # Node-Dateien der Oberfläche (dvhub/public, Herstellerprofile, eebus/go) liegen im Node-Pin dieses Repos.
-      # Die Go-Module für den Offline-Bau von dvhub-eebus (GOPROXY=off in build.sh) einmal mit Netz holen.
-      - name: Node-Pin und Go-Module
+      # Die Go-Module für den Offline-Bau von dvhub-eebus (GOPROXY=off in build.sh) einmal mit Netz holen —
+      # aus demselben Commit, den build.sh baut, sonst fehlen nach einem Modul-Update die neuen Module.
+      - name: Go-Module
         run: |
           set -euo pipefail
-          ref="$(sed -n 's/^ref=//p' testdata/vectors/PIN.txt)"
-          [[ "$ref" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::PIN.txt ohne gültige ref: '$ref'"; exit 1; }
-          git fetch -q --depth 1 origin "$ref"
+          ref="$GITHUB_SHA"
           gov="$(git show "$ref:Dockerfile" | sed -n 's/^ARG GO_VERSION=//p' | head -n 1)"
-          [ -n "$gov" ] || { echo "::error::GO_VERSION im Node-Pin nicht gefunden"; exit 1; }
+          [ -n "$gov" ] || { echo "::error::GO_VERSION im Dockerfile nicht gefunden"; exit 1; }
           mkdir -p "$RUNNER_TEMP/eebus" "$RUNNER_TEMP/gomod"
           git archive "$ref" dvhub/eebus/go | tar -x -C "$RUNNER_TEMP/eebus"
           docker run --rm -v "$RUNNER_TEMP/eebus/dvhub/eebus/go:/src" -v "$RUNNER_TEMP/gomod:/gopath" \

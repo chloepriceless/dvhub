@@ -188,7 +188,7 @@ in `services/eebus/index.js`.
 ## 8. Bauen, Testen, Rückweg
 
 - Bauen: `dvhub/eebus/build-go.sh <dir> [arm64 amd64]` (statisch, `CGO_ENABLED=0`,
-  `-trimpath -ldflags "-s -w"`); ohne lokales Go im Container `golang:1.27.2-alpine`.
+  `-trimpath -ldflags "-s -w"`); ohne lokales Go im Container `golang:1.27.5-alpine`.
   Image: Bau-Stufe `eebus-go` im `Dockerfile` (Quer-Kompilierung auf der
   Build-Plattform, kein QEMU).
 - Tests: `go test ./...` in `dvhub/eebus/go` — Protokoll (Meldungsformat,

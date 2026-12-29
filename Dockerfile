@@ -27,7 +27,7 @@ ARG NODE_VERSION=22-alpine
 # EEBUS-Knoten: go = enbility eebus-go (Standard), c = alte C-Bridge auf openeebus
 # (Rückweg: --build-arg EEBUS_IMPL=c).
 ARG EEBUS_IMPL=go
-ARG GO_VERSION=1.27.2
+ARG GO_VERSION=1.27.5
 
 # ---------------------------------------------------------------------------
 # Stage 1 — Produktionsabhängigkeiten
