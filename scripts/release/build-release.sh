@@ -86,7 +86,8 @@ COMMIT_TIME="$(g log -1 --format=%ct "$SHA")"
 WORK_BASE="${DVHUB_RELEASE_WORK:-$HOME/Projects}"
 [[ -d "$WORK_BASE" ]] || WORK_BASE="${TMPDIR:-/tmp}"
 WORK="$(mktemp -d "${WORK_BASE%/}/.dvhub-release-build.XXXXXX")"
-trap 'rm -rf "$WORK"' EXIT
+# Der Finder legt auf dem Mac mitten im Löschen ein .DS_Store an. Ein Rest im Arbeitsordner macht einen fertigen Bau nicht ungültig.
+trap 'rm -rf "$WORK" 2>/dev/null || { sleep 1; rm -rf "$WORK"; } || true' EXIT
 SRC="$WORK/src"; PKG="$WORK/pkg"
 mkdir -p "$SRC" "$PKG"
 
