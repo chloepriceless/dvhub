@@ -16,7 +16,7 @@ Node ist einfädig: Lesen, Zusammenführen, Speichern und Übernehmen laufen ohn
 ## V-PREIS1: Aktueller Preis für den Regeltakt (Rust-eigener Fehler)
 
 Node nimmt für Anzeige und Regelung dasselbe `epexNowNext().current`. Rust nutzte im Regeltakt `price_slots()` (nur Abschnitte, die „jetzt“
-überdecken, `ok` ignoriert). Neu: `PriceSource::current_price` mit der Semantik von `epexNowNext` (letzter Wert vor „jetzt“, bei `ok=false` keiner);
+überdecken, `ok` ignoriert). Neu: `PriceSource::current_price` mit der Semantik von `epexNowNext` (letzter Wert vor „jetzt“, höchstens 1 h alt; ein gescheiterter Abruf ändert daran nichts, siehe A-P14-21);
 `RuntimePriceSource` setzt es um, `Kern::price_now` ruft es.
 
 ## V-API4: evcc-Ladepunkt 11 bis 64 (auch in Node)

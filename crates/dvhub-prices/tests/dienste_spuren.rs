@@ -309,6 +309,47 @@ async fn aktueller_preis_fuer_den_regeltakt_haelt_bei_luecke_und_bei_fehlgeschla
     assert_eq!(src.current_price(now + 3_600_000 + 3_600_000), None);
 }
 
+/// Ausfall über Mitternacht und länger: „heute“ und „morgen“ folgen dem Kalender, alte Tageswerte erscheinen nicht als heutige.
+#[tokio::test]
+async fn heute_und_morgen_stimmen_auch_nach_tagen_ohne_internet() {
+    let clock = Arc::new(FakeClock::new(date_parse(T0).unwrap()));
+    let dir = std::env::temp_dir().join(format!("dvhub-p14-{}-{}", std::process::id(), rand_id()));
+    let mut cfg = dvhub_core::empty_config(dir.join("config.json"));
+    cfg.effective_config =
+        json!({ "epex": { "enabled": true, "bzn": "DE-LU", "timezone": "Europe/Berlin" }, "schedule": { "timezone": "Europe/Berlin" } });
+    let c = Ctx::for_tests(cfg, clock.clone(), Paths::for_tests(dir));
+    // 11.11. durchgehend 50 €/MWh, 12.11. durchgehend -20 €/MWh.
+    let start = date_parse("2026-11-10T23:00:00Z").unwrap() / 1000;
+    let unix: Vec<i64> = (0..192).map(|i| start + i * 900).collect();
+    let price: Vec<f64> = (0..192).map(|i| if i < 96 { 50.0 } else { -20.0 }).collect();
+    let fail = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let fail2 = fail.clone();
+    let f = Arc::new(ScriptedFetch::new(move |req, _| {
+        if fail2.load(std::sync::atomic::Ordering::SeqCst) || req.url.starts_with("https://dvhub.online/api/prices?") {
+            return Ok(Response::new(500, "kaputt"));
+        }
+        Ok(Response::json(200, &json!({ "unix_seconds": unix, "price": price })))
+    }));
+    let rt = Arc::new(PricesRuntime::new(&c, f, None));
+    install(&c, rt.clone());
+    let summary = |at: &str| rt.epex.now_next(date_parse(at).unwrap());
+    rt.epex.fetch_epex_day().await;
+    let s = summary(T0);
+    assert_eq!((&s["today"], &s["todayMax"], &s["tomorrowMin"]), (&json!("2026-11-11"), &json!(50), &json!(-20)));
+    fail.store(true, std::sync::atomic::Ordering::SeqCst);
+    // Nach Mitternacht: Der frühere Folgetag ist heute, für morgen gibt es nichts.
+    clock.set(date_parse("2026-11-12T10:00:00Z").unwrap());
+    rt.epex.fetch_epex_day().await;
+    let s = summary("2026-11-12T10:00:00Z");
+    assert_eq!((&s["current"]["ct_kwh"], &s["today"], &s["todayMax"]), (&json!(-2), &json!("2026-11-12"), &json!(-20)));
+    assert_eq!((&s["tomorrow"], &s["tomorrowMin"], &s["tomorrowNegative"]), (&json!("2026-11-13"), &Value::Null, &json!(false)));
+    // Noch einen Tag später sind alle Preise abgelaufen.
+    clock.set(date_parse("2026-11-13T10:00:00Z").unwrap());
+    rt.epex.fetch_epex_day().await;
+    let s = summary("2026-11-13T10:00:00Z");
+    assert_eq!((&s["current"], &s["today"], &s["todayMin"]), (&Value::Null, &json!("2026-11-13"), &Value::Null));
+}
+
 /// Anderes Preisgebiet eingestellt und der Abruf scheitert: Die Preise des alten Gebiets dürfen nicht weitergelten.
 #[tokio::test]
 async fn preise_des_alten_gebiets_gelten_nach_dem_wechsel_nicht_weiter() {

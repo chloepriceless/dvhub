@@ -218,8 +218,9 @@ async fn erneuter_versuch_nach_ausfall() {
     assert_eq!(s["ok"], false);
     assert_eq!(s["updatedAt"], NOW - Q);
     assert_eq!(s["lastAttemptAt"], NOW);
-    assert!(r.ctx.ports.prices.get().slots(NOW, NOW + Q).is_empty());
-    assert_eq!(r.ctx.ports.prices.get().current_price(NOW), None);
+    // Die schon bekannten Preise gelten weiter.
+    assert!(!r.ctx.ports.prices.get().slots(NOW, NOW + Q).is_empty());
+    assert!(r.ctx.ports.prices.get().current_price(NOW).is_some());
     assert!(epex_refresh_due(Some(&s), &r.ctx.config.effective(), NOW + 25 * Q));
     assert!(epex_refresh_due(Some(&s), &r.ctx.config.effective(), NOW + Q));
 }
