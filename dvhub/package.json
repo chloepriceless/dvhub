@@ -33,7 +33,7 @@
   ],
   "dependencies": {
     "@dsnp/parquetjs": "^1.8.8",
-    "aedes": "^1.2.0",
+    "aedes": "^2.1.0",
     "franc": "^6.2.0",
     "highs": "^1.15.3",
     "mqtt": "^5.16.1",
