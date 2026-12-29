@@ -76,7 +76,7 @@ echo "build.sh: dvhub-rs $VCS_REF, Node $NODE_REF, $PLATFORMS, $BETRIEB -> $TAG 
 # 1) Node-Dateien am Pin (nur lesen, git archive; nie im Node-Repo auschecken).
 rm -rf "$CTX"; mkdir -p "$CTX/node" "$CTX/bins"
 git -C "$NODE_REPO" archive "$NODE_REF" dvhub/public dvhub/hersteller dvhub/config.example.json \
-  dvhub/eebus/go dvhub-vpn.sh dvhub-modbus-redirect.sh docker/dvhub-healthcheck.sh LICENSE.md THIRD-PARTY-LICENSES.md \
+  dvhub/eebus/go dvhub-vpn.sh dvhub-modbus-redirect.sh docker/dvhub-healthcheck.sh LICENSE.md LICENSE-ECL-1.0.md THIRD-PARTY-LICENSES.md \
   | tar -x -C "$CTX/node"
 # Herstellerprofile nur in 1.1 (packaging/hersteller/, z. B. FoxESS mit Akku-Steuerung) neben die des Node-Stands, mit Hash-Eintrag.
 python3 -I scripts/profile-einhaengen.py "$CTX/node/dvhub/hersteller"

@@ -18,6 +18,7 @@
 
 # Lizenztexte gehören ins Image — package.json verweist auf ../LICENSE.md.
 !LICENSE.md
+!LICENSE-ECL-1.0.md
 !THIRD-PARTY-LICENSES.md
 
 # --- innerhalb von dvhub/ wieder aussortieren -------------------------------

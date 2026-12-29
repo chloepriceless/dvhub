@@ -2,8 +2,8 @@
 
 > Attributionsdatei für DVhub. Stand: 2026-06-19 · DVhub-Version 1.0.0
 
-DVhub selbst steht unter der **Energy Community License (ECL-1.0)** — siehe
-[`LICENSE.md`](LICENSE.md). Diese Datei erfüllt die **Attributionspflicht** der
+DVhub selbst steht ab Version 1.1.1 unter der **DVhub Community License (DVCL-1.0)** — siehe
+[`LICENSE.md`](LICENSE.md); bis 1.1.0 galt die [ECL-1.0](LICENSE-ECL-1.0.md). Diese Datei erfüllt die **Attributionspflicht** der
 darin verwendeten Software Dritter: jede der unten gelisteten Komponenten verlangt
 bei Weitergabe, dass ihr Copyright-Hinweis und Lizenztext mitgeliefert werden.
 
@@ -15,6 +15,15 @@ Weitergabe — auch als Closed-Source-Produkt — zulässig, ohne dass DVhub-eig
 Quellcode offengelegt werden muss. Einzige Pflicht: diese Attributionsdatei
 mitliefern. Hinweise zu copyleft-lizenzierter *Systemsoftware* (OpenVPN,
 WireGuard, strongSwan) und zur Timescale License siehe Abschnitt 4.
+
+## Beiträge, die unter der ECL-1.0 bleiben
+
+Diese Beiträge wurden unter der Energy Community License ECL-1.0 eingebracht und bleiben unter [`LICENSE-ECL-1.0.md`](LICENSE-ECL-1.0.md), bis
+die Beitragenden etwas anderem zustimmen oder die Stellen ersetzt sind:
+
+- **elschman** ([Pull Request #22](https://github.com/chloepriceless/dvhub/pull/22)): Teile von `dvhub/public/settings.js`
+- **meintechblog** ([Pull Request #1](https://github.com/chloepriceless/dvhub/pull/1)): Teile von `dvhub/history-import.js` und deren
+  Übertragung nach Rust in `crates/dvhub-history/src/history_import.rs`
 
 ## Übersicht — npm-Abhängigkeiten
 

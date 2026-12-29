@@ -23,7 +23,7 @@ Der Planer OHMRAKEL (Rust-Port des EOS-Optimierers) läuft im DVhub-Prozess, nic
 > Der letzte Stand von 1.0.x ist der Tag [`v1.0.12`](https://github.com/chloepriceless/dvhub/tree/v1.0.12).
 
 > [!IMPORTANT]
-> **Free & Pro — DVhub ist Source Available unter der [Energy Community License (ECL-1.0)](LICENSE.md).**
+> **Free & Pro — DVhub ist Source Available unter der [DVhub Community License (DVCL-1.0)](LICENSE.md).**
 > **DVhub Free** kostet nichts und läuft selbst gehostet. Die **Pro-Funktionen** schaltest du mit einem
 > Lizenzschlüssel frei — einmalig gekauft (Pro S/M/L) oder im Jahresabo (Pro XS/XL/XXL, 1 Seat = 1 kWp).
 >
@@ -52,7 +52,7 @@ Der Planer OHMRAKEL (Rust-Port des EOS-Optimierers) läuft im DVhub-Prozess, nic
 | **Getestet mit** | LUOX Energy · Victron Ekrano-GX / Cerbo-GX · Fronius AC-PV |
 | **Plattform** | Linux mit systemd: Debian-Paket für arm64 (z. B. Raspberry Pi) und amd64 (64-Bit-PCs mit Intel oder AMD), Release-Paket auch für armhf (armv7) · Docker (Compose) |
 | **Laufzeit** | ein Rust-Programm (statisch gebaut, kein Node, kein Python); Datenbank PostgreSQL/TimescaleDB |
-| **Lizenz** | Energy Community License (ECL-1.0) · Pro per Lizenzschlüssel · [Drittlizenzen](THIRD-PARTY-LICENSES.md), für 1.1 zusätzlich [`packaging/THIRD-PARTY-1.1.md`](packaging/THIRD-PARTY-1.1.md) |
+| **Lizenz** | DVhub Community License (DVCL-1.0) · Pro per Lizenzschlüssel · [Drittlizenzen](THIRD-PARTY-LICENSES.md), für 1.1 zusätzlich [`packaging/THIRD-PARTY-1.1.md`](packaging/THIRD-PARTY-1.1.md) |
 
 ---
 
@@ -60,6 +60,8 @@ Der Planer OHMRAKEL (Rust-Port des EOS-Optimierers) läuft im DVhub-Prozess, nic
 
 ### Neu in 1.1.1
 
+- **Neue Lizenz:** DVhub Community License (DVCL-1.0). Der Quelltext bleibt offen und DVhub Free kostenlos. Neu ist, dass die Lizenzprüfung nicht
+  entfernt oder umgangen werden darf. Versionen bis 1.1.0 bleiben unter der ECL-1.0.
 - **Sicherheit:** EEBUS-Hilfsprogramm mit aktuellem Go; heikle Funktionen fragen auch im Heimnetz nach dem API-Token.
 - **Strompreis:** Aufschlag in Prozent auf den Börsenpreis und eine einstellbare feste Einspeisevergütung mit „gilt ab“.
 - **Leitstand:** Vorschau über 24 bis 120 Stunden wählbar.
@@ -328,7 +330,7 @@ Hersteller wählen, Adresse der Anlage eintragen, fertig.
 
 ## Funktionsumfang
 
-Funktionen ohne Kennzeichnung sind in der freien **ECL-1.0**-Edition ohne Lizenzschlüssel nutzbar. Was einen
+Funktionen ohne Kennzeichnung sind in **DVhub Free** ohne Lizenzschlüssel nutzbar. Was einen
 Lizenzschlüssel braucht, ist mit *(DVhub Pro)* markiert und steht gesammelt unter [DVhub Pro](#dvhub-pro).
 
 ### Direktvermarktung &amp; Steuerung
@@ -378,13 +380,15 @@ Lizenzschlüssel braucht, ist mit *(DVhub Pro)* markiert und steht gesammelt unt
 
 ## DVhub Pro
 
-DVhub ist vollständig unter der ECL-1.0 nutzbar. Ausgewählte Funktionen hängen an einer optionalen
+**DVhub Free** kannst du ohne Lizenzschlüssel und ohne Zeitlimit nutzen. Ausgewählte Funktionen brauchen eine
 **DVhub-Pro-Lizenz**. Sie werden **serverseitig** durchgesetzt, nicht nur in der Oberfläche versteckt, und gelten
 **netzwerkunabhängig**: Auch im eigenen LAN sind sie ohne aktive Lizenz aus. Der LAN-Bypass betrifft nur die
 API-Token-Anmeldung.
 
 > DVhub entsteht in meiner Freizeit. Der Quelltext ist offen, und das soll so bleiben. Mit einer Pro-Lizenz hilfst du mit,
 > dass ich weiter daran arbeiten kann. Bitte umgeh die Lizenzprüfung nicht, das ist nur fair.
+
+Verbindlich ist die [Lizenz](LICENSE.md): Sie verbietet, die Lizenzprüfung zu entfernen oder zu umgehen.
 
 ### Was ist Pro?
 
@@ -594,30 +598,32 @@ in [`docs/abweichungen/`](docs/abweichungen/).
 
 ## Lizenz
 
-DVhub steht unter der **Energy Community License (ECL-1.0)** — siehe
-[`LICENSE.md`](LICENSE.md). Ziel der Lizenz ist es, die Energie-Community zu
-unterstützen und gleichzeitig den kommerziellen Weiterverkauf der Software zu
-verhindern.
+DVhub steht ab Version 1.1.1 unter der **DVhub Community License (DVCL-1.0)**, siehe [`LICENSE.md`](LICENSE.md). Versionen bis
+einschließlich 1.1.0 bleiben unter der [ECL-1.0](LICENSE-ECL-1.0.md). Die Lizenz soll die Energie-Community
+unterstützen und den Weiterverkauf der Software verhindern. Einzelne Teile haben eine eigene Lizenz:
+`crates/eos-genetic` und `crates/eos-ohmrakel` (Apache-2.0), `crates/dvhub-highs` (MIT).
 
 ### Erlaubt
 
 - Betrieb von Energieanlagen mit dieser Software, inkl. Einnahmen aus der Energieerzeugung
-- Beauftragung von Dienstleistern für Installation, Konfiguration oder Administration
-- Studium, Modifikation, Forks und Weitergabe modifizierter Versionen
+- Bezahlte Dienstleistungen, zum Beispiel durch Elektriker: Installation, Konfiguration, Wartung und Support
+- Quelltext lesen und ändern, Forks anlegen und Versionen kostenlos weitergeben
 
-### Nicht erlaubt (ohne kommerzielle Lizenz)
+### Nicht erlaubt (ohne unsere schriftliche Erlaubnis)
 
 - Verkauf der Software selbst oder abgeleiteter Versionen
-- Verkauf von Hardware mit vorinstallierter Software
-- kommerzielle SaaS-Angebote auf Basis dieser Software
-- Bündelung der Software in kommerziellen Produkten
+- Verkauf von Hardware, auf der die Software vorinstalliert ist
+- bezahltes Hosting über den reinen Infrastrukturkosten
+- Weitergabe als einer der Hauptbestandteile eines kommerziellen Produkts
+- die Lizenzprüfung entfernen, abschalten oder umgehen, auch privat und in Forks
+- Pro-Funktionen ohne gültige Lizenz freischalten oder dafür Schlüssel, Patches oder Anleitungen weitergeben
 
 Wer die Software in ein kommerzielles Produkt integrieren möchte, fordert eine
-**kommerzielle Lizenz** an — siehe [`COMMERCIAL_LICENSE.md`](COMMERCIAL_LICENSE.md).
+**kommerzielle Lizenz** an, siehe [`COMMERCIAL_LICENSE.md`](COMMERCIAL_LICENSE.md).
 
-> **DVhub Pro** (Lizenzschlüssel) und die **ECL-1.0** sind zwei verschiedene Dinge:
-> Pro schaltet einzelne Komfort-Features frei (siehe [DVhub Pro](#dvhub-pro)), die
-> ECL-1.0 regelt die rechtliche Nutzung der gesamten Software.
+> **DVhub Pro** (Lizenzschlüssel) und die **DVCL-1.0** sind zwei verschiedene Dinge: Pro schaltet einzelne
+> Funktionen frei (siehe [DVhub Pro](#dvhub-pro)), die DVCL-1.0 regelt die Nutzung der gesamten Software.
+> Diese Übersicht ist nur eine Kurzfassung, verbindlich ist [`LICENSE.md`](LICENSE.md).
 
 ### Drittanbieter-Software
 

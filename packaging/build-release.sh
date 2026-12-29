@@ -58,7 +58,7 @@ for a in ${ARCHS//,/ }; do
   T=$(mktemp -d "${TMPDIR:-/tmp}/dvhub-rel.XXXXXX"); R="$T/r"; mkdir -p "$R"
   git -C "$NODE_REPO" archive "$NODE_REF" dvhub/public dvhub/hersteller dvhub/config.example.json dvhub-release.cjs \
     dvhub-vpn.sh dvhub-modbus-redirect.sh dvhub-apt.sh dvhub-setcap.sh dvhub-support-tunnel.sh \
-    release-keys/allowed_signers LICENSE.md COMMERCIAL_LICENSE.md THIRD-PARTY-LICENSES.md | tar -x -C "$R"
+    release-keys/allowed_signers LICENSE.md LICENSE-ECL-1.0.md COMMERCIAL_LICENSE.md THIRD-PARTY-LICENSES.md | tar -x -C "$R"
   python3 -I scripts/profile-einhaengen.py "$R/dvhub/hersteller" >/dev/null   # Profile nur in 1.1 (packaging/hersteller/), mit Hash-Eintrag
   python3 -I scripts/ui-einhaengen.py "$R/dvhub/public"   # 1.1-Ergänzungen der Oberfläche (ui-1.1/), bricht laut ab
   install -m 0644 packaging/THIRD-PARTY-1.1.md "$R/THIRD-PARTY-1.1.md"   # Hinweise Dritter für 1.1 (Rust, pvlib-Tabellen)

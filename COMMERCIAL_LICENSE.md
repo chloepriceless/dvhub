@@ -1,6 +1,6 @@
 # Commercial Licensing
 
-This project is primarily distributed under the **Energy Community License (ECL-1.0)**.
+This project is primarily distributed under the **DVhub Community License (DVCL-1.0)**.
 
 The goal of this license is to support the energy community while preventing
 commercial reselling of the software.
@@ -11,13 +11,12 @@ However, commercial licenses are available.
 
 ## When you need a commercial license
 
-You must request a commercial license if you want to:
+You need our written permission if you want to:
 
-* sell the software as a product
+* sell the software or versions based on it as a product
 * sell hardware devices with the software preinstalled
-* bundle the software in commercial energy products
-* offer paid SaaS services based on this software
-* integrate the software into a proprietary commercial system
+* redistribute the software as a primary component of a commercial product, bundle or appliance
+* offer the software as a paid hosted service for more than the infrastructure costs
 
 ---
 

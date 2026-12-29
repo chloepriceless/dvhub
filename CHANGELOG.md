@@ -13,6 +13,7 @@ verweist hierher.
 ## [1.1.1] - UNVERÖFFENTLICHT
 
 ### Bitte vor dem Update lesen
+- **Neue Lizenz:** Die Pro-Prüfung darf nicht entfernt oder umgangen werden. Text: github.com/chloepriceless/dvhub/blob/v1.1.1/LICENSE.md
 - **VPN zum Direktvermarkter:** Profile mit eigenen Skripten (`leftupdown`) oder `include` werden abgeschaltet. Bitte vorher ein Profil ohne diese Zeilen hochladen.
 - **Heikle Funktionen** wie Sicherung mit Zugangsdaten oder VPN-Profil hochladen fragen jetzt auch zu Hause nach dem API-Token deiner Box.
 - **Standard-Ladestrom prüfen:** Frühere Versionen haben beim Speichern ungefragt 100 A eingetragen.
