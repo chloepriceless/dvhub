@@ -98,6 +98,7 @@ pub fn setup_state_payload(ctx: &Ctx) -> Value {
         "configBroken": cur.broken,
         "brokenCopy": cur.broken_copy_path.as_deref().map_or(Value::Null, basename),
         "manufacturer": manufacturer,
+        "chooseManufacturer": choose_manufacturer(&cur),
         "manufacturers": config_routes::list_manufacturer_profiles(ctx),
         "betaHint": config_routes::BETA_HINT,
         "victronHost": real_host,
@@ -131,10 +132,21 @@ async fn complete(req: Request, ctx: Ctx) -> Response {
     complete_setup(&ctx, &body, &actor, show_token).await
 }
 
-/// `mqtt(s)://` oder `ws(s)://` mit Rechnername (wie public/connection-setup.js).
+/// Hersteller und MQTT-Felder gibt es nur bei echter Ersteinrichtung (#59): keine config.json, noch nie abgeschlossen oder
+/// Datei kein JSON. Eine fertige Box, die nur ihr Profil verloren hat, richtet sich wie bisher ein.
+fn choose_manufacturer(cur: &dvhub_config::LoadedConfig) -> bool {
+    !cur.exists
+        || (cur.valid && cur.persisted_config.get("setupCompleted") == Some(&json!(false)))
+        || dvhub_config::load::is_config_file_broken(&cur.path)
+}
+
+/// `mqtt(s)://` oder `ws(s)://` mit Rechnername und Port ab 1 (Regel wie connection-setup.js).
 fn is_broker_url(raw: &str) -> bool {
-    !raw.chars().any(dvhub_config::js::is_js_space)
-        && crate::wurl::parse(raw).is_some_and(|u| matches!(u.scheme.as_str(), "mqtt" | "mqtts" | "ws" | "wss") && !u.hostname.is_empty())
+    // wurl ergänzt bei ws(s) das fehlende //, der Transport nicht.
+    raw.contains("://")
+        && !raw.chars().any(dvhub_config::js::is_js_space)
+        && crate::wurl::parse(raw)
+            .is_some_and(|u| matches!(u.scheme.as_str(), "mqtt" | "mqtts" | "ws" | "wss") && !u.hostname.is_empty() && u.port != "0")
 }
 
 /// `completeSetup(req, res, body)`.
@@ -147,6 +159,10 @@ async fn complete_setup_locked(ctx: &Ctx, body: &Value, actor: &Value, show_toke
     let empty = Map::new();
     let input = body.as_object().unwrap_or(&empty);
     let text = |k: &str| input.get(k).and_then(Value::as_str).map(|s| dvhub_config::js::trim(s).to_string()).unwrap_or_default();
+    let choose = choose_manufacturer(&ctx.config.current());
+    if !choose && ["manufacturer", "mqttBroker", "topicPrefix"].iter().any(|k| input.contains_key(*k)) {
+        return json(StatusCode::FORBIDDEN, &json!({ "ok": false, "error": "first_setup_only" }));
+    }
     // Issue #59: `manufacturer` ist neu und freiwillig. Ohne Angabe gilt wie bisher der eingestellte Hersteller (sonst Victron)
     // und `victronHost` ist Pflicht.
     let chosen = text("manufacturer");
@@ -157,8 +173,13 @@ async fn complete_setup_locked(ctx: &Ctx, body: &Value, actor: &Value, show_toke
     }
     // Welche Felder ein Profil hat: wie public/connection-setup.js.
     let own_address = chosen != "dvhub-mqtt";
-    let broker = if matches!(chosen.as_str(), "bridge-mqtt" | "dvhub-mqtt") { text("mqttBroker") } else { String::new() };
-    let topic_prefix = if chosen == "dvhub-mqtt" { text("topicPrefix") } else { String::new() };
+    let has_broker = matches!(chosen.as_str(), "bridge-mqtt" | "dvhub-mqtt");
+    let has_topic = chosen == "dvhub-mqtt";
+    let broker = if has_broker { text("mqttBroker") } else { String::new() };
+    let topic_prefix = if has_topic { text("topicPrefix") } else { String::new() };
+    if topic_prefix.contains(['#', '+', '\0']) {
+        return json(StatusCode::BAD_REQUEST, &json!({ "ok": false, "error": "invalid_topic_prefix" }));
+    }
     if !broker.is_empty() && !is_broker_url(&broker) {
         return json(StatusCode::BAD_REQUEST, &json!({ "ok": false, "error": "invalid_mqtt_broker" }));
     }
@@ -203,8 +224,15 @@ async fn complete_setup_locked(ctx: &Ctx, body: &Value, actor: &Value, show_toke
         if !raw_host.is_empty() {
             v.insert("host".into(), Value::String(raw_host));
         }
-        for (key, value) in [("broker", broker), ("topicPrefix", topic_prefix)] {
+        // Sichtbare Felder gelten: leer heißt entfernen. Nicht sichtbare bleiben.
+        for (key, visible, value) in [("broker", has_broker, broker), ("topicPrefix", has_topic, topic_prefix)] {
+            if !visible {
+                continue;
+            }
             if value.is_empty() {
+                if let Some(mqtt) = v.get_mut("mqtt").and_then(Value::as_object_mut) {
+                    mqtt.remove(key);
+                }
                 continue;
             }
             let mqtt = v.entry("mqtt").or_insert_with(|| json!({}));
@@ -229,6 +257,15 @@ async fn complete_setup_locked(ctx: &Ctx, body: &Value, actor: &Value, show_toke
         }
     }
     m.insert("setupCompleted".into(), json!(true));
+    if !chosen.is_empty() {
+        // Alte Zugangsdaten gehen nie an ein neues Ziel (wie integrations_routes).
+        let current = ctx.config.current().raw_config.clone();
+        let kept = crate::config_redaction::unchanged_secret_paths(&next, &current);
+        let dropped = crate::config_redaction::drop_secrets_for_changed_targets(&mut next, &current, &kept);
+        if !dropped.is_empty() {
+            push_actor(ctx, "config_secret_dropped_target_changed", json!({ "paths": dropped }), actor);
+        }
+    }
     let overwrite = input.get("confirmOverwriteBrokenConfig") == Some(&json!(true));
     let result = match config_routes::save_and_apply(ctx, next, overwrite).await {
         Ok(r) => r,

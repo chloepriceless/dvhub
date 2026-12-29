@@ -22,9 +22,11 @@ async function box(state = {}) {
     if (!els.has(id)) els.set(id, node());
     return els.get(id);
   };
+  let found;
   const apiFetch = async (path, init) => {
+    if (path.startsWith('/api/discovery')) return new Promise((r) => { found = () => r({ ok: true, json: async () => ({ systems: [{ ip: '192.0.2.5' }] }) }); });
     if (path === '/api/setup/state') {
-      return { ok: true, json: async () => ({ needsSetup: true, manufacturer: 'victron', betaHint: 'Beta: ungetestet.', manufacturers: [
+      return { ok: true, json: async () => ({ needsSetup: true, chooseManufacturer: true, manufacturer: 'victron', betaHint: 'Beta: ungetestet.', manufacturers: [
         { value: 'bridge-mqtt', label: 'MQTT-Bridge' }, { value: 'dvhub-mqtt', label: 'DVhub-MQTT' },
         { value: 'sofar', label: 'SOFAR (Beta)', beta: true }, { value: 'victron', label: 'Victron' }], ...state }) };
     }
@@ -40,7 +42,7 @@ async function box(state = {}) {
   await new Promise((r) => setImmediate(r));
   const set = (id, value) => { byId(id).value = value; (byId(id).listeners.change || byId(id).listeners.input)?.(); };
   const finish = async () => { byId('obFinish').listeners.click(); await new Promise((r) => setImmediate(r)); };
-  return { byId, set, finish, posts };
+  return { byId, set, finish, posts, found: async () => { found(); await new Promise((r) => setImmediate(r)); } };
 }
 
 test('#59: die Seite lädt den gemeinsamen Baustein', () => {
@@ -78,4 +80,22 @@ test('#59: MQTT-Profile mit Broker und Topic-Prefix, ohne Pflicht zur Anlagenadr
   c.set('obBroker', '192.168.1.5');
   await c.finish();
   assert.match(c.byId('obBrokerErr').textContent, /mqtt:\/\//);
+});
+
+test('#59: fertige Box mit verlorenem Profil — keine Herstellerwahl, gesendet wird wie bisher', async () => {
+  const b = await box({ chooseManufacturer: false, manufacturer: 'sofar.v2' });
+  assert.equal(b.byId('obVendorField').hidden, true);
+  assert.equal(b.byId('obBrokerField').hidden, true);
+  assert.equal(b.byId('obTopicField').hidden, true);
+  b.set('obHost', '192.168.1.30');
+  await b.finish();
+  assert.deepEqual(b.posts, [{ victronHost: '192.168.1.30' }]);
+});
+
+test('#59: ein spätes Suchergebnis landet nicht unter einem anderen Hersteller', async () => {
+  const b = await box();
+  b.byId('obDiscover').listeners.click();
+  b.set('obVendor', 'sofar');
+  await b.found();
+  assert.equal(b.byId('obDiscovery').children.length, 0);
 });

@@ -64,3 +64,14 @@ test('#59: ein versteckt gewordenes Adressfeld behält den geladenen Wert', () =
   s = api.updateSetupDraftValue(s, 'manufacturer', 'dvhub-mqtt');
   assert.equal(api.buildSetupConfig(s).victron.host, '192.0.2.10');
 });
+
+test('#59: Topic-Prefix ohne Platzhalter; fehlerhafte Profile sind keine gültige Wahl', () => {
+  for (const topicPrefix of ['haus/#', 'a+b', 'a\u0000b']) assert.ok(c.validate({ manufacturer: 'dvhub-mqtt', topicPrefix }).topicPrefix, topicPrefix);
+  assert.deepEqual(plain(c.validate({ manufacturer: 'dvhub-mqtt', topicPrefix: 'haus/eg' })), {});
+  const d = definition();
+  d.fields.find((x) => x.path === 'manufacturer').options.push({ value: 'sofar', label: 'SOFAR', error: 'Profil fehlt' });
+  let s = api.createSetupWizardState({ definition: d, config: { manufacturer: 'sofar', victron: { host: 'h' } }, effectiveConfig: createDefaultConfig(), meta: {} });
+  assert.equal(s.validation.summary[0]?.path, 'manufacturer');
+  s = api.updateSetupDraftValue(api.updateSetupDraftValue(s, 'manufacturer', 'dvhub-mqtt'), 'victron.mqtt.topicPrefix', 'x/#');
+  assert.equal(s.validation.summary[0]?.path, 'victron.mqtt.topicPrefix');
+});

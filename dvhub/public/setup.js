@@ -326,14 +326,16 @@ function validateSetupWizardState(state) {
   requireInteger('basics', 'httpPort', 1, 65535, 'Bitte einen gültigen Port zwischen 1 und 65535 eingeben.');
 
   const transportFields = getSetupFieldsForStep('transport', state?.definition || setupDefinition);
-  const manufacturers = setupManufacturerOptions(transportFields.find((f) => f.path === 'manufacturer')).map((o) => o.value);
+  const manufacturers = setupManufacturerOptions(transportFields.find((f) => f.path === 'manufacturer')).filter((o) => !o.error).map((o) => o.value);
   requireOption('transport', 'manufacturer', manufacturers, 'Bitte einen gültigen Hersteller wählen.');
   const broker = getPath(state?.draftConfig, 'victron.mqtt.broker', '');
   const errors = window.DVhubConnection.validate({
     manufacturer: resolveSetupManufacturer(state),
     host: resolveWizardValue(state, 'victron.host', ''),
-    broker
+    broker,
+    topicPrefix: getPath(state?.draftConfig, 'victron.mqtt.topicPrefix', '')
   });
+  if (errors.topicPrefix) pushValidationError(summary, 'transport', 'victron.mqtt.topicPrefix', errors.topicPrefix);
   if (errors.host) pushValidationError(summary, 'transport', 'victron.host', errors.host);
   // Ein unveränderter Altwert blockiert das Speichern nicht.
   if (errors.broker && broker !== getPath(state?.baseConfig, 'victron.mqtt.broker', undefined)) {

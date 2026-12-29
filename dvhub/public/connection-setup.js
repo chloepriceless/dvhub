@@ -25,9 +25,12 @@
     return 'Bitte eine Broker-Adresse wie mqtt://192.168.1.5:1883 eingeben.';
   }
 
-  /** Fehler je Feld (`host`, `broker`); leeres Objekt = gültig. */
-  function validate({ manufacturer, host, broker }) {
+  /** Fehler je Feld (`host`, `broker`, `topicPrefix`); leeres Objekt = gültig. */
+  function validate({ manufacturer, host, broker, topicPrefix }) {
     const errors = {};
+    if (visible(manufacturer, TOPIC_PREFIX) && /[#+\0]/.test(text(topicPrefix))) {
+      errors.topicPrefix = 'Das Topic-Prefix darf weder # noch + enthalten.';
+    }
     const ownBroker = visible(manufacturer, BROKER) ? text(broker) : '';
     if (ownBroker && brokerError(ownBroker)) errors.broker = brokerError(ownBroker);
     // Die Bridge nimmt die Anlagenadresse nur als Broker, wenn keiner eingetragen ist.

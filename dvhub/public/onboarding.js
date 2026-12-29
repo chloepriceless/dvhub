@@ -22,6 +22,8 @@
   const connection = window.DVhubConnection;
   let manufacturers = [];
   let betaHint = '';
+  // Hersteller und MQTT-Felder nur bei echter Ersteinrichtung (Server: chooseManufacturer).
+  let choose = false;
 
   // ── Navigation ───────────────────────────────────────────────────────
   function showStep(name) {
@@ -111,6 +113,7 @@
     byId('obVendorHint').hidden = !note;
     fieldErr('obHostErr', '');
     fieldErr('obBrokerErr', '');
+    fieldErr('obTopicErr', '');
   }
 
   function fillVendors(list, current) {
@@ -128,13 +131,14 @@
   }
 
   function checkPlant() {
-    const errors = connection.validate({ manufacturer: vendor(), host: value('obHost'), broker: value('obBroker') });
+    const errors = connection.validate({ manufacturer: vendor(), host: value('obHost'), broker: value('obBroker'), topicPrefix: value('obTopic') });
     const search = vendor() === 'victron' && errors.host ? ' Oder im Netzwerk suchen.' : '';
     fieldErr('obHostErr', errors.host ? errors.host + search : '');
     fieldErr('obBrokerErr', errors.broker || '');
+    fieldErr('obTopicErr', errors.topicPrefix || '');
     if (errors.host) byId('obHost').focus();
     else if (errors.broker) byId('obBroker').focus();
-    return !errors.host && !errors.broker;
+    return !Object.keys(errors).length;
   }
 
   // ── Prefill ──────────────────────────────────────────────────────────
@@ -149,9 +153,13 @@
         return;
       }
       if (data && data.configBroken === true) noteBrokenConfig(data.brokenCopy || null);
-      if (data) {
+      choose = data?.chooseManufacturer === true;
+      byId('obVendorField').hidden = !choose;
+      if (choose) {
         betaHint = data.betaHint || '';
         fillVendors(data.manufacturers, data.manufacturer);
+      } else {
+        showVendorFields(); // nur Victron-Adresse, wie vor #59
       }
       if (data && typeof data.victronHost === 'string' && data.victronHost) {
         byId('obHost').value = data.victronHost;
@@ -180,9 +188,10 @@
       if (!res.ok || !data || data.ok === false) {
         throw new Error((data && data.error) || String(res.status));
       }
-      renderDiscovery(Array.isArray(data.systems) ? data.systems : []);
+      // Inzwischen anderer Hersteller gewählt: Ergebnis verwerfen.
+      if (vendor() === 'victron') renderDiscovery(Array.isArray(data.systems) ? data.systems : []);
     } catch (_) {
-      list.innerHTML = '<p class="ob-disc-empty">Automatische Suche nicht möglich. Bitte die Adresse manuell eingeben.</p>';
+      if (vendor() === 'victron') list.innerHTML = '<p class="ob-disc-empty">Automatische Suche nicht möglich. Bitte die Adresse manuell eingeben.</p>';
     } finally {
       btn.classList.remove('is-loading');
       discovering = false;
@@ -229,7 +238,7 @@
     const latRaw = (byId('obLat').value || '').trim();
     const lonRaw = (byId('obLon').value || '').trim();
     const m = vendor();
-    const payload = { manufacturer: m };
+    const payload = choose ? { manufacturer: m } : {};
     for (const [key, id, path] of [['victronHost', 'obHost', 'victron.host'], ['mqttBroker', 'obBroker', 'victron.mqtt.broker'],
       ['topicPrefix', 'obTopic', 'victron.mqtt.topicPrefix']]) {
       if (connection.visible(m, path) && value(id)) payload[key] = value(id);

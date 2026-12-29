@@ -48,7 +48,7 @@
         <h1 class="ob-title">Anlage verbinden</h1>
         <p class="ob-sub">Wähle den Hersteller deiner Anlage und gib an, wo DVhub sie erreicht.</p>
 
-        <div class="ob-field">
+        <div class="ob-field" id="obVendorField" hidden>
           <label class="ob-label" for="obVendor">Hersteller</label>
           <select id="obVendor" class="ob-input"><option value="victron">Victron</option></select>
           <p class="ob-note" id="obVendorHint" role="status" hidden></p>
@@ -75,6 +75,7 @@
         <div class="ob-field" id="obTopicField" hidden>
           <label class="ob-label" for="obTopic">Topic-Prefix</label>
           <input id="obTopic" class="ob-input" type="text" autocomplete="off" spellcheck="false" placeholder="dvhub">
+          <p class="ob-err" id="obTopicErr" hidden></p>
         </div>
 
         <div class="ob-actions">
