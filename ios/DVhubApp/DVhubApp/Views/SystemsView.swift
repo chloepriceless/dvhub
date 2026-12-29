@@ -58,7 +58,7 @@ struct SystemsView: View {
                 }
             }
             if !model.systems.isEmpty {
-                Text("Entfernen löscht nur die Zugangsdaten auf diesem Gerät. Die Kopplung selbst löschst du in DVhub unter „Handy-App“.")
+                Text("Entfernen löscht nur die Zugangsdaten auf diesem Gerät. Die Kopplung selbst löschst du in DVhub unter Einstellungen → Freigaben → „Handy-App“.")
                     .font(.caption).foregroundStyle(Brand.text2)
             }
         }

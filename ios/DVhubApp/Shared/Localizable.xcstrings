@@ -3351,7 +3351,7 @@
         }
       }
     },
-    "Dieses Gerät darf nicht steuern. In DVhub unter „Handy-App“ freigeben." : {
+    "Dieses Gerät darf nicht steuern. In DVhub unter Einstellungen → Freigaben → „Handy-App“ freigeben." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -3361,12 +3361,12 @@
         }
       }
     },
-    "Dieses Gerät darf nur anzeigen. Die Freigabe zum Steuern gibst du in DVhub unter „Handy-App“." : {
+    "Dieses Gerät darf nur anzeigen. Die Freigabe zum Steuern gibst du in DVhub unter Einstellungen → Freigaben → „Handy-App“." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This device may only view. Grant permission to control in DVhub under “Handy-App”."
+            "value" : "This device may only view. Grant permission to control in DVhub under Settings → “Freigaben” (sharing) → “Handy-App”."
           }
         }
       }
@@ -3967,12 +3967,12 @@
         }
       }
     },
-    "Entfernen löscht nur die Zugangsdaten auf diesem Gerät. Die Kopplung selbst löschst du in DVhub unter „Handy-App“." : {
+    "Entfernen löscht nur die Zugangsdaten auf diesem Gerät. Die Kopplung selbst löschst du in DVhub unter Einstellungen → Freigaben → „Handy-App“." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Removing only deletes the credentials on this device. Delete the pairing itself in DVhub under “Handy-App”."
+            "value" : "Removing only deletes the credentials on this device. Delete the pairing itself in DVhub under Settings → “Freigaben” (sharing) → “Handy-App”."
           }
         }
       }

@@ -188,7 +188,7 @@ public enum ControlOutcome: Equatable, Sendable {
         case .boxError(let e):
             let text = e ?? L("unbekannt")
             return L("Die Anlage meldet einen Fehler: \(text).")
-        case .notAllowed: return L("Dieses Gerät darf nicht steuern. In DVhub unter „Handy-App“ freigeben.")
+        case .notAllowed: return L("Dieses Gerät darf nicht steuern. In DVhub unter Einstellungen → Freigaben → „Handy-App“ freigeben.")
         case .busy: return L("Gerade zu viele Anfragen. Bitte gleich noch einmal.")
         case .rejected(let status): return L("Die Anlage hat abgelehnt (HTTP \(String(status))).")
         }

@@ -197,6 +197,7 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
 - Dauert die Historie auf deiner Anlage länger, bleiben Status, Plan und E-Auto trotzdem aktuell.
 - iPhone- und Android-App beschreiben den Weg zum Koppeln richtig: Einstellungen → Reiter „Freigaben“ → „Handy-App“, dort zuerst
   „Handy-App erlauben“ einschalten und speichern (#56).
+  Auch die übrigen App-Hinweise nennen diesen Weg, und die Karte in der Weboberfläche nennt iPhone und Android.
 
 ### Updates
 - Zurück von der Testversion auf die stabile Version geht wieder, wenn du es in der Oberfläche bestätigst.

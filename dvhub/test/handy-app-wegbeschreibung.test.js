@@ -4,7 +4,7 @@
 
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 
 const read = (p) => readFileSync(new URL(`../../${p}`, import.meta.url), 'utf8');
 const settings = read('dvhub/public/settings.html');
@@ -29,4 +29,51 @@ test('#56: iPhone- und Android-App nennen denselben, richtigen Weg', () => {
   const catalog = JSON.parse(read('ios/DVhubApp/Shared/Localizable.xcstrings'));
   const en = catalog.strings[ios]?.localizations?.en?.stringUnit?.value;
   assert.match(en || '', /Freigaben.*Handy-App erlauben.*Handy koppeln/);
+});
+
+/** Alle Quelltexte der Apps (ohne Kommentarzeilen), Kotlin-Verkettungen zusammengesetzt. */
+function appSources() {
+  const out = [];
+  const walk = (dir) => {
+    for (const e of readdirSync(new URL(`../../${dir}/`, import.meta.url), { withFileTypes: true })) {
+      if (e.isDirectory()) { if (!['build', '.build', 'test', 'androidTest', 'Tests'].includes(e.name)) walk(`${dir}/${e.name}`); } else if (/\.(swift|kt)$/.test(e.name)) {
+        out.push([`${dir}/${e.name}`, join(read(`${dir}/${e.name}`).replace(/^\s*\/\/.*$/gm, ''))]);
+      }
+    }
+  };
+  walk('ios');
+  walk('android');
+  return out;
+}
+
+test('#56: jeder App-Text nennt den ganzen Weg zur Karte „Handy-App“', () => {
+  const kurz = [];
+  for (const [file, src] of appSources()) {
+    for (const m of src.matchAll(/„Handy-App“/g)) {
+      if (!/Einstellungen → (Reiter „Freigaben“|Freigaben) → $/.test(src.slice(0, m.index))) kurz.push(`${file}: ${src.slice(m.index - 40, m.index + 11)}`);
+    }
+    for (const m of src.matchAll(/"Die Handy-App ist in DVhub ausgeschaltet\.[^"]*"/g)) {
+      if (!m[0].includes('Einstellungen → Freigaben → „Handy-App“')) kurz.push(`${file}: ${m[0]}`);
+    }
+  }
+  assert.deepEqual(kurz, []);
+});
+
+test('#56: die iOS-Texte stehen mit englischer Fassung im Katalog', () => {
+  const catalogs = ['ios/DVhubApp/Shared', 'ios/DVhubLink/Sources/DVhubLink/Resources']
+    .map((d) => JSON.parse(read(`${d}/Localizable.xcstrings`)).strings);
+  let seen = 0;
+  for (const [file, src] of appSources().filter(([f]) => f.startsWith('ios/'))) {
+    for (const m of src.matchAll(/"([^"\n]*„Handy-App“[^"\n]*)"/g)) {
+      seen += 1;
+      assert.ok(catalogs.some((c) => c[m[1]]?.localizations?.en?.stringUnit?.value), `${file}: ${m[1]}`);
+    }
+  }
+  assert.ok(seen >= 6, `nur ${seen} Texte gefunden`);
+});
+
+test('#56: die Web-Karte nennt iPhone und Android', () => {
+  const card = settings.slice(settings.indexOf('>Handy-App<'), settings.indexOf('mobileLinkEnabled'));
+  assert.match(card, /iPhone/);
+  assert.match(card, /Android/);
 });
