@@ -803,7 +803,7 @@ mod tests {
             ("machine_slot_taken", "nicht an diese Box gebunden"),
             ("adopted_from_other_box", "nicht an diese Box gebunden"),
             ("capacity_exceeded", "größer, als deine Lizenz erlaubt (bis 29,5 kWp)"),
-            ("plant_exceeds_license", "größer, als deine Lizenz erlaubt (bis 29,5 kWp)"),
+            ("plant_exceeds_license", "Gemessen wurde mehr PV-Leistung, als deine Lizenz erlaubt (bis 29,5 kWp)"),
             ("<neu>", "mit deiner Lizenz gerade nicht verfügbar"),
         ] {
             let (_, _, body) = call(Some(reason), "/family", Some(BROWSER)).await;

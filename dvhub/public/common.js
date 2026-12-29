@@ -479,8 +479,13 @@
       text = subject + ' pausiert: Deine Lizenz ist nicht an diese Box gebunden.';
     } else if (reason === 'capacity_exceeded' || reason === 'plant_exceeds_license') {
       const max = Number(body.maxKwp);
-      text = subject + ' pausiert: Deine Anlage ist größer, als deine Lizenz erlaubt'
-        + (max > 0 ? ' (bis ' + max.toLocaleString('de-DE') + ' kWp).' : '.');
+      // Zu große Messwerte heißen nicht, dass die Anlage zu groß ist (oft doppelt gezählte PV).
+      const measured = reason === 'plant_exceeds_license';
+      text = subject + (measured
+        ? ' pausiert: Gemessen wurde mehr PV-Leistung, als deine Lizenz erlaubt'
+        : ' pausiert: Deine Anlage ist größer, als deine Lizenz erlaubt')
+        + (max > 0 ? ' (bis ' + max.toLocaleString('de-DE') + ' kWp).' : '.')
+        + (measured ? ' Bitte prüfe die PV-Messung oder deinen Tarif.' : '');
     }
     return { text, linkLabel: 'Zur Lizenz' };
   }

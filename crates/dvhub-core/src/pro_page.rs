@@ -26,10 +26,16 @@ fn message(body: &Value) -> (String, &'static str) {
             format!("{subject} pausiert: Deine Lizenz ist nicht an diese Box gebunden.")
         }
         "capacity_exceeded" | "plant_exceeds_license" => {
+            // Zu große Messwerte heißen nicht, dass die Anlage zu groß ist (oft doppelt gezählte PV).
+            let (was, rat) = if reason == "plant_exceeds_license" {
+                ("Gemessen wurde mehr PV-Leistung, als deine Lizenz erlaubt", " Bitte prüfe die PV-Messung oder deinen Tarif.")
+            } else {
+                ("Deine Anlage ist größer, als deine Lizenz erlaubt", "")
+            };
             // Nur Zahlen kommen in die Seite (`maxKwp` ist Zahl oder Zahltext).
             let max = body["maxKwp"].as_f64().or_else(|| body["maxKwp"].as_str().and_then(|s| s.parse().ok()));
             let bis = max.filter(|m| *m > 0.0).map(|m| format!(" (bis {} kWp)", m.to_string().replace('.', ",")));
-            format!("{subject} pausiert: Deine Anlage ist größer, als deine Lizenz erlaubt{}.", bis.unwrap_or_default())
+            format!("{subject} pausiert: {was}{}.{rat}", bis.unwrap_or_default())
         }
         _ => format!("{subject} ist mit deiner Lizenz gerade nicht verfügbar."),
     };

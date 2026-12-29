@@ -152,10 +152,11 @@
     if (sys.key !== 'victron') return sys;
     var common = window.DVhubCommon;
     var name = (common && common.vendorName) ? common.vendorName(data) : 'Victron';
+    var weg = (data && data.manufacturer === 'dvhub-mqtt') ? 'MQTT oder HTTP' : 'MQTT';
     return {
       key: sys.key, accent: sys.accent,
       label: /^Universal/.test(name) ? name : name + ' Wechselrichter',
-      category: (data && data.transport === 'mqtt') ? 'Wechselrichter · lokal (MQTT)' : sys.category,
+      category: (data && data.transport === 'mqtt') ? 'Wechselrichter · lokal (' + weg + ')' : sys.category,
       logo: name.charAt(0)
     };
   }

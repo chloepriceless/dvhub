@@ -24,6 +24,8 @@ struct SystemState {
     last_sample_at: Option<i64>,
     /// Letzte gelungene Probe (nicht gesichert: nach dem Neustart füllt sie der erste Poll).
     last_ok_at: Option<i64>,
+    /// Abfragetakt laut Quelle (`Sample::every_ms`).
+    every_ms: Option<i64>,
     uptime_started_at: i64,
     firmware: Option<String>,
     hist: VecDeque<i64>,
@@ -42,6 +44,8 @@ pub struct Sample {
     /// `Some(false)` zählt als Fehler; fehlt das Feld, nicht.
     pub success: Option<bool>,
     pub firmware: Option<String>,
+    /// Abfragetakt der Quelle, falls er länger sein kann als die üblichen Sekunden (`meterPollMs`).
+    pub every_ms: Option<i64>,
 }
 
 fn derive_status(system: &str, s: &SystemState, now: i64) -> (&'static str, &'static str) {
@@ -55,11 +59,12 @@ fn derive_status(system: &str, s: &SystemState, now: i64) -> (&'static str, &'st
         };
     }
     // Bei langem Abfragetakt (`meterPollMs`) liegt zwischen zwei Proben mehr als eine halbe Minute.
-    let warn_after = s.hist.back().map_or(0, |gap| gap * 2).max(30 * 1000);
+    let warn_after = s.every_ms.unwrap_or(0).saturating_mul(2).max(30 * 1000);
+    let err_after = warn_after.saturating_mul(2).max(5 * 60 * 1000);
     // #60: die Anlage gilt nur mit frischen Werten als online; Fehlproben halten sie nicht am Leben.
     if system == "victron" {
         let age = s.last_ok_at.map_or(i64::MAX, |ok| now - ok);
-        if age > 5 * 60 * 1000 {
+        if age > err_after {
             return ("err", "stale");
         }
         if age > warn_after {
@@ -73,7 +78,7 @@ fn derive_status(system: &str, s: &SystemState, now: i64) -> (&'static str, &'st
         return ("warn", "errors");
     }
     let age = now - last;
-    if age > 5 * 60 * 1000 {
+    if age > err_after {
         ("err", "stale")
     } else if age > warn_after {
         ("warn", "stale")
@@ -114,6 +119,9 @@ impl HealthTracker {
             s.last_sample_at = Some(now);
             if opts.success != Some(false) {
                 s.last_ok_at = Some(now);
+            }
+            if opts.every_ms.is_some() {
+                s.every_ms = opts.every_ms;
             }
             if let Some(l) = opts.latency_ms.filter(|l| l.is_finite() && *l >= 0.0) {
                 s.latency_ms.push_back(l);
@@ -200,7 +208,7 @@ impl HealthTracker {
                     .map(|t| t as i64)
                     .collect();
                 let hist: Vec<i64> = arr("sampleIntervalHistogramMs").iter().filter_map(Value::as_f64).map(|t| t as i64).collect();
-                let s = SystemState {
+                let mut s = SystemState {
                     latency_ms: lat[lat.len().saturating_sub(LATENCY_RING_CAP)..].iter().copied().collect(),
                     errors24h: errs,
                     last_sample_at: snap.get("lastSampleAt").and_then(Value::as_str).and_then(crate::server_utils::parse_iso_ms),
@@ -208,9 +216,20 @@ impl HealthTracker {
                     firmware: snap.get("firmware").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string),
                     hist: hist[hist.len().saturating_sub(HIST_RING_CAP)..].iter().copied().collect(),
                     last_ok_at: None,
+                    every_ms: None,
                 };
                 match st.iter_mut().find(|(k, _)| k == system) {
-                    Some(e) => e.1 = s,
+                    // Der gesicherte Stand kommt nach den Migrationen: Proben seit dem Start sind jünger und gehen vor.
+                    Some((_, live)) => {
+                        s.latency_ms.append(&mut live.latency_ms);
+                        s.errors24h.append(&mut live.errors24h);
+                        s.hist.append(&mut live.hist);
+                        s.last_sample_at = live.last_sample_at.or(s.last_sample_at);
+                        s.last_ok_at = live.last_ok_at;
+                        s.every_ms = live.every_ms;
+                        s.firmware = live.firmware.take().or(s.firmware);
+                        *live = s;
+                    }
                     None => st.push((system.clone(), s)),
                 }
             }
@@ -337,10 +356,43 @@ mod tests {
         assert_eq!(zustand(t0 + 5000 + 401_000), ("err".into(), "stale".into()));
         probe(true, t0 + 500_000);
         assert_eq!(zustand(t0 + 501_000).0, "ok");
-        // Langer Abfragetakt (`meterPollMs` 60 s): zwischen zwei Proben nicht veraltet, erst nach dem doppelten Abstand.
-        probe(true, t0 + 560_000);
-        assert_eq!(zustand(t0 + 619_000).0, "ok");
-        assert_eq!(zustand(t0 + 681_000), ("warn".into(), "stale".into()));
+        // Ein später Fehlversuch macht alte Werte nicht wieder frisch.
+        assert_eq!(zustand(t0 + 540_000), ("warn".into(), "stale".into()));
+        probe(false, t0 + 550_000);
+        assert_eq!(zustand(t0 + 551_000), ("warn".into(), "stale".into()));
+    }
+
+    /// Issue #60: bei langem Abfragetakt (`meterPollMs`) zählt der Takt, schon ab der ersten Probe.
+    #[test]
+    fn langer_abfragetakt_ist_nicht_veraltet() {
+        let t = HealthTracker::new();
+        let t0 = 1_765_195_200_000;
+        let zustand = |at: i64| t.snapshot(at)["victron"]["status"].as_str().unwrap_or_default().to_string();
+        let probe = |every: i64, at: i64| {
+            t.record_sample("victron", &Sample { success: Some(true), every_ms: Some(every), ..Sample::default() }, at);
+        };
+        probe(60_000, t0);
+        assert_eq!(zustand(t0 + 59_000), "ok");
+        assert_eq!(zustand(t0 + 121_000), "warn");
+        assert_eq!(zustand(t0 + 301_000), "err");
+        probe(600_000, t0 + 400_000);
+        assert_eq!(zustand(t0 + 990_000), "ok", "Takt 10 min");
+        probe(1000, t0 + 1_000_000);
+        assert_eq!(zustand(t0 + 1_031_000), "warn", "kurzer Takt: weiter 30 s");
+    }
+
+    /// Der gesicherte Stand kommt erst nach den Migrationen; Proben seit dem Start gelten weiter.
+    #[test]
+    fn gesicherter_stand_ueberschreibt_keine_frische_probe() {
+        let t0 = 1_765_195_200_000;
+        let alt = HealthTracker::new();
+        alt.record_sample("victron", &Sample { success: Some(false), ..Sample::default() }, t0 - 3_600_000);
+        let t = HealthTracker::new();
+        t.record_sample("victron", &Sample { success: Some(true), ..Sample::default() }, t0);
+        t.load_rows(&alt.persist_rows(t0 - 3_600_000), t0 + 1000);
+        let s = t.snapshot(t0 + 2000);
+        assert_eq!(s["victron"]["status"], "ok");
+        assert_eq!(s["victron"]["errors24h"], 1, "Vorgeschichte ist übernommen");
     }
 
     #[test]
@@ -348,8 +400,12 @@ mod tests {
         let t = HealthTracker::new();
         let t0 = 1_765_195_200_000;
         assert!(t.snapshot(t0).is_empty());
-        t.record_sample("victron", &Sample { latency_ms: Some(10.0), success: Some(true), firmware: Some("v3.50".into()) }, t0);
-        t.record_sample("victron", &Sample { latency_ms: Some(21.0), success: Some(false), firmware: None }, t0 + 5000);
+        t.record_sample(
+            "victron",
+            &Sample { latency_ms: Some(10.0), success: Some(true), firmware: Some("v3.50".into()), every_ms: None },
+            t0,
+        );
+        t.record_sample("victron", &Sample { latency_ms: Some(21.0), success: Some(false), firmware: None, every_ms: None }, t0 + 5000);
         t.record_sample("", &Sample::default(), t0);
         let s = t.snapshot(t0 + 6000);
         let v = &s["victron"];
