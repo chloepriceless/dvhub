@@ -4931,7 +4931,7 @@ function dbEngineCardView(j, comp) {
     } else if (apache || compOff) {
       const ed = apache ? ' (Apache-Edition)' : '';
       view.html = `<strong class="sa-text-err">TimescaleDB ${escapeHtml(j.extVersion)}${ed} — Messwerte werden nicht komprimiert${why}.</strong> ${growth}`
-        + (apache ? ' DVhub versucht bei jedem Update und Neustart, auf die Community-Edition umzustellen.' : '') + provText;
+        + (apache ? ' DVhub versucht bei jedem Update und Neustart, auf die Community-Edition umzustellen.' + provText : '');
       view.showUpgrade = !!(j.updatePending && j.binaryVersion);
     } else if (j.probeOk === false) {
       view.html = `<span class="sa-text-warn">TimescaleDB ${escapeHtml(j.extVersion)} — Live-Prüfung nicht möglich${j.probeError ? ' (' + escapeHtml(j.probeError) + ')' : ''}. Angezeigt ist der Stand der letzten Prüfung.</span>`;

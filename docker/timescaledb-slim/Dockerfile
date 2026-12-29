@@ -26,6 +26,8 @@
 #   docker buildx build --platform linux/arm64,linux/amd64 \
 #     -t bikinibottomcapital/timescaledb-slim:2.30.2-pg17 docker/timescaledb-slim
 
+# Issue #57 (timescale/timescaledb#11038): Das Abbild bringt PostgreSQL 17.11 mit und ist damit nicht betroffen. PostgreSQL hier nie
+# auf 17.12 oder neuer heben, solange TimescaleDB älter als 2.30.3 ist: Dort scheitert sonst jeder Hintergrundjob, auch die Kompression.
 ARG TS_IMAGE=timescale/timescaledb:2.30.2-pg17
 
 FROM ${TS_IMAGE} AS full

@@ -37,6 +37,8 @@ struct Db {
     vor: AtomicI64,
     /// Seit wann die Box läuft (ms): Beginn der 15-Minuten-Werte und des Protokolls.
     seit: AtomicI64,
+    /// Kompressionsjob scheitert seit Tagen, mit (TimescaleDB, server_version_num).
+    job_kaputt: Mutex<Option<(&'static str, i64)>>,
 }
 
 impl Db {
@@ -83,6 +85,20 @@ impl Sql for Db {
         if sql.ends_with("86400 AS d") {
             let d = 400 + self.vor.load(Ordering::SeqCst) / DAY;
             return Ok(Rows { rows: vec![json!({"d": d}).as_object().unwrap().clone()], row_count: 1 });
+        }
+        if let Some((ts, pg)) = *self.job_kaputt.lock().unwrap() {
+            let row = if sql.contains("alter_job") {
+                Some(json!({"job_id": 1003}))
+            } else if sql.contains("compression_enabled") {
+                Some(json!({"on": true, "policies": 1, "failing": true}))
+            } else if sql.contains("pg_extension") {
+                Some(json!({"extversion": ts, "pg": pg}))
+            } else {
+                None
+            };
+            if let Some(r) = row {
+                return Ok(Rows { rows: vec![r.as_object().unwrap().clone()], row_count: 1 });
+            }
         }
         Ok(antwort(sql, self.big_mb))
     }
@@ -184,6 +200,7 @@ impl Anlage {
                 big_mb,
                 vor: AtomicI64::new(0),
                 seit: AtomicI64::new(parse_iso_ms("2025-11-18T00:00:00Z").unwrap()),
+                job_kaputt: Mutex::default(),
             }),
             dir,
             warn: Mutex::default(),
@@ -386,4 +403,20 @@ async fn messpunkt_aus_der_zukunft_verschwindet() {
     assert_eq!(tage.last(), Some(&"2026-12-23"), "{tage:?}");
     assert!(tage.contains(&"2026-12-22"), "die echten Messpunkte bleiben: {tage:?}");
     assert!(r["growthMbPerDay"].is_number(), "{r}");
+}
+
+/// Issue #57 (timescale/timescaledb#11038): PostgreSQL 17.12 lässt jeden Hintergrundjob einer älteren TimescaleDB scheitern. Das sagt der
+/// Hinweis; ein Neuanstoß wäre zwecklos. Ist die Kombination in Ordnung, stößt die Wache den Job an, höchstens einmal am Tag.
+#[tokio::test]
+async fn gescheiterter_kompressionsjob_je_version() {
+    for (ts, pg, zu_alt) in [("2.30.2", 170_012, true), ("2.32.3", 170_012, false), ("2.30.2", 170_011, false)] {
+        let a = Anlage::neu(&format!("job-{ts}-{pg}"), &stetig(20_000, 1), "mittel", 59_788.0, 40_000, 1.0);
+        *a.hooks.db.job_kaputt.lock().unwrap() = Some((ts, pg));
+        let k = a.guard.check_compression().await;
+        a.guard.check_compression().await;
+        let anstoesse = a.hooks.db.log.lock().unwrap().iter().filter(|s| s.contains("alter_job")).count();
+        assert_eq!(anstoesse, usize::from(!zu_alt), "{ts}/{pg}");
+        assert_eq!(k["reason"], json!(if zu_alt { "timescale_too_old" } else { "job_failing" }), "{ts}/{pg}: {k}");
+        assert_eq!(k["detail"], if zu_alt { json!("TimescaleDB 2.30.2, PostgreSQL 17.12") } else { Value::Null }, "{ts}/{pg}: {k}");
+    }
 }

@@ -301,6 +301,77 @@ async fn pausierter_kompressions_job() {
     db.close();
 }
 
+/// Issue #57: Nach vielen Fehlschlägen wartet TimescaleDB lange bis zum nächsten Versuch. Die Wache zieht ihn vor, angemeldet wie im
+/// Betrieb als gewöhnliche Rolle. Gehört der Job einer anderen Rolle, bleibt es beim Hinweis.
+#[tokio::test]
+async fn gescheiterter_kompressionsjob_wird_vorgezogen() {
+    let _einzeln = EINZELN.lock().await;
+    let Some(admin) = fresh("DVHUB_TEST_PG", "sg_job").await else { return };
+    let rolle = |n: &str| format!("DROP ROLE IF EXISTS {n}; CREATE ROLE {n} LOGIN PASSWORD 'wegwerf'");
+    for n in ["sg_job_dvhub", "sg_job_fremd"] {
+        // Reste eines abgebrochenen Laufs: die Datenbank ist neu, die Rolle besitzt also nichts mehr.
+        admin.batch(&rolle(n)).await.expect("rolle");
+    }
+    admin
+        .batch("CREATE EXTENSION IF NOT EXISTS timescaledb; ALTER DATABASE sg_job OWNER TO sg_job_dvhub; ALTER SCHEMA public OWNER TO sg_job_dvhub")
+        .await
+        .expect("eigentümer");
+    let (host, port, _) = env("DVHUB_TEST_PG").unwrap();
+    let als = |user: &str| {
+        let cfg = DbConfig {
+            host: host.clone(),
+            port,
+            name: "sg_job".into(),
+            user: user.into(),
+            password: "wegwerf".into(),
+            ssl: false,
+            pool_max: Some(3),
+        };
+        PgDb::new(cfg, 3).unwrap()
+    };
+    let db = als("sg_job_dvhub");
+    seed(&db).await;
+    let job = "(SELECT job_id FROM timescaledb_information.jobs WHERE proc_name = 'policy_compression' AND hypertable_name = 'timeseries_samples')";
+    let stand = async || {
+        let q =
+            format!("SELECT next_start > now() + INTERVAL '1 day' AS spaeter FROM timescaledb_information.job_stats WHERE job_id = {job}");
+        admin.query(&q, &[]).await.unwrap().rows.first().cloned().unwrap_or_default()
+    };
+    // Ohne Hintergrunddienst: Er teilt sich 16 Arbeiter mit allen Test-Datenbanken und liefe mal sofort, mal gar nicht.
+    admin.query("SELECT _timescaledb_functions.stop_background_workers()", &[]).await.expect("Dienst anhalten");
+    let n = admin
+        .query(
+            &format!(
+                "INSERT INTO _timescaledb_internal.bgw_job_stat (job_id, last_start, last_finish, next_start, last_successful_finish,
+                 last_run_success, total_runs, total_duration, total_duration_failures, total_successes, total_failures, total_crashes,
+                 consecutive_failures, consecutive_crashes)
+               SELECT {job}, now() - INTERVAL '2 days', now() - INTERVAL '2 days', now() + INTERVAL '3 days', now() - INTERVAL '20 days',
+                 false, 60, '0', '0', 3, 57, 0, 57, 0
+               ON CONFLICT (job_id) DO UPDATE SET last_start = excluded.last_start, last_finish = excluded.last_finish,
+                 next_start = excluded.next_start, last_successful_finish = excluded.last_successful_finish, last_run_success = false"
+            ),
+            &[],
+        )
+        .await
+        .expect("nachstellen");
+    assert_eq!(n.row_count, 1, "Job hat einen Stand");
+
+    admin.batch("GRANT USAGE ON SCHEMA public TO sg_job_fremd").await.unwrap();
+    let fremd = Arc::new(Hooks { db: Some(als("sg_job_fremd")), ..Default::default() });
+    let k = StorageGuard::new(fremd.clone(), fs_mb(1000.0, 1.0, 900.0), None).check_compression().await;
+    assert_eq!(k["reason"], "job_failing", "ohne Recht am Job bleibt der Hinweis: {k}");
+    assert_eq!(stand().await["spaeter"], json!(true), "ohne Recht am Job bleibt der Termin");
+    assert!(fremd.logs.lock().unwrap().iter().any(|l| l.0 == "storage_guard_error"), "Fehlschlag steht im Protokoll");
+
+    let hooks = Arc::new(Hooks { db: Some(als("sg_job_dvhub")), ..Default::default() });
+    let g = StorageGuard::new(hooks.clone(), fs_mb(1000.0, 1.0, 900.0), None);
+    assert_eq!(g.check_compression().await["reason"], "job_failing");
+    assert_eq!(stand().await["spaeter"], json!(false), "Termin vorgezogen");
+    assert!(hooks.logs.lock().unwrap().iter().any(|l| l.0 == "storage_compression_job_restarted"));
+    db.close();
+    admin.close();
+}
+
 #[tokio::test]
 async fn profil_winzig_entfernt_rohwerte_ueber_30_tage() {
     let _einzeln = EINZELN.lock().await;

@@ -62,6 +62,16 @@ test('Karte: Community, Kompression aus (z. B. Job scheitert) → rot', () => {
   assert.match(v.meta, /Kompression: aus/);
 });
 
+test('Karte: von der Community-Edition ist nur bei der Apache-Edition die Rede (Issue #57)', () => {
+  const { dbEngineCardView } = loadSettings();
+  const provision = { result: 'apache', at: '2026-11-22T01:00:00Z', error: 'alter Stand' };
+  const comp = { ...COMP_OK, ok: false, reason: 'timescale_too_old', label: 'TimescaleDB ist zu alt für diese PostgreSQL-Version', detail: 'TimescaleDB 2.30.1, PostgreSQL 17.12' };
+  const v = dbEngineCardView({ ...TS, edition: 'timescale', extVersion: '2.30.1', binaryVersion: '2.32.3', updatePending: true, provision }, comp);
+  assert.match(v.html, /zu alt für diese PostgreSQL-Version: TimescaleDB 2\.30\.1, PostgreSQL 17\.12/);
+  assert.doesNotMatch(v.html, /Community-Edition/);
+  assert.equal(v.showUpgrade, true);
+});
+
 test('Karte: Community mit Kompression bleibt grün und nennt „Kompression an“', () => {
   const { dbEngineCardView } = loadSettings();
   const v = dbEngineCardView({ ...TS, edition: 'timescale' }, COMP_OK);

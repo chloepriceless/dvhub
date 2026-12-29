@@ -168,6 +168,10 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
 - Wächst die Datenbank wirklich schnell, warnt DVhub weiter: „bei gleichem Zuwachs voll in etwa N Tagen“. Rot wird die Meldung erst, wenn der Platz
   tatsächlich fehlt.
 - Die Aufbewahrung nach dem gewählten Speicherprofil bleibt, wie sie war (zum Beispiel 365 Tage für 5-Sekunden-Werte bei „klein“).
+- Ist die automatische Kompression mehrere Tage gescheitert, stößt DVhub sie einmal am Tag neu an. Bisher konnte der Hinweis „Datenbank ohne
+  Kompression“ noch lange stehen bleiben, obwohl die Ursache schon behoben war (#57).
+- Ist TimescaleDB zu alt für deine PostgreSQL-Version (betroffen sind PostgreSQL 16.16, 17.12 und 18.7), sagt der Hinweis das und nennt die
+  Abhilfe. Von der Umstellung auf die Community-Edition ist nur noch die Rede, wenn wirklich die Apache-Edition läuft (#57).
 - Springt die Uhr deines Geräts weit vor, löscht DVhub deine feinen Messwerte nicht mehr deshalb, weil sie plötzlich uralt aussehen. Das
   gilt jetzt auch für das Protokoll: Es wird dann nicht mehr zusammengefasst und gekürzt.
 - Wächst deine Datenbank plötzlich schnell, rechnet DVhub das ab dem vierten Tag hoch. Bis dahin warnt es wie immer, sobald wirklich wenig
