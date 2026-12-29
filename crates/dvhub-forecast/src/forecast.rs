@@ -11,7 +11,7 @@ use crate::forecast_solar::ForecastSolar;
 use crate::forecast_store::ForecastStore;
 use crate::inspector::{Inspector, LoadActuals};
 use crate::js;
-use crate::load_forecast::LoadForecast;
+use crate::load_forecast::{LoadForecast, Served};
 use crate::mqtt_weather::MqttWeather;
 use crate::open_meteo_archive::{ARCHIVE_SOURCE, backfill_observed_ghi, compute_backfill_windows};
 use crate::open_meteo_solar::OpenMeteoSolar;
@@ -20,6 +20,7 @@ use crate::pv_provider_setup::plan_pv_providers;
 use crate::pvnode_client::PvnodeClient;
 use crate::pvnode_quota::PvnodeQuota;
 use crate::solcast_client::SolcastClient;
+use crate::tz;
 use crate::vrm_forecast::{DbPointsSink, VrmForecast, VrmSiteResolver};
 use crate::weather_fetch::WeatherFetch;
 use async_trait::async_trait;
@@ -577,10 +578,41 @@ impl ForecastRuntime {
         json!({ "resolution": "1h", "slots": slots })
     }
 
+    /// `dailyTotals.*.loadKwh` (Kachel „Erwarteter Verbrauch“): die eigene Prognose, wenn sie den ganzen Kalendertag
+    /// der Anlagenzone abdeckt. Die VRM-Summe bleibt nur, wenn auch die Reihe von VRM kommt (sie enthielt z. B. altes
+    /// Autoladen); sonst gibt es keine Summe. Rückgabe: Quelle je Tag (`dvhub`, `vrm`, `null`).
+    fn own_daily_load(&self, now: i64, zone: &str, served: &Served, daily: &mut Value) -> Option<Value> {
+        let start = tz::set_local_hms(now, zone, 0, 0, 0, 0);
+        let tomorrow = tz::add_local_days(start, zone, 1);
+        let days = [("today", start, tomorrow), ("tomorrow", tomorrow, tz::add_local_days(start, zone, 2))];
+        let own = days.map(|(key, from, to)| (key, served.own_kwh(from, to), (to - from) / 3_600_000));
+        if daily.is_null() {
+            if own.iter().all(|d| d.1.is_none()) {
+                return None;
+            }
+            let blank = json!({ "pvKwh": 0, "loadKwh": 0, "pvSlots": 0, "loadSlots": 0 });
+            *daily = json!({ "today": blank.clone(), "tomorrow": blank });
+        }
+        let mut sources = json!({});
+        for (key, kwh, hours) in own {
+            let vrm = kwh.is_none() && served.from_vrm && js::number(daily[key].get("loadSlots")) > 0.0;
+            sources[key] = if vrm { json!("vrm") } else { kwh.map_or(Value::Null, |_| json!("dvhub")) };
+            if !vrm {
+                daily[key]["loadKwh"] = js::jnum(kwh.unwrap_or(0.0));
+                daily[key]["loadSlots"] = json!(kwh.map_or(0, |_| hours));
+            }
+        }
+        Some(sources)
+    }
+
     /// `buildForecastResponse()`.
     pub async fn build_forecast_response(&self) -> Value {
         let cfg = self.env.cfg();
-        let st = lock(&self.state).clone();
+        // Lastreihe und Tagessumme aus demselben Stand, bevor auf VRM gewartet wird.
+        let (st, served) = {
+            let st = lock(&self.state);
+            (st.clone(), self.load.served())
+        };
         let pv = self.pv_section(&st);
         let load = Self::load_section(&st);
         let points = |sec: &Value| -> Vec<Value> {
@@ -607,7 +639,10 @@ impl ForecastRuntime {
                 Some(json!({ "ts": t, "w": js::jnum(if w.is_nan() || w == 0.0 { 0.0 } else { w }) }))
             })
             .collect();
-        let mut daily = self.vrm.read_daily_totals().await.unwrap_or(Value::Null);
+        // PV- und Verbrauchssumme für denselben Tag, auch wenn die Abfrage über Mitternacht läuft.
+        let now = self.env.now();
+        let zone = dvhub_config::system_timezone::effective_time_zone(&cfg);
+        let mut daily = self.vrm.read_daily_totals(now, &zone).await.unwrap_or(Value::Null);
         // Die VRM-Tagessummen gehen in der Oberfläche vor und wären sonst an Nebeltagen höher als die Prognose daneben.
         for (key, f) in [("today", self.fog.day_factor(0)), ("tomorrow", self.fog.day_factor(1))] {
             if f < 1.0
@@ -616,6 +651,8 @@ impl ForecastRuntime {
                 *kwh = js::jnum(js::number(Some(kwh)) * f);
             }
         }
+
+        let load_sources = self.own_daily_load(now, &zone, &served, &mut daily);
 
         let mut actual: Vec<Value> = Vec::new();
         let mut past: Vec<Value> = Vec::new();
@@ -700,6 +737,9 @@ impl ForecastRuntime {
             "consumption": consumption,
             "vrmSolar": cap(vrm_solar, "w"),
         });
+        if let Some(s) = load_sources {
+            resp["meta"]["dailyLoadSource"] = s;
+        }
         if let Some(f) = self.fog.status() {
             resp["meta"]["nebel"] = f;
         }

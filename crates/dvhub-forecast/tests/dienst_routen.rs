@@ -5,14 +5,15 @@
 mod support;
 use axum::body::to_bytes;
 use dvhub_core::{Ctx, FakeClock, Paths};
-use dvhub_forecast::env::{Env, lock};
+use dvhub_forecast::env::{Env, SharedState, lock};
 use dvhub_forecast::fetch::{FetchError, Response as FResponse, ScriptedFetch};
 use dvhub_forecast::forecast::{ForecastRuntime, Hooks, cap_kwp, install, past_forecast};
 use dvhub_forecast::routes::{ProviderRateLimit, backfill_date, nowcast_days, parse_int};
-use dvhub_forecast::sql::{DbResult, Rows, Sql};
+use dvhub_forecast::sql::{DbError, DbResult, Rows, Sql};
 use dvhub_forecast::vrm_forecast::NumericSiteOnly;
 use http::{Method, StatusCode};
 use serde_json::{Value, json};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 use support::*;
 
@@ -679,4 +680,209 @@ fn protokoll_stufe_aus_dem_namen_wie_node() {
     let (c, _) = ctx(json!({}));
     dvhub_forecast::env::Env::from_ctx(&c).log("x_error", json!({}));
     assert_eq!(c.events.recent(1)[0].severity, Severity::Error);
+}
+
+/// Verbrauch „heute/morgen“ (Kachel im Leitstand): nur was in diesem Prozess als eigene Prognose ausgeliefert wurde; die
+/// VRM-Summe nur, wenn VRM auch die Reihe liefert.
+struct Anlage {
+    sql: FnSql,
+    fail: Arc<AtomicBool>,
+    /// Was während der Nachtkorrektur als Lastreihe veröffentlicht ist.
+    spy: Spy,
+    uhr: Arc<AtomicI64>,
+    /// Die Uhr springt während der Abfrage der VRM-Tagessummen hierher (0 = nicht).
+    sprung: Arc<AtomicI64>,
+}
+
+type Spy = Arc<Mutex<(Option<SharedState>, Vec<Value>)>>;
+
+#[async_trait::async_trait]
+impl Sql for Anlage {
+    async fn query(&self, sql: &str, p: &[Value]) -> DbResult<Rows> {
+        if self.fail.load(Ordering::SeqCst) && sql.contains("day_of_week") {
+            return Err(DbError::msg("weg"));
+        }
+        if sql.contains("night_date") {
+            let mut spy = self.spy.lock().unwrap();
+            if let Some(state) = spy.0.clone() {
+                spy.1.push(lock(&state)["load"]["data"].clone());
+            }
+        }
+        let t = self.sprung.load(Ordering::SeqCst);
+        if t != 0 && sql.contains("GROUP BY") && sql.contains("vrm_forecasts") {
+            self.uhr.store(t, Ordering::SeqCst);
+        }
+        self.sql.query(sql, p).await
+    }
+    async fn batch(&self, sql: &str) -> DbResult<()> {
+        self.sql.batch(sql).await
+    }
+}
+
+struct Lauf {
+    rt: Arc<ForecastRuntime>,
+    uhr: Arc<AtomicI64>,
+    fail: Arc<AtomicBool>,
+    spy: Spy,
+    sprung: Arc<AtomicI64>,
+}
+
+impl Lauf {
+    /// `history`: Messwerte für eine eigene Prognose; `vrm`: VRM eingerichtet; `night_w`: gemessene Nachtlast.
+    async fn neu(cfg: Value, history: bool, vrm: bool, night_w: Option<f64>) -> Self {
+        let mut cfg = cfg;
+        if vrm {
+            cfg["telemetry"] = json!({ "historyImport": { "enabled": true, "vrmPortalId": "1", "vrmToken": "tok" } });
+        }
+        let fail = Arc::new(AtomicBool::new(false));
+        let f = move |sql: &str| {
+            if sql.contains("FROM vrm_forecasts") && sql.contains("GROUP BY") {
+                let day = |d: &str, kwh: f64| json!({ "forecast_type": "consumption", "day_local": d, "kwh": kwh, "slots": 24 });
+                return vec![day("2026-12-08", 64.6), day("2026-12-09", 70.2)];
+            }
+            if sql.contains("FROM vrm_forecasts") && vrm {
+                return vec![json!({ "ts_utc": dvhub_forecast::js::iso(MITTERNACHT), "value_w": 2500 })];
+            }
+            if sql.contains("day_of_week") && history {
+                return (0..7 * 24)
+                    .map(|i| json!({ "day_of_week": i / 24, "hour_of_day": i % 24, "avg_power_w": 1000 + i % 24, "sample_count": 8 }))
+                    .collect();
+            }
+            if sql.contains("night_date") {
+                let Some(w) = night_w else { return Vec::new() };
+                return [22, 23, 0, 1, 2, 3, 4, 5]
+                    .iter()
+                    .flat_map(|h| {
+                        ["2026-12-05", "2026-12-06", "2026-12-07"]
+                            .map(|d| json!({ "night_date": d, "h": h, "series_key": "load_power_w", "avg_w": w, "n": 4 }))
+                    })
+                    .collect();
+            }
+            if sql.contains("FROM load_forecasts") {
+                // Ältere Läufe in der Datenbank zählen nicht.
+                return (0..18)
+                    .map(|h| {
+                        json!({ "ts_utc": dvhub_forecast::js::iso(MITTERNACHT + h * 3_600_000), "power_w": 500, "model": "sql_weekday" })
+                    })
+                    .collect();
+            }
+            Vec::new()
+        };
+        let uhr = Arc::new(AtomicI64::new(NOW));
+        let (spy, sprung): (Spy, _) = (Spy::default(), Arc::new(AtomicI64::new(0)));
+        let db: Arc<dyn Sql> = Arc::new(Anlage {
+            sql: FnSql { f: Box::new(f), calls: Mutex::new(Vec::new()) },
+            fail: fail.clone(),
+            spy: spy.clone(),
+            uhr: uhr.clone(),
+            sprung: sprung.clone(),
+        });
+        let (mut env, _) = test_env(cfg, NOW);
+        let u = uhr.clone();
+        env.now = Arc::new(move || u.load(Ordering::SeqCst));
+        let pool = db.clone();
+        let rt = ForecastRuntime::new(
+            env,
+            Arc::new(move || Some(pool.clone())),
+            Arc::new(ScriptedFetch::new(|r, _| Err(FetchError::Network(format!("unerwartet {}", r.url))))),
+            262_144,
+            Arc::new(NumericSiteOnly),
+            Hooks::default(),
+        );
+        rt.store.ensure_schema(db).await.unwrap();
+        Self { rt, uhr, fail, spy, sprung }
+    }
+
+    async fn um(&self, t: i64) {
+        self.uhr.store(t, Ordering::SeqCst);
+        self.rt.load.run_forecast().await.unwrap();
+    }
+
+    /// Antwort „jetzt“ (`NOW`): `[heute, morgen]` als `(kWh oder None, Quelle)`.
+    async fn verbrauch(&self) -> [(Option<f64>, Value); 2] {
+        self.uhr.store(NOW, Ordering::SeqCst);
+        let r = self.rt.build_forecast_response().await;
+        ["today", "tomorrow"].map(|d| {
+            let day = &r["dailyTotals"][d];
+            let kwh = day["loadSlots"].as_f64().filter(|n| *n > 0.0).map(|_| day["loadKwh"].as_f64().unwrap());
+            (kwh, r["meta"]["dailyLoadSource"][d].clone())
+        })
+    }
+}
+
+/// 07.12.2026 23:00 UTC = Mitternacht in Berlin; `NOW` ist 18:11 Uhr am 08.12.
+const MITTERNACHT: i64 = 1_796_684_400_000;
+const VOR_MITTERNACHT: i64 = MITTERNACHT - 1_800_000;
+/// Σ(1000 + h) über 24 Stunden.
+const GANZER_TAG: f64 = 24.28;
+
+fn ohne_nachtkorrektur() -> Value {
+    let mut cfg = mock_cfg();
+    cfg["forecast"]["load"]["adaptiveNight"] = json!({ "enabled": false });
+    cfg
+}
+
+#[tokio::test]
+async fn nach_neustart_gibt_es_heute_keine_tagessumme() {
+    let a = Lauf::neu(ohne_nachtkorrektur(), true, false, None).await;
+    a.um(NOW).await;
+    assert_eq!(a.verbrauch().await, [(None, Value::Null), (Some(GANZER_TAG), json!("dvhub"))]);
+}
+
+#[tokio::test]
+async fn ganzer_tag_bleibt_auch_nach_gescheitertem_lauf() {
+    let a = Lauf::neu(ohne_nachtkorrektur(), true, false, None).await;
+    a.um(VOR_MITTERNACHT).await;
+    let voll = [(Some(GANZER_TAG), json!("dvhub")), (Some(GANZER_TAG), json!("dvhub"))];
+    assert_eq!(a.verbrauch().await, voll);
+    a.fail.store(true, Ordering::SeqCst);
+    a.um(NOW).await;
+    assert_eq!(a.verbrauch().await, voll);
+}
+
+#[tokio::test]
+async fn vrm_summe_nur_wenn_vrm_auch_die_reihe_liefert() {
+    let a = Lauf::neu(ohne_nachtkorrektur(), false, true, None).await;
+    a.um(NOW).await;
+    assert_eq!(a.verbrauch().await, [(Some(64.6), json!("vrm")), (Some(70.2), json!("vrm"))]);
+    // Standardlast (weder Messwerte noch VRM): keine Summe.
+    let b = Lauf::neu(ohne_nachtkorrektur(), false, false, None).await;
+    b.um(NOW).await;
+    assert_eq!(b.verbrauch().await, [(None, Value::Null), (None, Value::Null)]);
+}
+
+#[tokio::test]
+async fn tageslast_nimmt_die_eingestellte_zeitzone() {
+    let mut cfg = ohne_nachtkorrektur();
+    cfg["schedule"] = json!({ "timezone": "Europe/London" });
+    let a = Lauf::neu(cfg, true, false, None).await;
+    // 00:00 UTC ist in London Mitternacht, in Berlin schon 1 Uhr.
+    a.um(MITTERNACHT + 3_600_000).await;
+    assert_eq!(a.verbrauch().await[0], (Some(GANZER_TAG), json!("dvhub")));
+}
+
+#[tokio::test]
+async fn tageslast_enthaelt_die_nachtkorrektur() {
+    let a = Lauf::neu(mock_cfg(), true, false, Some(1600.0)).await;
+    a.um(VOR_MITTERNACHT).await;
+    let kwh = a.verbrauch().await[0].0.unwrap();
+    assert!(kwh > GANZER_TAG + 1.0, "{kwh}");
+}
+
+#[tokio::test]
+async fn reihe_und_tagessumme_erscheinen_erst_nach_der_nachtkorrektur() {
+    let a = Lauf::neu(mock_cfg(), true, false, Some(1600.0)).await;
+    a.spy.lock().unwrap().0 = Some(a.rt.state.clone());
+    a.um(VOR_MITTERNACHT).await;
+    let spy = a.spy.lock().unwrap();
+    assert_eq!(spy.1.len(), 1);
+    assert!(spy.1[0].as_array().is_none_or(Vec::is_empty), "unkorrigierte Reihe schon sichtbar");
+}
+
+#[tokio::test]
+async fn pv_und_verbrauch_gelten_fuer_denselben_tag_auch_ueber_mitternacht() {
+    let a = Lauf::neu(ohne_nachtkorrektur(), true, false, None).await;
+    a.um(VOR_MITTERNACHT).await;
+    a.sprung.store(NOW + 86_400_000, Ordering::SeqCst);
+    assert_eq!(a.verbrauch().await[1], (Some(GANZER_TAG), json!("dvhub")));
 }

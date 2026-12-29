@@ -11,6 +11,7 @@ use crate::load_bias_corrector::LoadBiasCorrector;
 use crate::tz;
 use async_trait::async_trait;
 use serde_json::{Map, Value, json};
+use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex};
 
 pub const LOAD_FORECAST_HOURS: f64 = 72.0;
@@ -112,6 +113,7 @@ const HOUR_SAMPLES: f64 = 4.0;
 /// So viele Stunden am Stück werden aus den Nachbarstunden gefüllt: Länger kann weggelassenes Laden nicht sein (höchstens ein
 /// Fünftel der Werte, `house_load.rs`).
 const MAX_GAP_HOURS: usize = 5;
+const HOUR_MS: i64 = 3_600_000;
 
 /// Gemessenes Lastprofil: Summe und Anzahl je Wochentag (0 = Sonntag) und Stunde, Ortszeit.
 pub struct LoadProfile([[(f64, f64); 24]; 7]);
@@ -221,6 +223,30 @@ pub trait StatsForecastLoad: Send + Sync {
     async fn call(&self, history: Vec<Value>, horizon: f64, use_mstl: bool) -> Result<Value, String>;
 }
 
+/// Was dieser Prozess ausgeliefert hat, Grundlage der Tagessumme: eigene Werte je Stunde (mit Nachtkorrektur) und ob
+/// die laufende Reihe von VRM kommt.
+#[derive(Clone, Default)]
+pub struct Served {
+    hours: BTreeMap<i64, f64>,
+    pub from_vrm: bool,
+}
+
+impl Served {
+    /// Eigener Verbrauch in kWh für `[start, end)`; `None`, sobald eine Stunde davon fehlt.
+    pub fn own_kwh(&self, start: i64, end: i64) -> Option<f64> {
+        let wh: Option<f64> = (start..end).step_by(HOUR_MS as usize).map(|h| self.hours.get(&h).copied()).sum();
+        wh.map(|wh| dvhub_types::js::math_round(wh / 10.0) / 100.0)
+    }
+}
+
+/// Herkunft einer neu eingesetzten Reihe.
+#[derive(Clone, Copy, PartialEq)]
+enum Origin {
+    Own,
+    Vrm,
+    Default,
+}
+
 pub struct LoadForecast {
     env: Env,
     db: DbFn,
@@ -231,6 +257,7 @@ pub struct LoadForecast {
     sf: Option<Arc<dyn StatsForecastLoad>>,
     corrector: LoadBiasCorrector,
     lf_state: Mutex<Value>,
+    served: Mutex<Served>,
     task: Mutex<Option<tokio::task::JoinHandle<()>>>,
     running: tokio::sync::Mutex<()>,
 }
@@ -286,6 +313,7 @@ impl LoadForecast {
             lf_state: Mutex::new(
                 json!({ "source": "unknown", "status": "ok", "consecutiveNonSfRuns": 0, "lastUpdatedAt": null, "coldStart": null }),
             ),
+            served: Mutex::default(),
             task: Mutex::new(None),
             running: tokio::sync::Mutex::new(()),
         })
@@ -307,25 +335,34 @@ impl LoadForecast {
         self.env.log("load_forecast_state", next);
     }
 
-    fn set_load(&self, slots: Vec<Value>, confidence: Value) {
-        let now = js::iso(self.env.now());
-        let mut st = lock(&self.state);
-        if let Some(l) = st.pointer_mut("/load").and_then(Value::as_object_mut) {
-            l.insert("data".into(), Value::Array(slots));
-            l.insert("lastFetchAt".into(), json!(now));
-            l.insert("confidence".into(), confidence);
-        }
+    /// Nur unter gehaltener Zustandssperre zusammen mit `/load/data` lesen, dann passen Reihe und Summe zusammen.
+    pub fn served(&self) -> Served {
+        self.served.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone()
     }
 
-    async fn correct_night_and_bump(&self) {
-        let mut data = lock(&self.state).pointer("/load/data").and_then(Value::as_array).cloned();
-        if let Some(d) = data.as_mut() {
-            self.corrector.apply_night_correction(d).await;
-            if let Some(l) = lock(&self.state).pointer_mut("/load/data") {
-                *l = Value::Array(d.clone());
+    /// Neue Reihe einsetzen: Nachtkorrektur auf der privaten Kopie, dann Reihe und gemerkte Werte unter einer Sperre
+    /// veröffentlichen, damit keine Antwort beides aus verschiedenen Ständen sieht.
+    async fn publish_load(&self, mut data: Vec<Value>, confidence: Value, origin: Origin) {
+        self.corrector.apply_night_correction(&mut data).await;
+        let slots: Vec<(i64, f64)> =
+            data.iter().filter_map(|s| Some((js::ts_of(s.get("ts_utc"))?, js::number(s.get("power_w"))))).collect();
+        {
+            let mut st = lock(&self.state);
+            if let Some(l) = st.pointer_mut("/load").and_then(Value::as_object_mut) {
+                l.insert("data".into(), Value::Array(data));
+                l.insert("lastFetchAt".into(), json!(js::iso(self.env.now())));
+                l.insert("confidence".into(), confidence);
             }
-        } else {
-            // Node: applyNightCorrection(null) → `no_slots`, ohne Fehler.
+            let mut served = self.served.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            served.from_vrm = origin == Origin::Vrm;
+            if let Some(first) = slots.iter().map(|s| s.0).min() {
+                // Ab hier gilt nur die neue Reihe; Älteres als vorgestern braucht niemand mehr.
+                served.hours.split_off(&first);
+                served.hours.retain(|t, _| *t >= first - 48 * HOUR_MS);
+                if origin == Origin::Own {
+                    served.hours.extend(slots.into_iter().filter(|s| s.1.is_finite()));
+                }
+            }
         }
         (self.bump)();
     }
@@ -445,8 +482,7 @@ impl LoadForecast {
                 }
             }
             let n = slots.len();
-            self.set_load(slots, js::jnum(confidence));
-            self.correct_night_and_bump().await;
+            self.publish_load(slots, js::jnum(confidence), Origin::Own).await;
             self.set_state("statsforecast", Value::Null);
             self.env.log("load_forecast_updated", json!({ "slots": n, "confidence": js::jnum(confidence), "source": source }));
             let me = Arc::clone(self);
@@ -467,8 +503,7 @@ impl LoadForecast {
                 cold = c;
                 hours_with_data = json!(n);
                 let len = slots.len();
-                self.set_load(slots, confidence.clone());
-                self.correct_night_and_bump().await;
+                self.publish_load(slots, confidence.clone(), if c { Origin::Default } else { Origin::Own }).await;
                 self.env.log("load_forecast_updated", json!({ "slots": len, "confidence": confidence, "coldStart": c, "model": model }));
             }
             Err(e) => self.env.log("load_forecast_error", json!({ "error": e })),
@@ -502,8 +537,7 @@ impl LoadForecast {
                         .map(|r| json!({ "ts_utc": r.get("ts_utc").cloned().unwrap_or(Value::Null), "power_w": r.get("power_w").cloned().unwrap_or(Value::Null), "confidence": 0.25 }))
                         .collect();
                     let n = slots.len();
-                    self.set_load(slots, json!(0.25));
-                    self.correct_night_and_bump().await;
+                    self.publish_load(slots, json!(0.25), Origin::Vrm).await;
                     self.env.log(
                         "load_forecast_vrm_fallback",
                         json!({ "slots": n, "reason": if has_real { "cold_start_flat" } else { "all_zero_history" } }),
