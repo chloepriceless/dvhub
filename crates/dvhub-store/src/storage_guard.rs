@@ -83,11 +83,13 @@ pub fn reason_text(r: &str) -> Option<&'static str> {
     })
 }
 
-/// timescale/timescaledb#11038 (Issue #57): PostgreSQL 15.20, 16.16, 17.12 und 18.7 lassen jeden Hintergrundjob einer älteren TimescaleDB mit
+/// timescale/timescaledb#11038 (Issue #57): PostgreSQL ab 15.20, 16.16, 17.12 und 18.7 lassen jeden Hintergrundjob einer älteren TimescaleDB mit
 /// `cannot drop portal ""` scheitern (Liste: Versionshinweise zu TimescaleDB 2.27.3). Es zählt die geladene Version
 /// (`pg_extension.extversion`), nicht das installierte Paket.
 pub fn timescale_too_old(ext: &str, server_version_num: f64) -> bool {
-    if ![150_020.0, 160_016.0, 170_012.0, 180_007.0].contains(&server_version_num) {
+    // Je Hauptversion „ab“: die auslösende Prüfung bleibt in den folgenden Fassungen.
+    let first = [150_020.0, 160_016.0, 170_012.0, 180_007.0];
+    if !first.iter().any(|f| server_version_num >= *f && server_version_num < f64::floor(f / 10_000.0 + 1.0) * 10_000.0) {
         return false;
     }
     let mut it = ext.split(['.', '-']).map_while(|x| x.parse::<u32>().ok());
@@ -112,6 +114,8 @@ pub struct Probe {
     pub usable: bool,
     pub reason: Option<&'static str>,
     pub detail: Option<String>,
+    /// Der Job meldet Fehler, aber kein fälliger Block liegt unkomprimiert.
+    pub keeps_up: bool,
 }
 
 /// Node `largestUncompressedChunkMb`.
@@ -136,7 +140,7 @@ pub async fn probe_compression(db: &dyn Sql) -> DbResult<Probe> {
         .query("SELECT extversion, current_setting('server_version_num')::int AS pg FROM pg_extension WHERE extname = 'timescaledb'", &[])
         .await?;
     let Some(ext) = ext.rows.first() else {
-        return Ok(Probe { timescale: false, edition: None, usable: false, reason: Some("no_timescaledb"), detail: None });
+        return Ok(Probe { timescale: false, edition: None, usable: false, reason: Some("no_timescaledb"), detail: None, keeps_up: false });
     };
     let edition = db
         .query("SELECT current_setting('timescaledb.license', true) AS lic", &[])
@@ -146,7 +150,7 @@ pub async fn probe_compression(db: &dyn Sql) -> DbResult<Probe> {
         .filter(|s| !s.is_empty())
         .map(str::to_string);
     if edition.as_deref() != Some("timescale") {
-        return Ok(Probe { timescale: true, edition, usable: false, reason: Some("apache"), detail: None });
+        return Ok(Probe { timescale: true, edition, usable: false, reason: Some("apache"), detail: None, keeps_up: false });
     }
     let h = db
         .query(
@@ -161,7 +165,7 @@ pub async fn probe_compression(db: &dyn Sql) -> DbResult<Probe> {
             &[],
         )
         .await?;
-    let p = |usable, reason| Ok(Probe { timescale: true, edition: edition.clone(), usable, reason, detail: None });
+    let p = |usable, reason| Ok(Probe { timescale: true, edition: edition.clone(), usable, reason, detail: None, keeps_up: false });
     let Some(h) = h.rows.first() else { return p(false, Some("no_hypertable")) };
     if h.get("on") != Some(&Value::Bool(true)) {
         return p(false, Some("not_enabled"));
@@ -170,12 +174,25 @@ pub async fn probe_compression(db: &dyn Sql) -> DbResult<Probe> {
         return p(true, Some("no_policy"));
     }
     if h.get("failing") == Some(&Value::Bool(true)) {
+        // Blöcke jenseits der eingestellten Frist, die noch offen sind (nur Katalog). Ein Tag Nachlauf, weil der Job nur etwa täglich
+        // läuft. Nicht lesbar: wie offen behandeln.
+        let open = db
+            .query(
+                "SELECT count(*) AS n FROM timescaledb_information.chunks c
+      JOIN timescaledb_information.jobs j ON j.proc_name = 'policy_compression'
+       AND j.hypertable_schema = c.hypertable_schema AND j.hypertable_name = c.hypertable_name
+      WHERE c.hypertable_name = 'timeseries_samples' AND NOT c.is_compressed
+        AND c.range_end < now() - (j.config->>'compress_after')::interval - INTERVAL '1 day'",
+                &[],
+            )
+            .await;
+        let keeps_up = open.ok().and_then(|r| num(r.scalar("n"))) == Some(0.0);
         let (version, pg) = (ext.get("extversion").and_then(Value::as_str).unwrap_or_default(), num(ext.get("pg")).unwrap_or(0.0));
         if timescale_too_old(version, pg) {
             let detail = Some(format!("TimescaleDB {version}, PostgreSQL {}.{}", (pg / 10_000.0).floor(), pg % 10_000.0));
-            return Ok(Probe { timescale: true, edition, usable: true, reason: Some("timescale_too_old"), detail });
+            return Ok(Probe { timescale: true, edition, usable: true, reason: Some("timescale_too_old"), detail, keeps_up });
         }
-        return p(true, Some("job_failing"));
+        return Ok(Probe { timescale: true, edition, usable: true, reason: Some("job_failing"), detail: None, keeps_up });
     }
     p(true, None)
 }
@@ -229,12 +246,17 @@ fn role_label(r: &str) -> String {
 }
 
 /// Node `compressionWarningText`.
-pub fn compression_warning_text(reason: &str, detail: Option<&str>, provision: Option<&Value>, container: bool) -> String {
-    let mut s = format!(
-        "Datenbank ohne Kompression: {}{}. Die Datenbank wächst dadurch um etwa 110–230 MB pro Tag statt um wenige MB und kann eine kleine Festplatte in wenigen Wochen füllen. ",
-        reason_text(reason).unwrap_or("die Messwerte werden nicht komprimiert"),
-        detail.map(|d| format!(" ({d})")).unwrap_or_default()
-    );
+pub fn compression_warning_text(reason: &str, detail: Option<&str>, provision: Option<&Value>, container: bool, keeps_up: bool) -> String {
+    let detail = detail.map(|d| format!(" ({d})")).unwrap_or_default();
+    let mut s = if keeps_up {
+        let why = if reason == "timescale_too_old" { reason_text(reason).map(|r| format!(": {r}")) } else { None };
+        format!("Die Datenbank meldet Fehler, komprimiert aber weiter{}{detail}. ", why.unwrap_or_default())
+    } else {
+        format!(
+            "Datenbank ohne Kompression: {}{detail}. Die Datenbank wächst dadurch um etwa 110–230 MB pro Tag statt um wenige MB und kann eine kleine Festplatte in wenigen Wochen füllen. ",
+            reason_text(reason).unwrap_or("die Messwerte werden nicht komprimiert")
+        )
+    };
     if reason == "job_failing" {
         s.push_str("DVhub stößt sie höchstens einmal am Tag neu an, sofern genug Platz frei ist. Bleibt dieser Hinweis länger als zwei Tage stehen, bitte den DVhub-Support kontaktieren.");
     } else if reason == "timescale_too_old" {
@@ -397,7 +419,7 @@ impl StorageGuard {
         compression_view(&s.compression)
     }
 
-    fn apply_compression_issue(&self, issue: Option<Issue>, edition: Option<String>) {
+    fn apply_compression_issue(&self, issue: Option<Issue>, edition: Option<String>, keeps_up: bool) {
         let n = self.hooks.now();
         let Some(issue) = issue else {
             let had = self.lock().compression.reason.is_some();
@@ -412,7 +434,7 @@ impl StorageGuard {
         let provision = if container { None } else { read_provision_status(self.hooks.data_dir().as_deref()) };
         self.hooks.set_warning(
             COMPRESSION_WARNING_ID,
-            Some(compression_warning_text(issue.reason, issue.detail.as_deref(), provision.as_ref(), container)),
+            Some(compression_warning_text(issue.reason, issue.detail.as_deref(), provision.as_ref(), container, keeps_up)),
             "error",
         );
         let (prev_reason, mut reported_at) = {
@@ -440,7 +462,7 @@ impl StorageGuard {
                 self.log_guard_error(&e.message);
                 if let Some(t) = tuning {
                     let ed = self.lock().compression.edition.clone();
-                    self.apply_compression_issue(Some(t), ed);
+                    self.apply_compression_issue(Some(t), ed, false);
                 }
                 return None;
             }
@@ -454,7 +476,7 @@ impl StorageGuard {
         if let Some(i) = issue.as_mut().filter(|i| i.detail.is_none()) {
             i.detail = tuning.and_then(|t| t.detail);
         }
-        self.apply_compression_issue(issue, probe.edition.clone());
+        self.apply_compression_issue(issue, probe.edition.clone(), probe.keeps_up);
         Some(probe)
     }
 
@@ -1149,7 +1171,7 @@ impl StorageGuard {
                         push_action(out, json!({"action": "compress", "chunks": n}));
                         let had = self.lock().compress_fail.take().is_some();
                         if had && self.lock().compression.reason == Some("compress_failed") {
-                            self.apply_compression_issue(None, probe.as_ref().and_then(|p| p.edition.clone()));
+                            self.apply_compression_issue(None, probe.as_ref().and_then(|p| p.edition.clone()), false);
                         }
                     }
                     Err(msg) => {
@@ -1162,6 +1184,7 @@ impl StorageGuard {
                             self.apply_compression_issue(
                                 Some(Issue { reason: "compress_failed", detail: Some(msg) }),
                                 probe.as_ref().and_then(|p| p.edition.clone()),
+                                false,
                             );
                         }
                     }
@@ -1549,12 +1572,13 @@ mod tests {
             None,
             Some(&json!({"result": "failed", "at": "2026-11-23T10:00:00Z", "error": "kaputt"})),
             false,
+            false,
         );
         assert!(t.starts_with(
             "Datenbank ohne Kompression: TimescaleDB läuft in der Apache-Edition, die keine Kompression kann. Die Datenbank wächst"
         ));
         assert!(t.contains("Der letzte Versuch am 23.11.2026 ist gescheitert: kaputt. "));
-        assert!(compression_warning_text("x", Some("d"), None, true).ends_with("(d). Die Datenbank wächst dadurch um etwa 110–230 MB pro Tag statt um wenige MB und kann eine kleine Festplatte in wenigen Wochen füllen. Bitte den DVhub-Support kontaktieren."));
+        assert!(compression_warning_text("x", Some("d"), None, true, false).ends_with("(d). Die Datenbank wächst dadurch um etwa 110–230 MB pro Tag statt um wenige MB und kann eine kleine Festplatte in wenigen Wochen füllen. Bitte den DVhub-Support kontaktieren."));
     }
 
     #[test]
@@ -1568,18 +1592,26 @@ mod tests {
             }
         }
         assert!(!timescale_too_old("2.30.2", 170_011.0));
+        // „ab“, nicht „genau“: die nächsten PostgreSQL-Fassungen haben die Prüfung auch.
+        for pg in [150_021.0, 160_017.0, 170_013.0, 180_008.0] {
+            assert!(timescale_too_old("2.30.2", pg), "{pg}");
+            assert!(!timescale_too_old("2.32.1", pg), "{pg}");
+        }
+        for pg in [150_019.0, 160_015.0, 180_006.0] {
+            assert!(!timescale_too_old("2.30.2", pg), "{pg}");
+        }
     }
 
     /// Issue #57: Von der Community-Edition ist nur die Rede, wenn die Apache-Edition läuft.
     #[test]
     fn umstellung_nur_bei_apache() {
         for r in ["job_failing", "timescale_too_old", "no_policy", "not_enabled", "compress_failed", "tuning_error", "no_timescaledb"] {
-            assert!(!compression_warning_text(r, None, None, false).contains("Community-Edition"), "{r}");
+            assert!(!compression_warning_text(r, None, None, false, false).contains("Community-Edition"), "{r}");
         }
-        let apache = compression_warning_text("apache", None, None, false);
+        let apache = compression_warning_text("apache", None, None, false, false);
         assert!(apache.contains("Community-Edition") && !apache.contains("DVhub versucht"), "1.1 stellt nicht selbst um: {apache}");
-        assert!(compression_warning_text("job_failing", None, None, true).contains("einmal am Tag neu"));
-        let t = |c| compression_warning_text("timescale_too_old", Some("TimescaleDB 2.30.2, PostgreSQL 17.12"), None, c);
+        assert!(compression_warning_text("job_failing", None, None, true, false).contains("einmal am Tag neu"));
+        let t = |c| compression_warning_text("timescale_too_old", Some("TimescaleDB 2.30.2, PostgreSQL 17.12"), None, c, false);
         assert!(t(false).contains("zu alt für diese PostgreSQL-Version (TimescaleDB 2.30.2, PostgreSQL 17.12)"), "{}", t(false));
         assert!(t(false).contains("System-Updates") && t(true).contains("Datenbank-Container"));
     }

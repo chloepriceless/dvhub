@@ -5,7 +5,7 @@
 
 use async_trait::async_trait;
 use dvhub_store::sql::{DbResult, Pool, Row, Rows, Sql, iso, parse_iso_ms};
-use dvhub_store::storage_guard::{GuardHooks, StorageGuard};
+use dvhub_store::storage_guard::{COMPRESSION_WARNING_ID, GuardHooks, StorageGuard};
 use dvhub_store::storage_mounts::{Fs, StatfsRaw};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
@@ -41,6 +41,8 @@ struct Db {
     job_kaputt: Mutex<Option<(&'static str, i64)>>,
     /// Der Neuanstoß trifft gerade keinen Job (zum Beispiel, weil er läuft).
     kein_treffer: AtomicBool,
+    /// Unkomprimierte Blöcke jenseits der Kompressionsfrist.
+    offene: AtomicI64,
 }
 
 impl Db {
@@ -87,6 +89,10 @@ impl Sql for Db {
         if sql.ends_with("86400 AS d") {
             let d = 400 + self.vor.load(Ordering::SeqCst) / DAY;
             return Ok(Rows { rows: vec![json!({"d": d}).as_object().unwrap().clone()], row_count: 1 });
+        }
+        if sql.contains("compress_after") && sql.contains("is_compressed") {
+            let n = self.offene.load(Ordering::SeqCst);
+            return Ok(Rows { rows: vec![json!({"n": n}).as_object().unwrap().clone()], row_count: 1 });
         }
         if sql.contains("alter_job") && self.kein_treffer.load(Ordering::SeqCst) {
             return Ok(Rows { rows: Vec::new(), row_count: 0 });
@@ -154,6 +160,7 @@ struct Hooks {
     stages: Mutex<Vec<String>>,
     notes: Mutex<Vec<Value>>,
     tuning: Mutex<Option<Value>>,
+    komp: Mutex<Option<String>>,
 }
 #[async_trait]
 impl GuardHooks for Hooks {
@@ -176,6 +183,9 @@ impl GuardHooks for Hooks {
         self.logs.lock().unwrap().push((e.into(), l.into()));
     }
     fn set_warning(&self, id: &str, m: Option<String>, s: &str) {
+        if id == COMPRESSION_WARNING_ID {
+            *self.komp.lock().unwrap() = m.clone();
+        }
         if id == "storage" {
             *self.warn.lock().unwrap() = m.map(|m| (m, s.to_string()));
         }
@@ -211,6 +221,7 @@ impl Anlage {
                 seit: AtomicI64::new(parse_iso_ms("2025-11-18T00:00:00Z").unwrap()),
                 job_kaputt: Mutex::default(),
                 kein_treffer: AtomicBool::new(false),
+                offene: AtomicI64::new(0),
             }),
             dir,
             warn: Mutex::default(),
@@ -218,6 +229,7 @@ impl Anlage {
             stages: Mutex::default(),
             notes: Mutex::default(),
             tuning: Mutex::default(),
+            komp: Mutex::default(),
         });
         let platte = Arc::new(Platte { total, free: AtomicI64::new(free) });
         let guard = StorageGuard::new(hooks.clone(), platte.clone(), None);
@@ -437,6 +449,22 @@ async fn gescheiterter_kompressionsjob_je_version() {
         assert_eq!(anstoesse(&a), if zu_alt { 0 } else { 2 }, "{ts}/{pg}: ohne Treffer, mit Treffer, Pause");
         assert_eq!(k["reason"], json!(if zu_alt { "timescale_too_old" } else { "job_failing" }), "{ts}/{pg}: {k}");
         assert_eq!(k["detail"], json!(if zu_alt { "TimescaleDB 2.30.2, PostgreSQL 17.12" } else { "Einrichtung gescheitert" }), "{k}");
+    }
+}
+
+/// Issue #57: Die Wachstumszahl nur, wenn wirklich fällige Blöcke offen liegen. Sonst meldet die Datenbank Fehler, komprimiert aber.
+#[tokio::test]
+async fn wachstumssatz_nur_bei_offenen_bloecken() {
+    for (ts, pg) in [("2.30.2", 170_012), ("2.32.3", 170_012)] {
+        for offen in [0, 3] {
+            let a = Anlage::neu(&format!("offen-{ts}-{offen}"), &stetig(20_000, 1), "mittel", 59_788.0, 40_000, 1.0);
+            *a.hooks.db.job_kaputt.lock().unwrap() = Some((ts, pg));
+            a.hooks.db.offene.store(offen, Ordering::SeqCst);
+            a.guard.check_compression().await;
+            let w = a.hooks.komp.lock().unwrap().clone().unwrap();
+            assert_eq!(w.contains("110–230 MB pro Tag"), offen > 0, "{ts}, {offen} offen: {w}");
+            assert_eq!(w.starts_with("Die Datenbank meldet Fehler, komprimiert aber weiter"), offen == 0, "{ts}: {w}");
+        }
     }
 }
 
