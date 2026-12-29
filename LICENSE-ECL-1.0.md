@@ -1,9 +1,9 @@
 > Diese Fassung gilt weiter für alle Versionen bis einschließlich 1.1.0, für die Entwicklungsstände vor der Umstellung und für Beiträge, die
-> nur unter der ECL-1.0 eingebracht wurden (siehe `THIRD-PARTY-LICENSES.md`, Abschnitt „Beiträge“). Sie ist nicht die „Educational Community
-> License“ (SPDX-Kürzel ECL-1.0).
+> nur unter der ECL-1.0 eingebracht wurden (siehe `THIRD-PARTY-LICENSES.md`, Abschnitt „Beiträge unter der ECL-1.0“). Sie ist nicht die „Educational Community
+> License“ (SPDX-Kürzel ECL-1.0 und ECL-2.0).
 >
 > This version continues to apply to all releases up to and including 1.1.0, to development versions before the change, and to contributions
-> made only under the ECL-1.0 (see `THIRD-PARTY-LICENSES.md`). It is not the "Educational Community License" (SPDX identifier ECL-1.0).
+> made only under the ECL-1.0 (see `THIRD-PARTY-LICENSES.md`). It is not the "Educational Community License" (SPDX identifiers ECL-1.0 and ECL-2.0).
 
 ---
 

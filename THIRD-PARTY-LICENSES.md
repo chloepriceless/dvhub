@@ -16,14 +16,16 @@ Quellcode offengelegt werden muss. Einzige Pflicht: diese Attributionsdatei
 mitliefern. Hinweise zu copyleft-lizenzierter *Systemsoftware* (OpenVPN,
 WireGuard, strongSwan) und zur Timescale License siehe Abschnitt 4.
 
-## Beiträge, die unter der ECL-1.0 bleiben
+## Beiträge unter der ECL-1.0 / Contributions under the ECL-1.0
 
-Diese Beiträge wurden unter der Energy Community License ECL-1.0 eingebracht und bleiben unter [`LICENSE-ECL-1.0.md`](LICENSE-ECL-1.0.md), bis
-die Beitragenden etwas anderem zustimmen oder die Stellen ersetzt sind:
+Diese Beiträge anderer stehen weiter unter der Energy Community License ECL-1.0 ([`LICENSE-ECL-1.0.md`](LICENSE-ECL-1.0.md)), nicht unter
+der ECL-1.1. Maßgeblich ist, was die genannten Commits eingebracht haben; das gilt auch, soweit es in geänderter oder in Rust übertragener
+Form weiterlebt. Für unsere eigenen Ergänzungen gilt die ECL-1.1.
 
-- **elschman** ([Pull Request #22](https://github.com/chloepriceless/dvhub/pull/22)): Teile von `dvhub/public/settings.js`
-- **meintechblog** ([Pull Request #1](https://github.com/chloepriceless/dvhub/pull/1)): Teile von `dvhub/history-import.js` und deren
-  Übertragung nach Rust in `crates/dvhub-history/src/history_import.rs`
+| Von | Was und wo | Commit |
+|---|---|---|
+| elschman (PR #22) | Beschriftungen aus der Konfigurationsdefinition in `dvhub/public/settings.js` | `be4aebba0` |
+| meintechblog / Hulki (PR #1) | vollständiger VRM-Nachimport in `dvhub/history-import.js`, Tests in `dvhub/test/sqlite/history-import.test.js`, übertragene Logik in `crates/dvhub-history/src/history_import.rs` | `46bf9d85a` |
 
 ## Übersicht — npm-Abhängigkeiten
 

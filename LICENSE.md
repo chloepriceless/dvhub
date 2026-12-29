@@ -120,8 +120,11 @@ instructions intended for bypassing the license check. Describing a weakness or 
 
 Third-party components, and parts of the repository that carry their own license, are governed only by that license. Examples are
 `crates/eos-genetic` and `crates/eos-ohmrakel` (Apache-2.0), `crates/dvhub-highs` (MIT), and the components listed in
-`THIRD-PARTY-LICENSES.md`. Contributions made only under
-the Energy Community License ECL-1.0 stay under `LICENSE-ECL-1.0.md`. These terms do not limit your rights under those licenses.
+`THIRD-PARTY-LICENSES.md`. These terms do not limit your rights under those licenses.
+
+The contributions by others listed in `THIRD-PARTY-LICENSES.md` under "Contributions under the ECL-1.0" are governed only by the Energy
+Community License ECL-1.0. Anyone who passes on the software together with one or more of these contributions must also include
+`LICENSE-ECL-1.0.md` and `THIRD-PARTY-LICENSES.md`.
 
 ## 10. Warranty and liability
 
@@ -263,9 +266,12 @@ Anleitung.
 ## 9. Teile unter anderen Lizenzen
 
 Für Bausteine Dritter und für Teile des Repositorys mit eigener Lizenz gilt nur deren Lizenz. Beispiele sind `crates/eos-genetic` und
-`crates/eos-ohmrakel` (Apache-2.0), `crates/dvhub-highs` (MIT) und die Bausteine in `THIRD-PARTY-LICENSES.md`. Beiträge, die nur unter der
-Energy Community License ECL-1.0 eingebracht wurden, bleiben unter `LICENSE-ECL-1.0.md`. Deine Rechte aus diesen Lizenzen schränken diese
-Bedingungen nicht ein.
+`crates/eos-ohmrakel` (Apache-2.0), `crates/dvhub-highs` (MIT) und die Bausteine in `THIRD-PARTY-LICENSES.md`. Deine Rechte aus diesen
+Lizenzen schränken diese Bedingungen nicht ein.
+
+Für die Beiträge anderer, die in `THIRD-PARTY-LICENSES.md` unter „Beiträge unter der ECL-1.0“ stehen, gilt nur die Energy Community License
+ECL-1.0. Wer die Software zusammen mit einem oder mehreren dieser Beiträge weitergibt, legt auch `LICENSE-ECL-1.0.md` und
+`THIRD-PARTY-LICENSES.md` bei.
 
 ## 10. Gewährleistung und Haftung
 

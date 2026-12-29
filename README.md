@@ -599,7 +599,8 @@ in [`docs/abweichungen/`](docs/abweichungen/).
 ## Lizenz
 
 DVhub steht ab Version 1.1.1 unter der **Energy Community License (ECL-1.1)**, siehe [`LICENSE.md`](LICENSE.md). Versionen bis
-einschließlich 1.1.0 bleiben unter der [ECL-1.0](LICENSE-ECL-1.0.md). Die Lizenz soll die Energie-Community
+einschließlich 1.1.0 bleiben unter der [ECL-1.0](LICENSE-ECL-1.0.md). Beide sind nicht die
+„Educational Community License“ (SPDX-Kürzel ECL-1.0 und ECL-2.0). Die Lizenz soll die Energie-Community
 unterstützen und den Weiterverkauf der Software verhindern. Einzelne Teile haben eine eigene Lizenz:
 `crates/eos-genetic` und `crates/eos-ohmrakel` (Apache-2.0), `crates/dvhub-highs` (MIT).
 
