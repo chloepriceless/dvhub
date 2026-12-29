@@ -1864,6 +1864,8 @@
           var link = document.createElement('a');
           link.href = '/settings.html#license';
           link.textContent = denied.linkLabel;
+          link.style.color = _aur('--accent', '#34dbff');
+          link.style.textDecoration = 'underline';
           skeleton.append(link);
         }
         // Die Fläche ist ein Flex-Kasten ohne Zeigerereignisse (.chart-skeleton).

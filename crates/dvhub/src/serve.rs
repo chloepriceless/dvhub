@@ -549,7 +549,13 @@ pub fn build_router(ctx: &Ctx, auth: Arc<dyn Authorizer>) -> anyhow::Result<(axu
     let statik = axum::Router::new().fallback(move |req: Request| {
         let public = public.clone();
         let path = req.uri().path().to_string();
-        async move { dvhub_core::statik::serve(&public, &path).await }
+        async move {
+            // `/family.html` hat eine eigene Pro-Route; andere Schreibweisen (`/family%2Ehtml`) führen nicht an ihr vorbei.
+            if dvhub_core::statik::resolve(&public, &path).is_ok_and(|(f, _)| f == public.join("family.html")) {
+                return dh::text(http::StatusCode::NOT_FOUND, "not found");
+            }
+            dvhub_core::statik::serve(&public, &path).await
+        }
     });
     Ok((table.into_router(auth, ctx.clone(), statik), n_pkg, n_ph))
 }
@@ -2167,6 +2173,28 @@ mod tests {
         assert!(!started.iter().any(|s| s.step == "web.listen"), "nach dem Signal öffnet kein Listener mehr: {started:?}");
         assert!(stopped.iter().any(|s| s.step == "langsam.stop"), "{stopped:?}");
         assert!(*frei.lock().expect("Sperre"), "Rücknahme ausgeblieben");
+    }
+
+    /// Issue #60: `/family.html` hat eine eigene Pro-Route; andere Schreibweisen desselben Pfads führen nicht an ihr vorbei.
+    #[tokio::test]
+    async fn familienseite_nur_ueber_ihre_pro_route() {
+        use tower::ServiceExt as _;
+        let dir = std::env::temp_dir().join(format!("dvhub-family-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).expect("Ordner");
+        std::fs::write(dir.join("family.html"), "SEITE").expect("Datei");
+        std::fs::write(dir.join("family.js"), "SKRIPT").expect("Datei");
+        let (router, _, _) = build_router(&ctx(dir.clone()), Arc::new(dh::LoopbackOnly)).expect("router");
+        let hole = async |uri: &str| {
+            let mut r = http::Request::builder().uri(uri).body(axum::body::Body::empty()).expect("req");
+            r.extensions_mut().insert(axum::extract::ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 5000))));
+            router.clone().oneshot(r).await.expect("antwort").status().as_u16()
+        };
+        assert_eq!(hole("/family.html").await, 403, "ohne Lizenz gesperrt");
+        for uri in ["/family%2Ehtml", "/%66amily.html", "//family.html", "/./family.html", "/assets/../family.html"] {
+            assert_eq!(hole(uri).await, 404, "{uri}");
+        }
+        assert_eq!(hole("/family.js").await, 200, "andere Dateien unverändert");
+        std::fs::remove_dir_all(&dir).expect("aufräumen");
     }
 
     /// (Stolperdraht): der Dienst `healthTracker` liest seinen Schnappschuss erst, wenn `db.ready()`

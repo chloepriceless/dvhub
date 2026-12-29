@@ -54,13 +54,15 @@ fn derive_status(system: &str, s: &SystemState, now: i64) -> (&'static str, &'st
             () => ("ok", "ok"),
         };
     }
+    // Bei langem Abfragetakt (`meterPollMs`) liegt zwischen zwei Proben mehr als eine halbe Minute.
+    let warn_after = s.hist.back().map_or(0, |gap| gap * 2).max(30 * 1000);
     // #60: die Anlage gilt nur mit frischen Werten als online; Fehlproben halten sie nicht am Leben.
     if system == "victron" {
         let age = s.last_ok_at.map_or(i64::MAX, |ok| now - ok);
         if age > 5 * 60 * 1000 {
             return ("err", "stale");
         }
-        if age > 30 * 1000 {
+        if age > warn_after {
             return ("warn", "stale");
         }
     }
@@ -73,7 +75,7 @@ fn derive_status(system: &str, s: &SystemState, now: i64) -> (&'static str, &'st
     let age = now - last;
     if age > 5 * 60 * 1000 {
         ("err", "stale")
-    } else if age > 30 * 1000 {
+    } else if age > warn_after {
         ("warn", "stale")
     } else {
         ("ok", "ok")
@@ -335,6 +337,10 @@ mod tests {
         assert_eq!(zustand(t0 + 5000 + 401_000), ("err".into(), "stale".into()));
         probe(true, t0 + 500_000);
         assert_eq!(zustand(t0 + 501_000).0, "ok");
+        // Langer Abfragetakt (`meterPollMs` 60 s): zwischen zwei Proben nicht veraltet, erst nach dem doppelten Abstand.
+        probe(true, t0 + 560_000);
+        assert_eq!(zustand(t0 + 619_000).0, "ok");
+        assert_eq!(zustand(t0 + 681_000), ("warn".into(), "stale".into()));
     }
 
     #[test]

@@ -324,7 +324,7 @@
             "label": "Strikt — nur 127.0.0.1, alles andere braucht Token"
           }
         ],
-        "help": "Offen = bisheriges Verhalten (jedes Geraet im Heimnetz darf ohne Token). Eingeschraenkt = nur lesende Dashboard-/Historie-/Prognose-Bereiche sind im LAN tokenfrei, Konfig-/Steuer-/Admin-Schreibzugriffe und die EOSdash-Konfig verlangen ein Bearer-Token. Strikt = ausser dem Geraet selbst (127.0.0.1) braucht jeder Aufruf ein Token. Bei Eingeschraenkt/Strikt: API-Token unter Verbindung setzen, sonst sperrst du dich aus."
+        "help": "Offen = bisheriges Verhalten (jedes Geraet im Heimnetz darf ohne Token). Eingeschraenkt = nur lesende Dashboard-/Historie-/Prognose-Bereiche sind im LAN tokenfrei, Konfig-/Steuer-/Admin-Schreibzugriffe verlangen ein Bearer-Token. Strikt = ausser dem Geraet selbst (127.0.0.1) braucht jeder Aufruf ein Token. Bei Eingeschraenkt/Strikt: API-Token unter Verbindung setzen, sonst sperrst du dich aus."
       },
       {
         "section": "system",
