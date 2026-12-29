@@ -355,7 +355,7 @@ impl Ds {
     fn load(io: &Io) -> Self {
         Self::parse(&io.driver_state())
     }
-    /// Speichern; `false` = nicht gespeichert (dann geht kein PUT hinaus).
+    /// Speichern; `false` = nicht gespeichert (dann geht kein neuer Befehl hinaus, nur die Rückgabe).
     fn save(&self, io: &Io) -> bool {
         io.set_driver_state(obj([
             ("backup", self.backup.as_ref().map_or(Value::Null, Backup::to_value)),
@@ -565,7 +565,15 @@ impl LgEssHttp {
         }
         ds.budget = (day_of(io.now()), n + 1);
         if !ds.save(io) {
-            return Err(not_sent("LG ESS: Zustand nicht speicherbar – nichts gesendet"));
+            if !restore {
+                return Err(not_sent("LG ESS: Zustand nicht speicherbar – nichts gesendet"));
+            }
+            // Die Rückgabe geht trotzdem hinaus, sonst liefe das Netzladen weiter. Ohne Ablage zählt aber niemand mit: dieselbe
+            // höchstens einmal je Stunde, beim Beenden immer.
+            let sent = self.mem().last_put.is_some_and(|(t, at)| t == target && io.mono_now() - at < RESTORE_EXHAUSTED_MS);
+            if sent && !quick {
+                return Err(not_sent("gesendet, aber nicht gespeichert – bitte Speicherplatz prüfen"));
+            }
         }
         let r = io.lgess_set(POINT, tv(target), device, restore, quick).await;
         match &r {
