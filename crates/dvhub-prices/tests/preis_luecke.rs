@@ -64,3 +64,18 @@ fn nach_fehlgeschlagenem_abruf_gelten_die_bekannten_preise() {
     r["data"] = json!([]);
     assert_eq!(epex_now_next(&r, T0 + Q + 5), Value::Null);
 }
+
+#[test]
+fn nach_mitternacht_ohne_abruf_ist_der_folgetag_heute() {
+    let mut r = rec(vec![
+        row(T0, 9.0),
+        json!({"ts": T0 + Q, "day": "2026-12-17", "eur_mwh": -20.0, "ct_kwh": -2.0}),
+        json!({"ts": T0 + 2 * Q, "day": "2026-12-17", "eur_mwh": 30.0, "ct_kwh": 3.0}),
+    ]);
+    r["ok"] = json!(false);
+    let vor = epex_now_next(&r, T0 + 5);
+    assert_eq!((&vor["today"], &vor["todayMax"], &vor["tomorrowMin"]), (&json!("2026-12-16"), &json!(90), &json!(-20)));
+    let nach = epex_now_next(&r, T0 + Q + 5);
+    assert_eq!((&nach["today"], &nach["todayMin"], &nach["todayMax"]), (&json!("2026-12-17"), &json!(-20), &json!(30)));
+    assert_eq!((&nach["tomorrow"], &nach["tomorrowMin"], &nach["tomorrowNegative"]), (&Value::Null, &Value::Null, &json!(false)));
+}

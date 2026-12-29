@@ -839,11 +839,13 @@ pub fn epex_now_next(rec: &Value, now_ms: i64) -> Value {
     let ts = |r: &Value| js::number(r.get("ts"));
     let current = dvhub_core::ports::market::market_row_at(rec, now_ms).unwrap_or(&Value::Null);
     let next = data.iter().find(|r| ts(r) > now).unwrap_or(&Value::Null);
-    let day_rows = |k: &str| -> Vec<&Value> {
-        let d = rec.get(k);
-        data.iter().filter(|r| r.get("day") == d && d.is_some()).collect()
-    };
-    let (today, tomorrow) = (day_rows("date"), day_rows("nextDate"));
+    // Nach Mitternacht ohne neuen Abruf ist der bisherige Folgetag heute, und für morgen gibt es noch nichts.
+    let (mut day, mut next_day) = (rec.get("date"), rec.get("nextDate"));
+    if next_day.is_some() && current.get("day") == next_day {
+        (day, next_day) = (next_day, None);
+    }
+    let day_rows = |d: Option<&Value>| -> Vec<&Value> { data.iter().filter(|r| r.get("day") == d && d.is_some()).collect() };
+    let (today, tomorrow) = (day_rows(day), day_rows(next_day));
     let eur = |r: &&Value| js::number(r.get("eur_mwh"));
     let min = |v: &[&Value]| {
         if v.is_empty() { Value::Null } else { jnum(v.iter().map(eur).fold(f64::INFINITY, |a, b| if b < a || b.is_nan() { b } else { a })) }
@@ -859,8 +861,8 @@ pub fn epex_now_next(rec: &Value, now_ms: i64) -> Value {
         "current": current,
         "next": next,
         "hasFutureNegative": today.iter().any(|r| js::number(r.get("ts")) > now && eur(r) < 0.0),
-        "today": rec.get("date").cloned().unwrap_or(Value::Null),
-        "tomorrow": rec.get("nextDate").cloned().unwrap_or(Value::Null),
+        "today": day.cloned().unwrap_or(Value::Null),
+        "tomorrow": next_day.cloned().unwrap_or(Value::Null),
         "todayMin": min(&today),
         "todayMax": max(&today),
         "tomorrowNegative": tomorrow.iter().any(|r| eur(r) < 0.0),
