@@ -3356,7 +3356,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This device is not allowed to control. Allow it in DVhub under “Phone app”."
+            "value" : "This device is not allowed to control. Allow it in DVhub under Settings → “Freigaben” (sharing) → “Handy-App”."
           }
         }
       }

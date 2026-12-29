@@ -67,6 +67,11 @@ test('#56: die iOS-Texte stehen mit englischer Fassung im Katalog', () => {
     for (const m of src.matchAll(/"([^"\n]*„Handy-App“[^"\n]*)"/g)) {
       seen += 1;
       assert.ok(catalogs.some((c) => c[m[1]]?.localizations?.en?.stringUnit?.value), `${file}: ${m[1]}`);
+      // Jede englische Fassung, in beiden Katalogen, nennt die Reiter so, wie sie in der Weboberfläche heißen.
+      for (const c of catalogs.filter((c) => c[m[1]])) {
+        const en = c[m[1]].localizations?.en?.stringUnit?.value ?? '';
+        if (m[1].includes('Einstellungen →')) assert.match(en, /“Freigaben”.*Handy-App/, `${file}: ${en}`);
+      }
     }
   }
   assert.ok(seen >= 6, `nur ${seen} Texte gefunden`);
