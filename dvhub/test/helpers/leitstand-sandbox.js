@@ -26,13 +26,14 @@ export async function runLeitstand({ now, responses, stored = {} }) {
   const requests = [];
   let chart = null;
   let tick = null;
+  const zoomResets = [];
   class Chart {
     constructor(canvas, config) {
       this.canvas = canvas; this.data = config.data; this.options = config.options;
       if (canvas === el('forecastComparisonChart')) chart = this;
     }
     update() {}
-    resetZoom() {}
+    resetZoom(mode) { zoomResets.push(mode); }
     getDatasetMeta() { return {}; }
     static getChart() { return null; }
   }
@@ -59,7 +60,7 @@ export async function runLeitstand({ now, responses, stored = {} }) {
   vm.runInNewContext(src, sandbox, { filename: 'leitstand-charts.js' });
   await settle();
   return {
-    el, requests, stored, chart, settle,
+    el, requests, stored, chart, settle, zoomResets,
     // Der 30-s-Takt der Seite.
     async refresh() { tick(); await settle(); }, lib: sandbox.window.DVhubLeitstand,
     async choose(value) { el('forecastHorizonSelect').value = value; el('forecastHorizonSelect').emit('change'); await settle(); },

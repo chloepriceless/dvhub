@@ -9,10 +9,11 @@ use dvhub_forecast::env::{Env, lock};
 use dvhub_forecast::fetch::{FetchError, Response as FResponse, ScriptedFetch};
 use dvhub_forecast::forecast::{ForecastRuntime, Hooks, cap_kwp, install, past_forecast};
 use dvhub_forecast::routes::{ProviderRateLimit, backfill_date, nowcast_days, parse_int};
-use dvhub_forecast::sql::{DbResult, Rows, Sql};
+use dvhub_forecast::sql::{DbError, DbResult, Rows, Sql};
 use dvhub_forecast::vrm_forecast::NumericSiteOnly;
 use http::{Method, StatusCode};
 use serde_json::{Value, json};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 use support::*;
 
@@ -681,14 +682,47 @@ fn protokoll_stufe_aus_dem_namen_wie_node() {
     assert_eq!(c.events.recent(1)[0].severity, Severity::Error);
 }
 
-/// Verbrauch „heute/morgen“ (Kachel im Leitstand): die eigene Prognose des ganzen Kalendertags, sonst die VRM-Summe.
-/// `past`: gespeicherte Zeilen `(Stunde, Modell)` mit 500 W; `history`: ob Messwerte für eine eigene Prognose da sind.
-async fn tageslast(cfg: Value, past: Vec<(i64, &'static str)>, history: bool, night_w: Option<f64>) -> Value {
-    let db: Arc<FnSql> = Arc::new(FnSql {
-        f: Box::new(move |sql| {
+/// Verbrauch „heute/morgen“ (Kachel im Leitstand): nur was in diesem Prozess als eigene Prognose ausgeliefert wurde; die
+/// VRM-Summe nur, wenn VRM auch die Reihe liefert.
+struct Anlage {
+    sql: FnSql,
+    fail: Arc<AtomicBool>,
+}
+
+#[async_trait::async_trait]
+impl Sql for Anlage {
+    async fn query(&self, sql: &str, p: &[Value]) -> DbResult<Rows> {
+        if self.fail.load(Ordering::SeqCst) && sql.contains("day_of_week") {
+            return Err(DbError::msg("weg"));
+        }
+        self.sql.query(sql, p).await
+    }
+    async fn batch(&self, sql: &str) -> DbResult<()> {
+        self.sql.batch(sql).await
+    }
+}
+
+struct Lauf {
+    rt: Arc<ForecastRuntime>,
+    uhr: Arc<AtomicI64>,
+    fail: Arc<AtomicBool>,
+}
+
+impl Lauf {
+    /// `history`: Messwerte für eine eigene Prognose; `vrm`: VRM eingerichtet; `night_w`: gemessene Nachtlast.
+    async fn neu(cfg: Value, history: bool, vrm: bool, night_w: Option<f64>) -> Self {
+        let mut cfg = cfg;
+        if vrm {
+            cfg["telemetry"] = json!({ "historyImport": { "enabled": true, "vrmPortalId": "1", "vrmToken": "tok" } });
+        }
+        let fail = Arc::new(AtomicBool::new(false));
+        let f = move |sql: &str| {
             if sql.contains("FROM vrm_forecasts") && sql.contains("GROUP BY") {
                 let day = |d: &str, kwh: f64| json!({ "forecast_type": "consumption", "day_local": d, "kwh": kwh, "slots": 24 });
                 return vec![day("2026-12-08", 64.6), day("2026-12-09", 70.2)];
+            }
+            if sql.contains("FROM vrm_forecasts") && vrm {
+                return vec![json!({ "ts_utc": dvhub_forecast::js::iso(MITTERNACHT), "value_w": 2500 })];
             }
             if sql.contains("day_of_week") && history {
                 return (0..7 * 24)
@@ -706,24 +740,55 @@ async fn tageslast(cfg: Value, past: Vec<(i64, &'static str)>, history: bool, ni
                     .collect();
             }
             if sql.contains("FROM load_forecasts") {
-                return past.iter().map(|(t, m)| json!({ "ts_utc": dvhub_forecast::js::iso(*t), "power_w": 500, "model": m })).collect();
+                // Ältere Läufe in der Datenbank zählen nicht.
+                return (0..18)
+                    .map(|h| {
+                        json!({ "ts_utc": dvhub_forecast::js::iso(MITTERNACHT + h * 3_600_000), "power_w": 500, "model": "sql_weekday" })
+                    })
+                    .collect();
             }
             Vec::new()
-        }),
-        calls: Mutex::new(Vec::new()),
-    });
-    let b = build(cfg, NOW, Some(db.clone()), None, false, Value::Null);
-    b.rt.store.ensure_schema(db).await.unwrap();
-    b.rt.load.run_forecast().await.unwrap();
-    b.rt.build_forecast_response().await
+        };
+        let db: Arc<dyn Sql> = Arc::new(Anlage { sql: FnSql { f: Box::new(f), calls: Mutex::new(Vec::new()) }, fail: fail.clone() });
+        let uhr = Arc::new(AtomicI64::new(NOW));
+        let (mut env, _) = test_env(cfg, NOW);
+        let u = uhr.clone();
+        env.now = Arc::new(move || u.load(Ordering::SeqCst));
+        let pool = db.clone();
+        let rt = ForecastRuntime::new(
+            env,
+            Arc::new(move || Some(pool.clone())),
+            Arc::new(ScriptedFetch::new(|r, _| Err(FetchError::Network(format!("unerwartet {}", r.url))))),
+            262_144,
+            Arc::new(NumericSiteOnly),
+            Hooks::default(),
+        );
+        rt.store.ensure_schema(db).await.unwrap();
+        Self { rt, uhr, fail }
+    }
+
+    async fn um(&self, t: i64) {
+        self.uhr.store(t, Ordering::SeqCst);
+        self.rt.load.run_forecast().await.unwrap();
+    }
+
+    /// Antwort „jetzt“ (`NOW`): `[heute, morgen]` als `(kWh oder None, Quelle)`.
+    async fn verbrauch(&self) -> [(Option<f64>, Value); 2] {
+        self.uhr.store(NOW, Ordering::SeqCst);
+        let r = self.rt.build_forecast_response().await;
+        ["today", "tomorrow"].map(|d| {
+            let day = &r["dailyTotals"][d];
+            let kwh = day["loadSlots"].as_f64().filter(|n| *n > 0.0).map(|_| day["loadKwh"].as_f64().unwrap());
+            (kwh, r["meta"]["dailyLoadSource"][d].clone())
+        })
+    }
 }
 
-/// 07.12.2026 23:00 UTC = Mitternacht in Berlin; `NOW` ist 18:11 Uhr, der Lauf beginnt 17:00 UTC.
+/// 07.12.2026 23:00 UTC = Mitternacht in Berlin; `NOW` ist 18:11 Uhr am 08.12.
 const MITTERNACHT: i64 = 1_796_684_400_000;
-
-fn stunden(von: i64, bis: i64, modell: &'static str) -> Vec<(i64, &'static str)> {
-    (von..bis).step_by(3_600_000).map(|t| (t, modell)).collect()
-}
+const VOR_MITTERNACHT: i64 = MITTERNACHT - 1_800_000;
+/// Σ(1000 + h) über 24 Stunden.
+const GANZER_TAG: f64 = 24.28;
 
 fn ohne_nachtkorrektur() -> Value {
     let mut cfg = mock_cfg();
@@ -731,53 +796,49 @@ fn ohne_nachtkorrektur() -> Value {
     cfg
 }
 
-fn verbrauch(r: &Value) -> [f64; 2] {
-    ["today", "tomorrow"].map(|d| r["dailyTotals"][d]["loadKwh"].as_f64().unwrap())
+#[tokio::test]
+async fn nach_neustart_gibt_es_heute_keine_tagessumme() {
+    let a = Lauf::neu(ohne_nachtkorrektur(), true, false, None).await;
+    a.um(NOW).await;
+    assert_eq!(a.verbrauch().await, [(None, Value::Null), (Some(GANZER_TAG), json!("dvhub"))]);
 }
 
 #[tokio::test]
-async fn tageslast_ist_die_eigene_prognose_des_ganzen_tages() {
-    let past = stunden(MITTERNACHT, MITTERNACHT + 18 * 3_600_000, "sql_weekday");
-    let r = tageslast(ohne_nachtkorrektur(), past, true, None).await;
-    // Heute 18 h × 500 W aus der Datenbank und 18–24 Uhr aus dem Lauf; morgen 24 h aus dem Lauf.
-    assert_eq!(verbrauch(&r), [15.12, 24.28]);
-    assert_eq!(r["dailyTotals"]["today"]["loadSlots"], 24);
-    assert_eq!(r["meta"]["dailyLoadSource"], json!({ "today": "dvhub", "tomorrow": "dvhub" }));
+async fn ganzer_tag_bleibt_auch_nach_gescheitertem_lauf() {
+    let a = Lauf::neu(ohne_nachtkorrektur(), true, false, None).await;
+    a.um(VOR_MITTERNACHT).await;
+    let voll = [(Some(GANZER_TAG), json!("dvhub")), (Some(GANZER_TAG), json!("dvhub"))];
+    assert_eq!(a.verbrauch().await, voll);
+    a.fail.store(true, Ordering::SeqCst);
+    a.um(NOW).await;
+    assert_eq!(a.verbrauch().await, voll);
 }
 
 #[tokio::test]
-async fn tageslast_ohne_die_erste_stunde_oder_nur_aus_kaltstart_zeilen_bleibt_vrm() {
-    let ende = MITTERNACHT + 18 * 3_600_000;
-    for past in [stunden(MITTERNACHT + 3_600_000, ende, "sql_weekday"), stunden(MITTERNACHT, ende, "sql_weekday_fallback")] {
-        let r = tageslast(ohne_nachtkorrektur(), past, true, None).await;
-        assert_eq!(verbrauch(&r), [64.6, 24.28]);
-        assert_eq!(r["meta"]["dailyLoadSource"], json!({ "today": "vrm", "tomorrow": "dvhub" }));
-    }
-}
-
-#[tokio::test]
-async fn tageslast_ohne_eigene_prognose_bleibt_vrm() {
-    let past = stunden(MITTERNACHT, MITTERNACHT + 18 * 3_600_000, "sql_weekday");
-    let r = tageslast(ohne_nachtkorrektur(), past, false, None).await;
-    assert_eq!(verbrauch(&r), [64.6, 70.2]);
+async fn vrm_summe_nur_wenn_vrm_auch_die_reihe_liefert() {
+    let a = Lauf::neu(ohne_nachtkorrektur(), false, true, None).await;
+    a.um(NOW).await;
+    assert_eq!(a.verbrauch().await, [(Some(64.6), json!("vrm")), (Some(70.2), json!("vrm"))]);
+    // Standardlast (weder Messwerte noch VRM): keine Summe.
+    let b = Lauf::neu(ohne_nachtkorrektur(), false, false, None).await;
+    b.um(NOW).await;
+    assert_eq!(b.verbrauch().await, [(None, Value::Null), (None, Value::Null)]);
 }
 
 #[tokio::test]
 async fn tageslast_nimmt_die_eingestellte_zeitzone() {
     let mut cfg = ohne_nachtkorrektur();
     cfg["schedule"] = json!({ "timezone": "Europe/London" });
-    // Die Zeile um 23:00 UTC gehört in London noch zum Vortag.
-    let past = stunden(MITTERNACHT, MITTERNACHT + 18 * 3_600_000, "sql_weekday");
-    let r = tageslast(cfg, past, true, None).await;
-    // 00–17 Uhr: 17 × 500 W; 17–24 Uhr: Σ(1017…1023) W.
-    assert_eq!(verbrauch(&r)[0], 15.64);
+    let a = Lauf::neu(cfg, true, false, None).await;
+    // 00:00 UTC ist in London Mitternacht, in Berlin schon 1 Uhr.
+    a.um(MITTERNACHT + 3_600_000).await;
+    assert_eq!(a.verbrauch().await[0], (Some(GANZER_TAG), json!("dvhub")));
 }
 
 #[tokio::test]
-async fn tageslast_rechnet_vergangene_nachtstunden_wie_ausgeliefert() {
-    let past = stunden(MITTERNACHT, MITTERNACHT + 18 * 3_600_000, "sql_weekday");
-    let ohne = verbrauch(&tageslast(ohne_nachtkorrektur(), past.clone(), true, Some(1600.0)).await)[0];
-    let mit = verbrauch(&tageslast(mock_cfg(), past, true, Some(1600.0)).await)[0];
-    // 00–06 Uhr aus der Datenbank (500 W) und 22–24 Uhr aus dem Lauf steigen Richtung gemessener 1600 W.
-    assert!(mit > ohne + 1.5, "{mit} {ohne}");
+async fn tageslast_enthaelt_die_nachtkorrektur() {
+    let a = Lauf::neu(mock_cfg(), true, false, Some(1600.0)).await;
+    a.um(VOR_MITTERNACHT).await;
+    let kwh = a.verbrauch().await[0].0.unwrap();
+    assert!(kwh > GANZER_TAG + 1.0, "{kwh}");
 }

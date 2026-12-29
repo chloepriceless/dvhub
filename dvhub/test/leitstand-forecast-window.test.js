@@ -142,16 +142,55 @@ test('„alles“ endet spätestens nach 7 Tagen, auch bei einem Zeitstempel wei
   assert.ok(dataset(r.chart, 'Last-Prognose').data.length <= (12 + 168) * 4 + 2);
 });
 
-test('keine PV-Daten mehr: alte Kurven kommen nicht aus dem Zwischenspeicher zurück', async () => {
+test('keine PV-Daten mehr: Kurven, Legende und Tageszeile sind leer', async () => {
   const res = responses();
   const full = res['/api/forecast'];
   const empty = { ...full, pv: { slots: [] }, rawPv: { slots: [] }, load: { slots: [] } };
   let calls = 0;
   res['/api/forecast'] = () => (calls++ ? empty : full);
   const r = await runLeitstand({ now: NOW, responses: res, stored: { 'dvhub.leitstand.forecastHorizon': 'all' } });
-  r.el('forecastCompSkeleton').style.display = 'none';
+  assert.notEqual(r.el('forecastDaySummary').textContent, '');
   await r.refresh();
-  assert.equal(r.el('forecastCompSkeleton').style.display, '');
   await r.choose('all');
+  assert.equal(r.chart.data.datasets.reduce((n, d) => n + d.data.length, 0), 0);
+  assert.equal(r.el('forecastCompLegend').style.display, 'none');
+  assert.equal(r.el('forecastDaySummary').textContent, '');
   assert.equal(r.el('forecastCompSkeleton').style.display, '');
+});
+
+test('Tabelle: kein Wert in den nächsten 24 h heißt „nicht verfügbar“, nicht 0', async () => {
+  const res = responses();
+  res['/api/forecast/inspector/pv-providers'].providers.pvlib = series(50, 1, (ts) => ({ ts_utc: new Date(Date.parse(ts) + 30 * H).toISOString(), power_w: 1500 }));
+  const r = await runLeitstand({ now: NOW, responses: res, stored: { 'dvhub.leitstand.forecastHorizon': '120' } });
+  const html = r.el('forecastProvidersBody').innerHTML;
+  assert.match(html, /nicht verfügbar/);
+  assert.doesNotMatch(html, />0,0 kW/);
+});
+
+test('hineingezoomt: Ticks auch je Stunde', async () => {
+  const r = await runLeitstand({ now: NOW, responses: responses() });
+  const x = r.chart.options.scales.x;
+  const axis = { min: Date.parse('2026-12-29T08:15:00Z'), max: Date.parse('2026-12-29T10:45:00Z'), width: 1100 };
+  x.afterBuildTicks(axis);
+  assert.equal(axis.ticks.map((t) => x.ticks.callback.call(axis, t.value)).join(), '10:00,11:00');
+});
+
+test('Zeitzone der Anlage (status.timeZone) für Achse, „Rest heute“ und „Morgen“', async () => {
+  const res = responses();
+  res['/api/status'] = { timeZone: 'Europe/London' };
+  // 23:30 Uhr in London, in Berlin schon der nächste Tag.
+  const now = Date.parse('2026-12-29T23:30:00Z');
+  const slots = Array.from({ length: 48 }, (_, i) => ({ start: new Date(Date.parse('2026-12-29T23:00:00Z') + i * H).toISOString(), powerW: i % 2 ? 2100 : 1900 }));
+  res['/api/forecast'] = { ok: true, meta: {}, pv: { slots: [] }, load: { resolution: '1h', slots } };
+  res['/api/forecast'].rawPv = { slots: [{ start: new Date(now).toISOString(), powerW: 0 }] };
+  const r = await runLeitstand({ now, responses: res });
+  assert.match(r.el('load-daily-detail').innerHTML, /Rest heute: (0\.9|1\.0) kWh · Morgen: 48\.0 kWh/);
+  const x = r.chart.options.scales.x;
+  assert.equal(x.ticks.callback.call({ min: now - 12 * H, max: now + 24 * H }, Date.parse('2026-12-30T00:00:00Z')), '00:00');
+});
+
+test('Auswahlwechsel setzt den Zoom ohne Animation zurück (sonst bleiben alte Linien auf der Zeichenfläche)', async () => {
+  const r = await runLeitstand({ now: NOW, responses: responses() });
+  await r.choose('120');
+  assert.equal(r.zoomResets.join(), 'none');
 });

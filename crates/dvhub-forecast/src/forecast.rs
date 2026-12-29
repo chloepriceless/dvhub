@@ -11,7 +11,7 @@ use crate::forecast_solar::ForecastSolar;
 use crate::forecast_store::ForecastStore;
 use crate::inspector::{Inspector, LoadActuals};
 use crate::js;
-use crate::load_forecast::LoadForecast;
+use crate::load_forecast::{LoadForecast, Served};
 use crate::mqtt_weather::MqttWeather;
 use crate::open_meteo_archive::{ARCHIVE_SOURCE, backfill_observed_ghi, compute_backfill_windows};
 use crate::open_meteo_solar::OpenMeteoSolar;
@@ -579,14 +579,14 @@ impl ForecastRuntime {
     }
 
     /// `dailyTotals.*.loadKwh` (Kachel „Erwarteter Verbrauch“): die eigene Prognose, wenn sie den ganzen Kalendertag
-    /// der Anlagenzone abdeckt; sonst bleibt die VRM-Summe stehen (sie enthielt z. B. altes Autoladen).
-    /// Rückgabe: Quelle je Tag (`dvhub`, `vrm`, `null`); `None` ohne Tagessummen.
-    fn own_daily_load(&self, daily: &mut Value) -> Option<Value> {
+    /// der Anlagenzone abdeckt. Die VRM-Summe bleibt nur, wenn auch die Reihe von VRM kommt (sie enthielt z. B. altes
+    /// Autoladen); sonst gibt es keine Summe. Rückgabe: Quelle je Tag (`dvhub`, `vrm`, `null`).
+    fn own_daily_load(&self, served: &Served, daily: &mut Value) -> Option<Value> {
         let zone = dvhub_config::system_timezone::effective_time_zone(&self.env.cfg());
         let start = tz::set_local_hms(self.env.now(), &zone, 0, 0, 0, 0);
         let tomorrow = tz::add_local_days(start, &zone, 1);
         let days = [("today", start, tomorrow), ("tomorrow", tomorrow, tz::add_local_days(start, &zone, 2))];
-        let own = days.map(|(key, from, to)| (key, self.load.own_kwh(from, to), (to - from) / 3_600_000));
+        let own = days.map(|(key, from, to)| (key, served.own_kwh(from, to), (to - from) / 3_600_000));
         if daily.is_null() {
             if own.iter().all(|d| d.1.is_none()) {
                 return None;
@@ -596,15 +596,12 @@ impl ForecastRuntime {
         }
         let mut sources = json!({});
         for (key, kwh, hours) in own {
-            sources[key] = match kwh {
-                Some(kwh) => {
-                    daily[key]["loadKwh"] = js::jnum(kwh);
-                    daily[key]["loadSlots"] = json!(hours);
-                    json!("dvhub")
-                }
-                None if js::number(daily[key].get("loadSlots")) > 0.0 => json!("vrm"),
-                None => Value::Null,
-            };
+            let vrm = kwh.is_none() && served.from_vrm && js::number(daily[key].get("loadSlots")) > 0.0;
+            sources[key] = if vrm { json!("vrm") } else { kwh.map_or(Value::Null, |_| json!("dvhub")) };
+            if !vrm {
+                daily[key]["loadKwh"] = js::jnum(kwh.unwrap_or(0.0));
+                daily[key]["loadSlots"] = json!(kwh.map_or(0, |_| hours));
+            }
         }
         Some(sources)
     }
@@ -612,7 +609,11 @@ impl ForecastRuntime {
     /// `buildForecastResponse()`.
     pub async fn build_forecast_response(&self) -> Value {
         let cfg = self.env.cfg();
-        let st = lock(&self.state).clone();
+        // Lastreihe und Tagessumme aus demselben Stand, bevor auf VRM gewartet wird.
+        let (st, served) = {
+            let st = lock(&self.state);
+            (st.clone(), self.load.served())
+        };
         let pv = self.pv_section(&st);
         let load = Self::load_section(&st);
         let points = |sec: &Value| -> Vec<Value> {
@@ -649,7 +650,7 @@ impl ForecastRuntime {
             }
         }
 
-        let load_sources = self.own_daily_load(&mut daily);
+        let load_sources = self.own_daily_load(&served, &mut daily);
 
         let mut actual: Vec<Value> = Vec::new();
         let mut past: Vec<Value> = Vec::new();

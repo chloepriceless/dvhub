@@ -368,18 +368,26 @@
     return { from: from, to: Math.min(nowMs + hours * H, from + FORECAST_MAX_H * H) };
   }
 
-  // Achse in Berliner Zeit. Schrittweite nach Spanne und Breite, damit die
+  // Achse in der Zeit der Anlage. Schrittweite nach Spanne und Breite, damit die
   // Beschriftung auch am Handy lesbar bleibt.
-  var BERLIN_CLOCK = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-  var BERLIN_WEEKDAY = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', weekday: 'short' });
-  var BERLIN_DATE = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', day: '2-digit', month: '2-digit' });
-  function berlinDayLabel(ms) {
-    return BERLIN_WEEKDAY.format(new Date(ms)).replace('.', '') + ' ' + BERLIN_DATE.format(new Date(ms));
+  // Zeitzone der Anlage (status.timeZone, wie der Server rechnet), sonst Berlin.
+  var siteZone = 'Europe/Berlin';
+  function setSiteZone(zone) {
+    if (!zone) return;
+    try { new Intl.DateTimeFormat('de-DE', { timeZone: zone }); siteZone = zone; } catch { /* unbekannte Zone */ }
+  }
+  function zoned(locale, options) {
+    return new Intl.DateTimeFormat(locale, Object.assign({ timeZone: siteZone }, options));
+  }
+  function siteClock(ms) { return zoned('de-DE', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date(ms)); }
+  function siteDayLabel(ms) {
+    return zoned('de-DE', { weekday: 'short' }).format(new Date(ms)).replace('.', '') + ' '
+      + zoned('de-DE', { day: '2-digit', month: '2-digit' }).format(new Date(ms));
   }
   function forecastTicks(min, max, width) {
     var H = 3600000;
     var fit = Math.max(3, Math.floor((width || 600) / 56));
-    var steps = [3, 6, 12, 24, 48, 96];
+    var steps = [1, 3, 6, 12, 24, 48, 96]; // 1 h nur hineingezoomt
     var step = steps[steps.length - 1];
     for (var i = 0; i < steps.length; i += 1) {
       if ((max - min) / H / steps[i] <= fit) { step = steps[i]; break; }
@@ -387,15 +395,15 @@
     var ticks = [];
     var days = 0;
     for (var t = Math.ceil(min / H) * H; t <= max; t += H) {
-      var hour = parseInt(BERLIN_CLOCK.format(new Date(t)), 10);
+      var hour = parseInt(siteClock(t), 10);
       if (step <= 24 ? hour % step === 0 : (hour === 0 && days++ % (step / 24) === 0)) ticks.push({ value: t });
     }
     return ticks;
   }
   // Bei mehr als 24 h Vorschau (Fenster > 36 h) steht an Mitternacht der Tag.
   function forecastTickLabel(val, spanMs) {
-    var clock = BERLIN_CLOCK.format(new Date(val));
-    return spanMs > (FORECAST_PAST_H + 24) * 3600000 && clock === '00:00' ? berlinDayLabel(val) : clock;
+    var clock = siteClock(val);
+    return spanMs > (FORECAST_PAST_H + 24) * 3600000 && clock === '00:00' ? siteDayLabel(val) : clock;
   }
   function forecastResampleToGrid(points, gridTs) {
     if (!points.length) return gridTs.map(function (ts) { return { x: ts, y: null }; });
@@ -466,7 +474,7 @@
       options: JSON.parse(JSON.stringify(getChartDefaults()))
     };
     // Linear X axis with ms timestamps (no date adapter needed); Fenster aus
-    // forecastWindow(), Ticks auf vollen Berliner Uhrzeiten (forecastTicks).
+    // forecastWindow(), Ticks auf vollen Uhrzeiten der Anlage (forecastTicks).
     var win = forecastWindow(nowMs);
     config.options.scales.x = {
       type: 'linear',
@@ -499,7 +507,7 @@
       },
       title: function (items) {
         if (!items.length) return '';
-        return berlinDayLabel(items[0].parsed.x) + ', ' + BERLIN_CLOCK.format(new Date(items[0].parsed.x));
+        return siteDayLabel(items[0].parsed.x) + ', ' + siteClock(items[0].parsed.x);
       }
     };
     // Now-marker vertical dashed line (D-B2) — Aurora orange via --chart-now (yellow)
@@ -623,7 +631,14 @@
     var rawPvSlots = forecastData && forecastData.rawPv && forecastData.rawPv.slots ? forecastData.rawPv.slots : [];
 
     if (pvSlots.length === 0 && rawPvSlots.length === 0) {
-      // Show empty state
+      // Show empty state — alte Kurven, Legende und Tageszeile weg.
+      forecastCompChart.data.datasets.forEach(function (ds) { ds.data = []; });
+      forecastCompChart.update('none');
+      lastProviderSlots = {};
+      var oldLegend = document.getElementById('forecastCompLegend');
+      if (oldLegend) oldLegend.style.display = 'none';
+      var oldSummary = document.getElementById('forecastDaySummary');
+      if (oldSummary) oldSummary.textContent = '';
       if (card) card.style.display = '';
       if (skeleton) {
         skeleton.style.display = '';
@@ -702,7 +717,7 @@
     var subtitle = document.getElementById('forecastCompSubtitle');
     if (subtitle) {
       subtitle.textContent = '-' + FORECAST_PAST_H + 'h / ' + (forecastHorizon === 'all'
-        ? 'bis ' + berlinDayLabel(win.max)
+        ? 'bis ' + siteDayLabel(win.max)
         : '+' + forecastHorizon + 'h');
     }
     var ann = forecastCompChart.options.plugins.annotation;
@@ -713,6 +728,8 @@
 
     applyProviderCurves(gridTs);
     forecastCompChart.update('none');
+    var legend = document.getElementById('forecastCompLegend');
+    if (legend) legend.style.display = 'flex';
 
     // Show card, hide skeleton
     if (card) card.style.display = '';
@@ -1092,16 +1109,12 @@
     }
     return cursor >= untilMs;
   }
-  // Nächste Mitternacht in Berliner Zeit nach nowMs (MEZ 23:00Z, MESZ 22:00Z).
+  // Nächste Mitternacht der Anlage nach nowMs (Zonen mit vollen Stunden).
   function berlinMidnightAfter(nowMs) {
-    var fmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit' });
-    var hourFmt = new Intl.DateTimeFormat('de-DE', { timeZone: 'Europe/Berlin', hour: '2-digit', hourCycle: 'h23' });
-    var parts = fmt.format(new Date(nowMs)).split('-').map(Number);
-    for (var utcH = 21; utcH <= 23; utcH += 1) {
-      var t = Date.UTC(parts[0], parts[1] - 1, parts[2], utcH);
-      if (parseInt(hourFmt.format(new Date(t)), 10) === 0 && t > nowMs) return t;
-    }
-    return Date.UTC(parts[0], parts[1] - 1, parts[2] + 1, 0) - 3600000;
+    var H = 3600000;
+    var t = Math.floor(nowMs / H) * H + H;
+    while (siteClock(t) !== '00:00') t += H;
+    return t;
   }
   function kwhOf(slots, fallbackH) {
     var kwh = 0;
@@ -1133,7 +1146,7 @@
   // Reihe) → unbekannt; heutige, auch schon vergangene, → bekannt
   // (Gegenprüfung e07271be). Tagesschlüssel YYYY-MM-DD in Berliner Zeit.
   function seriesCoversToday(slots, todayKey) {
-    var fmt = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit' });
+    var fmt = new Intl.DateTimeFormat('en-CA', { timeZone: siteZone, year: 'numeric', month: '2-digit', day: '2-digit' });
     return (slots || []).some(function (s) {
       var t = Date.parse(s && s.start);
       return isFinite(t) && fmt.format(new Date(t)) >= todayKey;
@@ -1201,18 +1214,18 @@
     // whole 36–72h forecast horizon. Pick today's local YYYY-MM-DD and bucket
     // slots by their local date — surplus card also reports "morgen".
     var berlinTodayKey = new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit'
+      timeZone: siteZone, year: 'numeric', month: '2-digit', day: '2-digit'
     }).format(new Date());
     // Mittag des Folgetags: +24 h träfe am 25-Stunden-Tag abends noch heute.
     var berlinTomorrow = new Date(berlinMidnightAfter(Date.now()) + 12 * 3600 * 1000);
     var berlinTomorrowKey = new Intl.DateTimeFormat('en-CA', {
-      timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit'
+      timeZone: siteZone, year: 'numeric', month: '2-digit', day: '2-digit'
     }).format(berlinTomorrow);
     function localDateKey(isoStart) {
       if (!isoStart) return '';
       try {
         return new Intl.DateTimeFormat('en-CA', {
-          timeZone: 'Europe/Berlin', year: 'numeric', month: '2-digit', day: '2-digit'
+          timeZone: siteZone, year: 'numeric', month: '2-digit', day: '2-digit'
         }).format(new Date(isoStart));
       } catch { return ''; }
     }
@@ -1263,6 +1276,8 @@
 
     pvEl.textContent = pvKwh.toFixed(1) + ' kWh';
     loadEl.textContent = loadKwh.toFixed(1) + ' kWh';
+    var loadLabel = document.getElementById('load-daily-label');
+    if (loadLabel) loadLabel.textContent = 'Erwarteter Verbrauch' + (loadDayKwh === null ? ' · Rest heute' : '');
 
     // Rest heute: green if positive, red if negative — via Aurora chart tokens
     // so the same hue maps the EPEX chart in both light and dark themes.
@@ -1369,7 +1384,7 @@
   // Gezählt wird nur die Überlappung mit dem Fenster; peakW ebenso.
   function providerForecastWindow(slots, fromMs, toMs) {
     var s = (slots || []).slice().sort(function (a, b) { return new Date(a.ts_utc) - new Date(b.ts_utc); });
-    var kwh = 0, peakW = 0;
+    var kwh = 0, peakW = 0, hit = false;
     for (var i = 0; i < s.length; i++) {
       var w = Number(s[i].power_w) || 0;
       var t = Date.parse(s[i].ts_utc);
@@ -1380,10 +1395,11 @@
       if (!isFinite(dtH) || dtH <= 0 || dtH > 1) dtH = 0.25;
       var ms = Math.min(t + dtH * 3600000, toMs) - Math.max(t, fromMs);
       if (!(ms > 0)) continue;
+      hit = true;
       kwh += w * ms / 3600000 / 1000;
       if (w > peakW) peakW = w;
     }
-    return { kwh: kwh, peakW: peakW };
+    return { kwh: kwh, peakW: peakW, hit: hit };
   }
   function fpEsc(s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -1446,6 +1462,7 @@
         dot: dot,
         has: has,
         showValues: showValues,
+        dayValues: showValues && day.hit,
         // Kurve im Forecast-Vergleich nur für Dienste, deren Daten noch gelten.
         showCurve: has && !FP_STALE_DATA_STATUS[code],
         note: note
@@ -1501,7 +1518,8 @@
       forecastHorizon = select.value;
       writeForecastHorizon(forecastHorizon);
       // Gezoomter Ausschnitt gehört zum alten Fenster.
-      if (forecastCompChart && forecastCompChart.resetZoom) forecastCompChart.resetZoom();
+      // Ohne Animation: sonst behält Chart.js die Linienpfade eines Zwischenbilds.
+      if (forecastCompChart && forecastCompChart.resetZoom) forecastCompChart.resetZoom('none');
       if (lastForecastData) updateForecastComparisonChart(lastForecastData);
       renderForecastProviders();
     });
@@ -1537,8 +1555,8 @@
         return '<div class="fp-row' + (r.active ? '' : ' is-out') + '">' +
           '<span class="fp-dot ' + r.dot + '"></span>' +
           '<span class="fp-name">' + fpEsc(r.label) + (r.note ? '<span class="fp-note">' + fpEsc(r.note) + '</span>' : '') + '</span>' +
-          '<span class="fp-peak">' + (r.showValues ? r.peakKw.toFixed(1).replace('.', ',') + ' kW' : '—') + '</span>' +
-          '<span class="fp-energy">' + (r.showValues ? r.energyKwh.toFixed(1).replace('.', ',') + ' kWh' : '—') + '</span>' +
+          '<span class="fp-peak">' + (r.dayValues ? r.peakKw.toFixed(1).replace('.', ',') + ' kW' : r.showValues ? 'nicht verfügbar' : '—') + '</span>' +
+          '<span class="fp-energy">' + (r.dayValues ? r.energyKwh.toFixed(1).replace('.', ',') + ' kWh' : '—') + '</span>' +
           '<span class="fp-age">' + forecastProviderAgeLabel(r.age) + '</span>' +
           '</div>';
       }).join('') + (view.note ? '<div class="forecast-providers-empty">' + fpEsc(view.note) + '</div>' : '');
@@ -1555,12 +1573,8 @@
       FORECAST_PROVIDER_SERIES.forEach(function (ps) {
         lastProviderSlots[ps.key] = hidden[ps.key] ? [] : (j.providers[ps.key] || []);
       });
-      // „alles“ kann durch die Anbieterreihen länger werden: ganzes Diagramm neu.
-      if (forecastHorizon === 'all' && lastForecastData) updateForecastComparisonChart(lastForecastData);
-      else if (forecastCompChart) {
-        applyProviderCurves(forecastChartGridTs(forecastWindow(Date.now())));
-        forecastCompChart.update('none');
-      }
+      // Ganzes Diagramm neu: „alles“ kann durch diese Reihen länger werden.
+      if (lastForecastData) updateForecastComparisonChart(lastForecastData);
     } catch {
       if (request !== forecastProviderRequest) return;
       body.innerHTML = '<div class="forecast-providers-empty">Forecast-Provider nicht erreichbar.</div>';
@@ -1941,6 +1955,7 @@
     var optimizerPlan = results[2].status === 'fulfilled' ? results[2].value : null;
     var statusData = results[3].status === 'fulfilled' ? results[3].value : null;
     var eosPlan = results[4].status === 'fulfilled' ? results[4].value : null;
+    setSiteZone(statusData && statusData.timeZone);
 
     // Plan 09-04: each chart render is wrapped in DVhubCommon.safeRender so a
     // throw in ONE chart does NOT abort the sibling charts in the same refresh
