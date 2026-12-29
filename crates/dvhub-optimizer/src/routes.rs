@@ -547,9 +547,11 @@ trait Pipe: Sized {
 }
 impl<T> Pipe for T {}
 
-/// Der interne EPEX-Abruf liefert Epoch-Millisekunden, ältere Integrationen ISO-Text. Nach einem gescheiterten Abruf
-/// gelten die gehaltenen Preise weiter, wie in `market_row_at`.
+/// Der interne EPEX-Abruf liefert Epoch-Millisekunden, ältere Integrationen ISO-Text.
 fn epex_price_array(epex: &Value) -> Vec<Value> {
+    if !truthy(epex.get("ok")) {
+        return Vec::new();
+    }
     let Some(data) = epex.get("data").and_then(Value::as_array) else { return Vec::new() };
     data.iter()
         .filter_map(|row| {

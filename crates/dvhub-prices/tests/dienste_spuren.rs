@@ -309,7 +309,8 @@ async fn aktueller_preis_fuer_den_regeltakt_haelt_bei_luecke_und_bei_fehlgeschla
     assert_eq!(src.current_price(now + 3_600_000 + 3_600_000), None);
 }
 
-/// Ausfall über Mitternacht und länger: „heute“ und „morgen“ folgen dem Kalender, alte Tageswerte erscheinen nicht als heutige.
+/// Ausfall über Mitternacht und länger: „heute“ ist der Tag der geltenden Zeile, alte Tageswerte erscheinen nicht als heutige. Der
+/// Stand selbst (Fenster des letzten gelungenen Abrufs) bleibt.
 #[tokio::test]
 async fn heute_und_morgen_stimmen_auch_nach_tagen_ohne_internet() {
     let clock = Arc::new(FakeClock::new(date_parse(T0).unwrap()));
@@ -342,12 +343,14 @@ async fn heute_und_morgen_stimmen_auch_nach_tagen_ohne_internet() {
     rt.epex.fetch_epex_day().await;
     let s = summary("2026-11-12T10:00:00Z");
     assert_eq!((&s["current"]["ct_kwh"], &s["today"], &s["todayMax"]), (&json!(-2), &json!("2026-11-12"), &json!(-20)));
-    assert_eq!((&s["tomorrow"], &s["tomorrowMin"], &s["tomorrowNegative"]), (&json!("2026-11-13"), &Value::Null, &json!(false)));
+    assert_eq!((&s["tomorrow"], &s["tomorrowMin"], &s["tomorrowNegative"]), (&Value::Null, &Value::Null, &json!(false)));
+    let kept = rt.epex.state();
+    assert_eq!((&kept["date"], &kept["nextDate"]), (&json!("2026-11-11"), &json!("2026-11-12")));
     // Noch einen Tag später sind alle Preise abgelaufen.
     clock.set(date_parse("2026-11-13T10:00:00Z").unwrap());
     rt.epex.fetch_epex_day().await;
     let s = summary("2026-11-13T10:00:00Z");
-    assert_eq!((&s["current"], &s["today"], &s["todayMin"]), (&Value::Null, &json!("2026-11-13"), &Value::Null));
+    assert_eq!((&s["current"], &s["today"], &s["todayMin"]), (&Value::Null, &Value::Null, &Value::Null));
 }
 
 /// Anderes Preisgebiet eingestellt und der Abruf scheitert: Die Preise des alten Gebiets dürfen nicht weitergelten.

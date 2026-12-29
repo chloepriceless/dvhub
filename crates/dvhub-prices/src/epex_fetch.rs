@@ -778,9 +778,6 @@ impl EpexFetcher {
                     if s.get("bzn").filter(|v| truthy(Some(v))).is_some_and(|v| js::to_js_string(Some(v)) != bzn) {
                         s["data"] = json!([]);
                     }
-                    // Heute und morgen folgen dem Kalender, sonst stünden nach Mitternacht die Preise von gestern als „heute“ da.
-                    s["date"] = json!(day);
-                    s["nextDate"] = json!(day2);
                     // updatedAt bleibt der letzte Erfolg.
                     s["lastAttemptAt"] = json!((self.now)());
                 }
@@ -842,11 +839,15 @@ pub fn epex_now_next(rec: &Value, now_ms: i64) -> Value {
     let ts = |r: &Value| js::number(r.get("ts"));
     let current = dvhub_core::ports::market::market_row_at(rec, now_ms).unwrap_or(&Value::Null);
     let next = data.iter().find(|r| ts(r) > now).unwrap_or(&Value::Null);
-    let day_rows = |k: &str| -> Vec<&Value> {
-        let d = rec.get(k);
-        data.iter().filter(|r| r.get("day") == d && d.is_some()).collect()
+    // Nach einem gescheiterten Abruf nennen `date`/`nextDate` die Tage des letzten Erfolgs. Heute ist dann der Tag der geltenden Zeile.
+    let (day, next_day) = if rec.get("ok") == Some(&Value::Bool(false)) {
+        let day = current.get("day");
+        (day, day.and_then(|d| data.iter().filter_map(|r| r.get("day")).find(|x| x.as_str() > d.as_str())))
+    } else {
+        (rec.get("date"), rec.get("nextDate"))
     };
-    let (today, tomorrow) = (day_rows("date"), day_rows("nextDate"));
+    let day_rows = |d: Option<&Value>| -> Vec<&Value> { data.iter().filter(|r| d.is_some() && r.get("day") == d).collect() };
+    let (today, tomorrow) = (day_rows(day), day_rows(next_day));
     let eur = |r: &&Value| js::number(r.get("eur_mwh"));
     let min = |v: &[&Value]| {
         if v.is_empty() { Value::Null } else { jnum(v.iter().map(eur).fold(f64::INFINITY, |a, b| if b < a || b.is_nan() { b } else { a })) }
@@ -862,8 +863,8 @@ pub fn epex_now_next(rec: &Value, now_ms: i64) -> Value {
         "current": current,
         "next": next,
         "hasFutureNegative": today.iter().any(|r| js::number(r.get("ts")) > now && eur(r) < 0.0),
-        "today": rec.get("date").cloned().unwrap_or(Value::Null),
-        "tomorrow": rec.get("nextDate").cloned().unwrap_or(Value::Null),
+        "today": day.cloned().unwrap_or(Value::Null),
+        "tomorrow": next_day.cloned().unwrap_or(Value::Null),
         "todayMin": min(&today),
         "todayMax": max(&today),
         "tomorrowNegative": tomorrow.iter().any(|r| eur(r) < 0.0),
