@@ -39,6 +39,7 @@ pub mod mobile_automation;
 pub mod outbound;
 pub mod paths;
 pub mod ports;
+mod pro_page;
 pub mod pv_cap;
 pub mod safe;
 pub mod service;

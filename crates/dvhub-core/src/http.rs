@@ -297,10 +297,13 @@ impl RouteTable {
                     return resp;
                 }
                 if let Some((def, params)) = found {
-                    // Node `requirePro`: Körper mit Grund vom Lizenzdienst.
+                    // Node `requirePro`: Körper mit Grund vom Lizenzdienst; ein Browser auf einer Seite bekommt Klartext (#60).
                     if let Some(feature) = def.meta.pro
                         && let Some(body) = ctx.license.pro_denied_body(feature)
                     {
+                        if crate::pro_page::wants_page(&path, req.headers()) {
+                            return crate::pro_page::denied(&body);
+                        }
                         return json(StatusCode::FORBIDDEN, &body);
                     }
                     req.extensions_mut().insert(params);
@@ -336,6 +339,13 @@ fn build(status: StatusCode, content_type: &str, body: Body) -> Response {
     if let Ok(v) = HeaderValue::from_str(content_type) {
         r.headers_mut().insert(header::CONTENT_TYPE, v);
     }
+    r
+}
+
+/// HTML-Seite mit Sicherheits-Kopfzeilen, nie aus dem Zwischenspeicher (der Grund kann morgen wegfallen).
+pub(crate) fn page(status: StatusCode, html: String) -> Response {
+    let mut r = build(status, "text/html; charset=utf-8", Body::from(html));
+    r.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     r
 }
 
@@ -733,6 +743,88 @@ mod tests {
         assert!(log.lock().expect("m").is_empty(), "abgelehnte Pro-Anfrage nicht gemerkt");
         assert_eq!(app.oneshot(req("/a")).await.expect("antwort").status(), StatusCode::OK);
         assert_eq!(*log.lock().expect("m"), vec!["GET /a".to_string(), "handler".into(), "ende".into()]);
+    }
+
+    /// Issue #60: eine gesperrte SEITE gibt dem Browser eine Seite (weiter 403), APIs bleiben JSON.
+    #[tokio::test]
+    async fn pro_sperre_als_seite_nur_fuer_den_browser() {
+        struct Lic(Option<&'static str>);
+        impl crate::ports::LicenseView for Lic {
+            fn status(&self) -> crate::ports::LicenseStatus {
+                crate::ports::LicenseStatus::default()
+            }
+            fn pro_denied_body(&self, f: &str) -> Option<serde_json::Value> {
+                let mut b = serde_json::json!({ "error": "pro_required", "feature": f });
+                if let Some(r) = self.0 {
+                    b["reason"] = r.into();
+                    b["maxKwp"] = serde_json::json!(29.5);
+                }
+                Some(b)
+            }
+        }
+        async fn call(reason: Option<&'static str>, uri: &str, accept: Option<&str>) -> (StatusCode, String, String) {
+            let mut c = ctx();
+            c.license = Arc::new(Lic(reason));
+            let t = RouteTable::new(
+                ["/family", "/family.html", "/api/family/status"]
+                    .into_iter()
+                    .map(|p| {
+                        RouteDef::new("P17", Method::GET, PathMatch::Exact(p), AuthClass::Public, ok_handler("GEHEIM"))
+                            .pro("family-dashboard")
+                    })
+                    .collect(),
+            )
+            .expect("eindeutig");
+            let app = t.into_router(Arc::new(LoopbackOnly), c, axum::Router::new());
+            let mut req = http::Request::builder().uri(uri);
+            if let Some(a) = accept {
+                req = req.header(header::ACCEPT, a);
+            }
+            let r = app.oneshot(req.body(Body::empty()).expect("req")).await.expect("antwort");
+            let status = r.status();
+            let typ = r.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).unwrap_or_default().to_string();
+            assert!(r.headers().contains_key("content-security-policy"));
+            let body = r.into_body().collect().await.expect("body").to_bytes();
+            (status, typ, String::from_utf8_lossy(&body).into_owned())
+        }
+        const BROWSER: &str = "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8";
+        for uri in ["/family", "/family.html"] {
+            let (status, typ, body) = call(None, uri, Some(BROWSER)).await;
+            assert_eq!(status, StatusCode::FORBIDDEN);
+            assert!(typ.starts_with("text/html"), "{typ}: {body}");
+            assert!(body.contains("Das Familiendashboard braucht DVhub Pro."), "{body}");
+            assert!(body.contains("href=\"/settings.html#license\"") && body.contains("Lizenz aktivieren"));
+            assert!(body.contains("href=\"/\""), "Weg zurück zum Leitstand");
+            assert!(!body.contains("GEHEIM") && !body.contains("style="), "Sperre hält, CSP ohne Inline-Stil");
+        }
+        for (reason, erwartet) in [
+            ("license_unverified_offline", "nicht online prüfen"),
+            ("bound_to_other_box", "nicht an diese Box gebunden"),
+            ("machine_slot_taken", "nicht an diese Box gebunden"),
+            ("adopted_from_other_box", "nicht an diese Box gebunden"),
+            ("capacity_exceeded", "größer, als deine Lizenz erlaubt (bis 29,5 kWp)"),
+            ("plant_exceeds_license", "größer, als deine Lizenz erlaubt (bis 29,5 kWp)"),
+            ("<neu>", "mit deiner Lizenz gerade nicht verfügbar"),
+        ] {
+            let (_, _, body) = call(Some(reason), "/family", Some(BROWSER)).await;
+            assert!(body.contains(erwartet) && body.contains("Zur Lizenz"), "{reason}: {body}");
+            assert!(!body.contains("braucht DVhub Pro") && !body.contains("<neu>"), "{reason}: {body}");
+        }
+        for (uri, accept) in [
+            ("/family", None),
+            ("/family", Some("*/*")),
+            ("/family", Some("application/json")),
+            ("/family.html", Some("application/json, text/html")),
+            ("/api/family/status", Some(BROWSER)),
+        ] {
+            let (status, typ, body) = call(None, uri, accept).await;
+            assert_eq!(status, StatusCode::FORBIDDEN);
+            assert!(typ.starts_with("application/json"), "{uri} {accept:?}: {typ}");
+            assert_eq!(
+                serde_json::from_str::<serde_json::Value>(&body).ok(),
+                Some(serde_json::json!({ "error": "pro_required", "feature": "family-dashboard" }))
+            );
+        }
     }
 
     #[test]

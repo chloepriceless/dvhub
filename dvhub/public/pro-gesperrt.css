@@ -1,0 +1,8 @@
+/* Issue #60: Seite für eine gesperrte Pro-Ansicht (crates/dvhub-core/src/pro_page.rs). */
+.pro-page { max-width: 460px; margin: 0 auto; padding: 56px 16px; text-align: center; }
+.pro-page-logo { height: 34px; margin-bottom: 24px; }
+.pro-page-card { padding: 28px 22px; }
+.pro-page-card h1 { font-size: 1.25rem; margin-bottom: 10px; }
+.pro-page-card p { color: var(--text-2); margin-bottom: 22px; }
+.pro-page-actions { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+.pro-page-actions a { text-decoration: none; }
