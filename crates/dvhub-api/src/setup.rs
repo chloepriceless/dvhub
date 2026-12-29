@@ -101,6 +101,7 @@ pub fn setup_state_payload(ctx: &Ctx) -> Value {
         "chooseManufacturer": choose_manufacturer(&cur),
         "manufacturers": config_routes::list_manufacturer_profiles(ctx),
         "betaHint": config_routes::BETA_HINT,
+        "profileError": cur.manufacturer_profile_error,
         "victronHost": real_host,
         "location": { "latitude": coord("latitude"), "longitude": coord("longitude") },
     })
@@ -135,9 +136,15 @@ async fn complete(req: Request, ctx: Ctx) -> Response {
 /// Hersteller und MQTT-Felder gibt es nur bei echter Ersteinrichtung (#59): keine config.json, noch nie abgeschlossen oder
 /// Datei kein JSON. Eine fertige Box, die nur ihr Profil verloren hat, richtet sich wie bisher ein.
 fn choose_manufacturer(cur: &dvhub_config::LoadedConfig) -> bool {
-    !cur.exists
-        || (cur.valid && cur.persisted_config.get("setupCompleted") == Some(&json!(false)))
-        || dvhub_config::load::is_config_file_broken(&cur.path)
+    // Nicht an `valid`: ein kaputtes voreingestelltes Profil darf die Ersteinrichtung nicht sperren.
+    !cur.exists || cur.persisted_config.get("setupCompleted") == Some(&json!(false)) || dvhub_config::load::is_config_file_broken(&cur.path)
+}
+
+/// Ändert sich eines davon, gehören die gespeicherten MQTT-Zugangsdaten nicht mehr zum Ziel (#59).
+fn mqtt_target(cfg: &Value) -> [String; 3] {
+    let at = |p: &str| cfg.pointer(p).and_then(Value::as_str).map(dvhub_config::js::trim).unwrap_or("").to_string();
+    let manufacturer = at("/manufacturer");
+    [if manufacturer.is_empty() { "victron".into() } else { manufacturer }, at("/victron/host"), at("/victron/mqtt/broker")]
 }
 
 /// `mqtt(s)://` oder `ws(s)://` mit Rechnername und Port ab 1 (Regel wie connection-setup.js).
@@ -175,6 +182,7 @@ async fn complete_setup_locked(ctx: &Ctx, body: &Value, actor: &Value, show_toke
     let own_address = chosen != "dvhub-mqtt";
     let has_broker = matches!(chosen.as_str(), "bridge-mqtt" | "dvhub-mqtt");
     let has_topic = chosen == "dvhub-mqtt";
+    // Schlüssel fehlt = Wert bleibt, Schlüssel leer = entfernen.
     let broker = if has_broker { text("mqttBroker") } else { String::new() };
     let topic_prefix = if has_topic { text("topicPrefix") } else { String::new() };
     if topic_prefix.contains(['#', '+', '\0']) {
@@ -223,10 +231,13 @@ async fn complete_setup_locked(ctx: &Ctx, body: &Value, actor: &Value, show_toke
     if let Some(Value::Object(v)) = m.get_mut("victron") {
         if !raw_host.is_empty() {
             v.insert("host".into(), Value::String(raw_host));
+        } else if own_address && input.contains_key("victronHost") {
+            v.remove("host");
         }
-        // Sichtbare Felder gelten: leer heißt entfernen. Nicht sichtbare bleiben.
-        for (key, visible, value) in [("broker", has_broker, broker), ("topicPrefix", has_topic, topic_prefix)] {
-            if !visible {
+        for (key, field, visible, value) in
+            [("broker", "mqttBroker", has_broker, broker), ("topicPrefix", "topicPrefix", has_topic, topic_prefix)]
+        {
+            if !visible || !input.contains_key(field) {
                 continue;
             }
             if value.is_empty() {
@@ -257,11 +268,12 @@ async fn complete_setup_locked(ctx: &Ctx, body: &Value, actor: &Value, show_toke
         }
     }
     m.insert("setupCompleted".into(), json!(true));
-    if !chosen.is_empty() {
-        // Alte Zugangsdaten gehen nie an ein neues Ziel (wie integrations_routes).
-        let current = ctx.config.current().raw_config.clone();
-        let kept = crate::config_redaction::unchanged_secret_paths(&next, &current);
-        let dropped = crate::config_redaction::drop_secrets_for_changed_targets(&mut next, &current, &kept);
+    // Alte Zugangsdaten gehen nie an ein neues Ziel: jede Änderung entfernt sie, auf jedem Weg.
+    if mqtt_target(&next) != mqtt_target(&ctx.config.current().raw_config)
+        && let Some(mqtt) = next.pointer_mut("/victron/mqtt").and_then(Value::as_object_mut)
+    {
+        let dropped: Vec<String> =
+            ["username", "password"].iter().filter(|k| mqtt.remove(**k).is_some()).map(|k| format!("victron.mqtt.{k}")).collect();
         if !dropped.is_empty() {
             push_actor(ctx, "config_secret_dropped_target_changed", json!({ "paths": dropped }), actor);
         }
@@ -288,7 +300,10 @@ async fn complete_setup_locked(ctx: &Ctx, body: &Value, actor: &Value, show_toke
     );
     let token =
         if show_token { ctx.config.effective().get("apiToken").and_then(Value::as_str).unwrap_or("").to_string() } else { String::new() };
-    json(StatusCode::OK, &json!({ "ok": true, "apiToken": token, "restartRequired": result.restart_required, "redirect": "/" }))
+    json(
+        StatusCode::OK,
+        &json!({ "ok": true, "apiToken": token, "restartRequired": result.restart_required, "redirect": "/", "needsSetup": ctx.config.current().needs_setup }),
+    )
 }
 
 fn push_actor(ctx: &Ctx, event: &str, details: Value, actor: &Value) {

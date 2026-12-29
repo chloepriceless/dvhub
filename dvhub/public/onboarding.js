@@ -24,6 +24,10 @@
   let betaHint = '';
   // Hersteller und MQTT-Felder nur bei echter Ersteinrichtung (Server: chooseManufacturer).
   let choose = false;
+  // Fertige Box, deren Profil sich nicht laden lässt: hier nicht zu beheben.
+  let profileNotice = '';
+  // Nur angefasste MQTT-Felder gehen mit; was in der Box steht, kennt diese Seite nicht.
+  const touched = new Set();
 
   // ── Navigation ───────────────────────────────────────────────────────
   function showStep(name) {
@@ -79,7 +83,7 @@
   function hideBanner() {
     const b = byId('obBanner');
     if (!b) return;
-    if (brokenConfigNotice) { showBanner(brokenConfigNotice); return; }
+    if (brokenConfigNotice || profileNotice) { showBanner(brokenConfigNotice || profileNotice); return; }
     b.hidden = true;
   }
   function noteBrokenConfig(brokenCopy) {
@@ -160,6 +164,10 @@
         fillVendors(data.manufacturers, data.manufacturer);
       } else {
         showVendorFields(); // nur Victron-Adresse, wie vor #59
+        if (data.profileError) {
+          profileNotice = 'Dieses Profil lässt sich nicht laden: ' + data.profileError + '. Den Hersteller änderst du in den Einstellungen.';
+          hideBanner();
+        }
       }
       if (data && typeof data.victronHost === 'string' && data.victronHost) {
         byId('obHost').value = data.victronHost;
@@ -241,7 +249,7 @@
     const payload = choose ? { manufacturer: m } : {};
     for (const [key, id, path] of [['victronHost', 'obHost', 'victron.host'], ['mqttBroker', 'obBroker', 'victron.mqtt.broker'],
       ['topicPrefix', 'obTopic', 'victron.mqtt.topicPrefix']]) {
-      if (connection.visible(m, path) && value(id)) payload[key] = value(id);
+      if (connection.visible(m, path) && (touched.has(id) || (id === 'obHost' && value(id)))) payload[key] = value(id);
     }
     if (brokenConfigNotice && !brokenConfigConfirmed) {
       if (!window.confirm(brokenConfigNotice + '\n\nTrotzdem einrichten und die kaputte config.json ersetzen?')) return;
@@ -284,6 +292,13 @@
         throw new Error((data && data.error) || ('HTTP ' + res.status));
       }
       if (data.apiToken) setStoredApiToken(data.apiToken);
+      if (data.needsSetup) {
+        btn.disabled = false;
+        if (skip) skip.disabled = false;
+        btn.textContent = 'Einrichtung abschließen';
+        showBanner('Gespeichert, aber die Box braucht weiter eine Einrichtung. ' + profileNotice);
+        return;
+      }
       showStep('done');
       if (data.restartRequired) {
         byId('obDoneSub').textContent =
@@ -311,12 +326,13 @@
     const finishBtn = byId('obFinish');
     if (finishBtn) finishBtn.addEventListener('click', finish);
     byId('obVendor').addEventListener('change', showVendorFields);
-    byId('obBroker').addEventListener('input', () => { fieldErr('obBrokerErr', ''); fieldErr('obHostErr', ''); });
+    byId('obBroker').addEventListener('input', () => { touched.add('obBroker'); fieldErr('obBrokerErr', ''); fieldErr('obHostErr', ''); });
+    byId('obTopic').addEventListener('input', () => { touched.add('obTopic'); fieldErr('obTopicErr', ''); });
     const discover = byId('obDiscover');
     if (discover) discover.addEventListener('click', runDiscovery);
     const hostInput = byId('obHost');
     if (hostInput) {
-      hostInput.addEventListener('input', () => fieldErr('obHostErr', ''));
+      hostInput.addEventListener('input', () => { touched.add('obHost'); fieldErr('obHostErr', ''); });
       hostInput.addEventListener('keydown', (e) => {
         if (e.key === 'Enter') { e.preventDefault(); next(); }
       });

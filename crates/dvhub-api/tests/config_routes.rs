@@ -530,3 +530,65 @@ async fn einrichtung_hersteller_nur_beim_ersten_mal() {
         assert_eq!(now["topicPrefix"], "alt", "bei der Bridge nicht sichtbar, bleibt");
     }
 }
+
+/// Box mit MQTT-Profilen und gespeicherten Werten; liefert den Stand nach einer Einrichtung.
+async fn einrichten(name: &str, cfg: Value, body: Value) -> (Ctx, Value) {
+    let dir = tmp(name);
+    std::fs::create_dir_all(dir.join("hersteller")).expect("hersteller");
+    for id in ["bridge-mqtt", "dvhub-mqtt"] {
+        let from = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../dvhub/hersteller/{id}.json"));
+        std::fs::copy(from, dir.join(format!("hersteller/{id}.json"))).expect("profil");
+    }
+    let (ctx, app) = setup(&dir, cfg);
+    let (s, _, b) = call(&app, Method::POST, "/api/setup/complete", Some(body), &[]).await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    (ctx, b)
+}
+
+/// Issue #59: ändert die Einrichtung Hersteller, Adresse oder Broker, gehen die MQTT-Zugangsdaten weg, sonst bleiben sie.
+#[tokio::test]
+async fn einrichtung_zugangsdaten() {
+    let mqtt = json!({ "broker": "mqtt://h:1883", "username": "u", "password": "p" });
+    let old = |man: &str, done: bool| json!({ "setupCompleted": done, "manufacturer": man, "victron": { "host": "h", "mqtt": mqtt } });
+    for (i, (cfg, body, kept)) in [
+        (old("bridge-mqtt", false), json!({ "manufacturer": "bridge-mqtt", "victronHost": "h" }), true),
+        (old("bridge-mqtt", false), json!({ "manufacturer": "dvhub-mqtt", "mqttBroker": "" }), false),
+        (old("bridge-mqtt", false), json!({ "manufacturer": "dvhub-mqtt" }), false),
+        // Fertige Box ohne Profil: Aufruf ohne `manufacturer`.
+        (old("fehlt", true), json!({ "victronHost": "h2" }), false),
+        (old("fehlt", true), json!({ "victronHost": "h" }), true),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let (ctx, _) = einrichten(&format!("zug{i}"), cfg, body.clone()).await;
+        let now = ctx.config.current().raw_config["victron"]["mqtt"].clone();
+        let has = |k: &str| now.get(k).and_then(Value::as_str).is_some_and(|v| !v.is_empty());
+        assert_eq!((has("username"), has("password")), (kept, kept), "{i} {body}: {now}");
+    }
+}
+
+/// Issue #59: ein kaputtes voreingestelltes Profil sperrt die Ersteinrichtung nicht; fehlende Schlüssel ändern nichts; eine
+/// fertige Box ohne Profil erfährt, dass sie weiter eine Einrichtung braucht.
+#[tokio::test]
+async fn einrichtung_fehlende_felder_und_profil() {
+    let (ctx, b) = einrichten(
+        "preset",
+        json!({ "setupCompleted": false, "manufacturer": "fehlt", "victron": { "host": "h" } }),
+        json!({ "manufacturer": "bridge-mqtt", "victronHost": "h" }),
+    )
+    .await;
+    assert_eq!((ctx.config.current().raw_config["manufacturer"].clone(), b["needsSetup"].clone()), (json!("bridge-mqtt"), json!(false)));
+
+    let mqtt = json!({ "broker": "mqtt://alt:1883", "topicPrefix": "alt" });
+    let cfg = json!({ "setupCompleted": false, "manufacturer": "dvhub-mqtt", "victron": { "host": "h", "mqtt": mqtt } });
+    let (ctx, _) = einrichten("ohne-schluessel", cfg, json!({ "manufacturer": "dvhub-mqtt" })).await;
+    assert_eq!(ctx.config.current().raw_config["victron"]["mqtt"], mqtt);
+
+    let dir = tmp("ohne-profil");
+    let (_ctx, app) = setup(&dir, json!({ "manufacturer": "fehlt", "victron": { "host": "h" } }));
+    let (_, _, b) = call(&app, Method::GET, "/api/setup/state", None, &[]).await;
+    assert!(b["profileError"].as_str().is_some_and(|e| !e.is_empty()), "{b}");
+    let (_, _, b) = call(&app, Method::POST, "/api/setup/complete", Some(json!({ "victronHost": "h" })), &[]).await;
+    assert_eq!(b["needsSetup"], true, "{b}");
+}

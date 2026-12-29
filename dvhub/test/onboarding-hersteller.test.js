@@ -9,7 +9,7 @@ import vm from 'node:vm';
 const pub = (f) => fs.readFileSync(new URL(`../public/${f}`, import.meta.url), 'utf8');
 const html = pub('onboarding.html');
 
-async function box(state = {}) {
+async function box(state = {}, answer = {}) {
   const posts = [];
   const node = () => ({
     value: '', hidden: false, textContent: '', innerHTML: '', className: '', children: [], listeners: {},
@@ -31,7 +31,7 @@ async function box(state = {}) {
         { value: 'sofar', label: 'SOFAR (Beta)', beta: true }, { value: 'victron', label: 'Victron' }], ...state }) };
     }
     posts.push(JSON.parse(init.body));
-    return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    return { ok: true, status: 200, json: async () => ({ ok: true, ...answer }) };
   };
   const sandbox = {
     window: { DVhubCommon: { apiFetch }, addEventListener() {}, setTimeout() {}, confirm: () => true },
@@ -98,4 +98,24 @@ test('#59: ein spätes Suchergebnis landet nicht unter einem anderen Hersteller'
   b.set('obVendor', 'sofar');
   await b.found();
   assert.equal(b.byId('obDiscovery').children.length, 0);
+});
+
+test('#59: MQTT-Felder gehen nur mit, wenn der Nutzer sie angefasst hat; geleert heißt leer', async () => {
+  const b = await box({ manufacturer: 'dvhub-mqtt' });
+  await b.finish();
+  assert.deepEqual(b.posts, [{ manufacturer: 'dvhub-mqtt' }]);
+  const c = await box({ manufacturer: 'dvhub-mqtt' });
+  c.set('obBroker', '');
+  await c.finish();
+  assert.deepEqual(c.posts, [{ manufacturer: 'dvhub-mqtt', mqttBroker: '' }]);
+});
+
+test('#59: fertige Box ohne Profil — Fehler sichtbar, nach dem Speichern nicht „fertig“', async () => {
+  const b = await box({ chooseManufacturer: false, profileError: 'Datei fehlt' }, { needsSetup: true });
+  assert.match(b.byId('obBanner').textContent, /Datei fehlt.*Einstellungen/);
+  b.set('obHost', 'h');
+  await b.finish();
+  assert.match(b.byId('obBanner').textContent, /Gespeichert.*Datei fehlt.*Einstellungen/);
+  assert.equal(b.byId('obFinish').disabled, false);
+  assert.equal(b.byId('obDoneSub').textContent, '');
 });
