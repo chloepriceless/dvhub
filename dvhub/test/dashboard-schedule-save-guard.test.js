@@ -384,5 +384,11 @@ test('„Defaults speichern“ löscht den Ladestrom-Standard nicht, solange ein
     await p.sandbox.saveScheduleDefaults();
     assert.equal(p.posts.length, saved);
     if (!saved) assert.match(p.messages.at(-1), /^Nicht gespeichert.*Charge/);
+    // Es zählen die Regeln der Box, nicht die ungespeicherte Tabelle.
+    if (!saved) {
+      p.sandbox.collectScheduleRows = () => [];
+      await p.sandbox.saveScheduleDefaults();
+      assert.equal(p.posts.length, 0);
+    }
   }
 });

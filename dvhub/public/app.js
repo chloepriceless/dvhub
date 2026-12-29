@@ -4638,7 +4638,7 @@ async function saveScheduleDefaults() {
   const { body, error } = changedScheduleDefaults();
   if (error) { setControlMsg(`Nicht gespeichert: ${error}`, true); return; }
   if (!Object.keys(body).length) { setControlMsg('Keine geänderten Standards.'); return; }
-  if (body.defaultChargeCurrentA === null && chargeRuleWithoutDefault(collectScheduleRows(), body)) {
+  if (body.defaultChargeCurrentA === null && chargeRuleWithoutDefault(scheduleLoadedRules || [], body)) {
     setControlMsg(`Nicht gespeichert: ${CHARGE_DEFAULT_MISSING}`, true);
     return;
   }
