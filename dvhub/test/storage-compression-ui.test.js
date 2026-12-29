@@ -51,6 +51,7 @@ test('Karte: Apache laut Statusdatei reicht, auch ohne Prüfung der Wache', () =
   const v = dbEngineCardView({ ...TS, edition: 'apache', provision: { result: 'apache', at: '2026-11-22T01:00:00Z', error: 'kein Community-Paket für forky' } }, null);
   assert.match(v.html, /sa-text-err/);
   assert.match(v.html, /kein Community-Paket für forky/);
+  assert.doesNotMatch(v.html, /DVhub versucht/);   // 1.1 stellt nicht selbst um
   assert.match(v.meta, /Kompression: unbekannt/);
 });
 

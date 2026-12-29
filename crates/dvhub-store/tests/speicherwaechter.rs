@@ -9,7 +9,7 @@ use dvhub_store::storage_guard::{GuardHooks, StorageGuard};
 use dvhub_store::storage_mounts::{Fs, StatfsRaw};
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 
 const DAY: i64 = 86_400_000;
@@ -39,6 +39,8 @@ struct Db {
     seit: AtomicI64,
     /// Kompressionsjob scheitert seit Tagen, mit (TimescaleDB, server_version_num).
     job_kaputt: Mutex<Option<(&'static str, i64)>>,
+    /// Der Neuanstoß trifft gerade keinen Job (zum Beispiel, weil er läuft).
+    kein_treffer: AtomicBool,
 }
 
 impl Db {
@@ -85,6 +87,9 @@ impl Sql for Db {
         if sql.ends_with("86400 AS d") {
             let d = 400 + self.vor.load(Ordering::SeqCst) / DAY;
             return Ok(Rows { rows: vec![json!({"d": d}).as_object().unwrap().clone()], row_count: 1 });
+        }
+        if sql.contains("alter_job") && self.kein_treffer.load(Ordering::SeqCst) {
+            return Ok(Rows { rows: Vec::new(), row_count: 0 });
         }
         if let Some((ts, pg)) = *self.job_kaputt.lock().unwrap() {
             let row = if sql.contains("alter_job") {
@@ -148,6 +153,7 @@ struct Hooks {
     logs: Mutex<Vec<(String, String)>>,
     stages: Mutex<Vec<String>>,
     notes: Mutex<Vec<Value>>,
+    tuning: Mutex<Option<Value>>,
 }
 #[async_trait]
 impl GuardHooks for Hooks {
@@ -159,6 +165,9 @@ impl GuardHooks for Hooks {
     }
     fn now(&self) -> i64 {
         parse_iso_ms("2026-12-23T12:00:00Z").unwrap() + self.db.vor.load(Ordering::SeqCst)
+    }
+    fn tuning(&self) -> Option<Value> {
+        self.tuning.lock().unwrap().clone()
     }
     fn is_container(&self) -> bool {
         true
@@ -201,12 +210,14 @@ impl Anlage {
                 vor: AtomicI64::new(0),
                 seit: AtomicI64::new(parse_iso_ms("2025-11-18T00:00:00Z").unwrap()),
                 job_kaputt: Mutex::default(),
+                kein_treffer: AtomicBool::new(false),
             }),
             dir,
             warn: Mutex::default(),
             logs: Mutex::default(),
             stages: Mutex::default(),
             notes: Mutex::default(),
+            tuning: Mutex::default(),
         });
         let platte = Arc::new(Platte { total, free: AtomicI64::new(free) });
         let guard = StorageGuard::new(hooks.clone(), platte.clone(), None);
@@ -405,18 +416,43 @@ async fn messpunkt_aus_der_zukunft_verschwindet() {
     assert!(r["growthMbPerDay"].is_number(), "{r}");
 }
 
+fn anstoesse(a: &Anlage) -> usize {
+    a.hooks.db.log.lock().unwrap().iter().filter(|s| s.contains("alter_job")).count()
+}
+
 /// Issue #57 (timescale/timescaledb#11038): PostgreSQL 17.12 lässt jeden Hintergrundjob einer älteren TimescaleDB scheitern. Das sagt der
-/// Hinweis; ein Neuanstoß wäre zwecklos. Ist die Kombination in Ordnung, stößt die Wache den Job an, höchstens einmal am Tag.
+/// Hinweis, auch wenn die Einrichtung beim Start scheiterte; ein Neuanstoß wäre zwecklos. Sonst stößt die Wache den Job an, höchstens
+/// einmal am Tag. Ein Versuch ohne Treffer verbraucht die Pause nicht.
 #[tokio::test]
 async fn gescheiterter_kompressionsjob_je_version() {
     for (ts, pg, zu_alt) in [("2.30.2", 170_012, true), ("2.32.3", 170_012, false), ("2.30.2", 170_011, false)] {
         let a = Anlage::neu(&format!("job-{ts}-{pg}"), &stetig(20_000, 1), "mittel", 59_788.0, 40_000, 1.0);
         *a.hooks.db.job_kaputt.lock().unwrap() = Some((ts, pg));
-        let k = a.guard.check_compression().await;
-        a.guard.check_compression().await;
-        let anstoesse = a.hooks.db.log.lock().unwrap().iter().filter(|s| s.contains("alter_job")).count();
-        assert_eq!(anstoesse, usize::from(!zu_alt), "{ts}/{pg}");
+        *a.hooks.tuning.lock().unwrap() = Some(json!({"error": "Einrichtung gescheitert"}));
+        a.hooks.db.kein_treffer.store(true, Ordering::SeqCst);
+        let k = a.lauf().await["compression"].clone();
+        a.hooks.db.kein_treffer.store(false, Ordering::SeqCst);
+        a.lauf().await;
+        a.lauf().await;
+        assert_eq!(anstoesse(&a), if zu_alt { 0 } else { 2 }, "{ts}/{pg}: ohne Treffer, mit Treffer, Pause");
         assert_eq!(k["reason"], json!(if zu_alt { "timescale_too_old" } else { "job_failing" }), "{ts}/{pg}: {k}");
-        assert_eq!(k["detail"], if zu_alt { json!("TimescaleDB 2.30.2, PostgreSQL 17.12") } else { Value::Null }, "{ts}/{pg}: {k}");
+        assert_eq!(k["detail"], json!(if zu_alt { "TimescaleDB 2.30.2, PostgreSQL 17.12" } else { "Einrichtung gescheitert" }), "{k}");
+    }
+}
+
+/// Komprimieren braucht vorübergehend Platz: kein Neuanstoß vor der Messung, bei kritisch vollem Datenträger oder ohne Platz für den
+/// größten Block. Sobald Platz da ist, holt der nächste Lauf ihn nach.
+#[tokio::test]
+async fn neuanstoss_nur_mit_platz() {
+    for (name, free, big) in [("kritisch", 500, 1.0), ("block", 20_000, 15_000.0)] {
+        let a = Anlage::neu(&format!("platz-{name}"), &stetig(20_000, 1), "mittel", 59_788.0, free, big);
+        *a.hooks.db.job_kaputt.lock().unwrap() = Some(("2.32.3", 170_012));
+        a.guard.check_compression().await;
+        assert_eq!(anstoesse(&a), 0, "{name}: vor der Messung");
+        a.lauf().await;
+        assert_eq!(anstoesse(&a), 0, "{name}: ohne Platz");
+        a.platte.free.store(40_000, Ordering::SeqCst);
+        a.lauf().await;
+        assert_eq!(anstoesse(&a), 1, "{name}: mit Platz");
     }
 }

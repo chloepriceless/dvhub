@@ -83,10 +83,11 @@ pub fn reason_text(r: &str) -> Option<&'static str> {
     })
 }
 
-/// timescale/timescaledb#11038 (Issue #57): PostgreSQL 16.16, 17.12 und 18.7 lassen jeden Hintergrundjob einer älteren TimescaleDB mit
-/// `cannot drop portal ""` scheitern. Es zählt die geladene Version (`pg_extension.extversion`), nicht das installierte Paket.
-fn timescale_too_old(ext: &str, server_version_num: f64) -> bool {
-    if ![160_016.0, 170_012.0, 180_007.0].contains(&server_version_num) {
+/// timescale/timescaledb#11038 (Issue #57): PostgreSQL 15.20, 16.16, 17.12 und 18.7 lassen jeden Hintergrundjob einer älteren TimescaleDB mit
+/// `cannot drop portal ""` scheitern (Liste: Versionshinweise zu TimescaleDB 2.27.3). Es zählt die geladene Version
+/// (`pg_extension.extversion`), nicht das installierte Paket.
+pub fn timescale_too_old(ext: &str, server_version_num: f64) -> bool {
+    if ![150_020.0, 160_016.0, 170_012.0, 180_007.0].contains(&server_version_num) {
         return false;
     }
     let mut it = ext.split(['.', '-']).map_while(|x| x.parse::<u32>().ok());
@@ -235,7 +236,7 @@ pub fn compression_warning_text(reason: &str, detail: Option<&str>, provision: O
         detail.map(|d| format!(" ({d})")).unwrap_or_default()
     );
     if reason == "job_failing" {
-        s.push_str("DVhub stößt sie einmal am Tag neu an. Bleibt dieser Hinweis länger als zwei Tage stehen, bitte den DVhub-Support kontaktieren.");
+        s.push_str("DVhub stößt sie höchstens einmal am Tag neu an, sofern genug Platz frei ist. Bleibt dieser Hinweis länger als zwei Tage stehen, bitte den DVhub-Support kontaktieren.");
     } else if reason == "timescale_too_old" {
         s.push_str(if container {
             "Abhilfe: den Datenbank-Container auf eine neuere TimescaleDB-Version aktualisieren. "
@@ -245,7 +246,7 @@ pub fn compression_warning_text(reason: &str, detail: Option<&str>, provision: O
         s.push_str("Bleibt dieser Hinweis danach länger als zwei Tage stehen, bitte den DVhub-Support kontaktieren.");
     } else if !container {
         if reason == "apache" {
-            s.push_str("DVhub versucht bei jedem Update und Neustart automatisch, auf die TimescaleDB-Community-Edition umzustellen. ");
+            s.push_str("Komprimieren kann nur die TimescaleDB-Community-Edition; DVhub stellt nicht von selbst darauf um. ");
         }
         if let Some(p) = provision.filter(|p| {
             matches!(reason, "apache" | "no_timescaledb") && matches!(p.get("result").and_then(Value::as_str), Some("failed" | "apache"))
@@ -258,7 +259,11 @@ pub fn compression_warning_text(reason: &str, detail: Option<&str>, provision: O
                 err.map(|e| format!(": {}", e.chars().take(200).collect::<String>())).unwrap_or_default()
             ));
         }
-        s.push_str("Bleibt dieser Hinweis nach dem nächsten Update stehen, bitte den DVhub-Support kontaktieren.");
+        s.push_str(if reason == "apache" {
+            "Bitte den DVhub-Support kontaktieren."
+        } else {
+            "Bleibt dieser Hinweis nach dem nächsten Update stehen, bitte den DVhub-Support kontaktieren."
+        });
     } else {
         s.push_str("Bitte den DVhub-Support kontaktieren.");
     }
@@ -446,36 +451,37 @@ impl StorageGuard {
             (None, Some(d)) => Some(Issue { reason: "compress_failed", detail: Some(d) }),
             _ => None,
         };
-        if let (Some(i), Some(d)) = (issue.as_mut(), tuning.and_then(|t| t.detail)) {
-            i.detail = Some(d);
+        if let Some(i) = issue.as_mut().filter(|i| i.detail.is_none()) {
+            i.detail = tuning.and_then(|t| t.detail);
         }
         self.apply_compression_issue(issue, probe.edition.clone());
-        if probe.reason == Some("job_failing") {
-            self.kick_failed_job(db).await;
-        }
         Some(probe)
     }
 
-    /// Nach vielen Fehlschlägen wartet TimescaleDB lange bis zum nächsten Versuch: Termin vorziehen, höchstens einmal am Tag (Issue #57).
-    /// `last_run_started_at` hält das auch über Neustarts von DVhub ein. Ohne Recht am Job bleibt es beim Hinweis.
+    /// Nach vielen Fehlschlägen wartet TimescaleDB lange bis zum nächsten Versuch: Termin vorziehen (Issue #57), nach einem Treffer
+    /// 24 h Pause. Nicht, wenn er eben erst lief, ohnehin bald dran ist oder angehalten wurde (`scheduled` aus oder `next_start` unendlich).
+    /// Ohne Recht am Job bleibt es beim Hinweis.
     async fn kick_failed_job(&self, db: &dyn Pool) {
         let now = self.hooks.now();
         if self.lock().job_kick_at.is_some_and(|t| now.saturating_sub(t) < JOB_KICK_EVERY_MS) {
             return;
         }
-        self.lock().job_kick_at = Some(now);
         let r = db
             .query(
                 "WITH k AS MATERIALIZED (
        SELECT s.job_id FROM timescaledb_information.job_stats s JOIN timescaledb_information.jobs j USING (job_id)
         WHERE j.proc_name = 'policy_compression' AND j.hypertable_name = 'timeseries_samples' AND j.scheduled
-          AND s.last_run_status = 'Failed' AND s.last_run_started_at < now() - INTERVAL '1 day')
+          AND s.last_run_status = 'Failed' AND s.last_run_started_at <= now() - INTERVAL '1 hour'
+          AND s.next_start > now() + INTERVAL '1 hour' AND s.next_start < 'infinity')
      SELECT k.job_id FROM k CROSS JOIN LATERAL alter_job(k.job_id, next_start => now()) a",
                 &[],
             )
             .await;
         match r {
-            Ok(r) if !r.rows.is_empty() => self.hooks.log("storage_compression_job_restarted", json!({"jobs": r.rows.len()}), "info"),
+            Ok(r) if !r.rows.is_empty() => {
+                self.lock().job_kick_at = Some(now);
+                self.hooks.log("storage_compression_job_restarted", json!({"jobs": r.rows.len()}), "info");
+            }
             Ok(_) => {}
             Err(e) => self.log_guard_error(&e.message),
         }
@@ -790,6 +796,14 @@ impl StorageGuard {
                 }
                 let ppath = primary.as_ref().and_then(|p| p.paths.first().cloned()).unwrap_or_else(|| PathBuf::from("/"));
                 self.compress_under_pressure(db, ts, big, free, level, &probe, &ppath, &mut out).await;
+                // Der Job braucht Platz wie `compress_under_pressure`; ungemessen oder in der Notlage bleibt sein Termin.
+                if probe.as_ref().is_some_and(|p| p.reason == Some("job_failing"))
+                    && primary.is_some()
+                    && measured != "kritisch"
+                    && self.stat_free(&ppath).is_some_and(|f| f >= 2.0 * big)
+                {
+                    self.kick_failed_job(db).await;
+                }
                 let eff = profile(&self.lock().last_effective.clone());
                 let tier1m = if self.no_compression() {
                     Some(NO_COMPRESSION_TIER1M_KEEP_DAYS as f64)
@@ -1545,7 +1559,7 @@ mod tests {
 
     #[test]
     fn timescale_zu_alt_fuer_postgresql() {
-        for pg in [160_016.0, 170_012.0, 180_007.0] {
+        for pg in [150_020.0, 160_016.0, 170_012.0, 180_007.0] {
             for v in ["1.7.5", "2.26.9", "2.27.2", "2.28.4", "2.29.2", "2.30.2", "2.31.1", "2.32.0", "2.32.0-dev"] {
                 assert!(timescale_too_old(v, pg), "{v} {pg}");
             }
@@ -1562,7 +1576,8 @@ mod tests {
         for r in ["job_failing", "timescale_too_old", "no_policy", "not_enabled", "compress_failed", "tuning_error", "no_timescaledb"] {
             assert!(!compression_warning_text(r, None, None, false).contains("Community-Edition"), "{r}");
         }
-        assert!(compression_warning_text("apache", None, None, false).contains("Community-Edition"));
+        let apache = compression_warning_text("apache", None, None, false);
+        assert!(apache.contains("Community-Edition") && !apache.contains("DVhub versucht"), "1.1 stellt nicht selbst um: {apache}");
         assert!(compression_warning_text("job_failing", None, None, true).contains("einmal am Tag neu"));
         let t = |c| compression_warning_text("timescale_too_old", Some("TimescaleDB 2.30.2, PostgreSQL 17.12"), None, c);
         assert!(t(false).contains("zu alt für diese PostgreSQL-Version (TimescaleDB 2.30.2, PostgreSQL 17.12)"), "{}", t(false));

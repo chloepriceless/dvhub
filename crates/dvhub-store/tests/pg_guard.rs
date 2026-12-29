@@ -8,7 +8,7 @@ use async_trait::async_trait;
 use dvhub_store::db_client::{DbConfig, PgDb};
 use dvhub_store::raw_retention::{has_15m_for, merge_small_chunks, prune_raw_before};
 use dvhub_store::sql::{Pool, Sql};
-use dvhub_store::storage_guard::{COMPRESSION_WARNING_ID, GuardHooks, StorageGuard};
+use dvhub_store::storage_guard::{COMPRESSION_WARNING_ID, GuardHooks, StorageGuard, timescale_too_old};
 use dvhub_store::storage_mounts::{Fs, StatfsRaw};
 use dvhub_store::telemetry_store_pg::{MIGRATIONS, ensure_pg_schema};
 use dvhub_store::telemetry_tiers::{ensure_tier_storage, prune_one_minute_tier};
@@ -333,41 +333,63 @@ async fn gescheiterter_kompressionsjob_wird_vorgezogen() {
     seed(&db).await;
     let job = "(SELECT job_id FROM timescaledb_information.jobs WHERE proc_name = 'policy_compression' AND hypertable_name = 'timeseries_samples')";
     let stand = async || {
-        let q =
-            format!("SELECT next_start > now() + INTERVAL '1 day' AS spaeter FROM timescaledb_information.job_stats WHERE job_id = {job}");
+        let q = format!(
+            "SELECT next_start > now() + INTERVAL '10 hours' AS spaeter FROM timescaledb_information.job_stats WHERE job_id = {job}"
+        );
         admin.query(&q, &[]).await.unwrap().rows.first().cloned().unwrap_or_default()
     };
     // Ohne Hintergrunddienst: Er teilt sich 16 Arbeiter mit allen Test-Datenbanken und liefe mal sofort, mal gar nicht.
     admin.query("SELECT _timescaledb_functions.stop_background_workers()", &[]).await.expect("Dienst anhalten");
-    let n = admin
-        .query(
-            &format!(
-                "INSERT INTO _timescaledb_internal.bgw_job_stat (job_id, last_start, last_finish, next_start, last_successful_finish,
+    let stelle = async |start_vor: &str, naechster: &str| {
+        let q = format!(
+            "INSERT INTO _timescaledb_internal.bgw_job_stat (job_id, last_start, last_finish, next_start, last_successful_finish,
                  last_run_success, total_runs, total_duration, total_duration_failures, total_successes, total_failures, total_crashes,
                  consecutive_failures, consecutive_crashes)
-               SELECT {job}, now() - INTERVAL '2 days', now() - INTERVAL '2 days', now() + INTERVAL '3 days', now() - INTERVAL '20 days',
+               SELECT {job}, now() - INTERVAL '{start_vor}', now() - INTERVAL '{start_vor}', {naechster}, now() - INTERVAL '20 days',
                  false, 60, '0', '0', 3, 57, 0, 57, 0
                ON CONFLICT (job_id) DO UPDATE SET last_start = excluded.last_start, last_finish = excluded.last_finish,
                  next_start = excluded.next_start, last_successful_finish = excluded.last_successful_finish, last_run_success = false"
-            ),
+        );
+        assert_eq!(admin.query(&q, &[]).await.expect("nachstellen").row_count, 1, "Job hat einen Stand");
+    };
+    let lauf = async |user: &str| {
+        let hooks = Arc::new(Hooks { db: Some(als(user)), ..Default::default() });
+        let r = StorageGuard::new(hooks.clone(), fs_mb(1000.0, 1.0, 900.0), None).check().await.expect("lauf");
+        let ereignis = |e: &str| hooks.logs.lock().unwrap().iter().any(|l| l.0 == e);
+        (r["compression"]["reason"].clone(), ereignis("storage_compression_job_restarted"), ereignis("storage_guard_error"))
+    };
+    // Wie gemeldet: letzter Fehlschlag vor wenigen Stunden, nächster Versuch erst in 20.
+    stelle("3 hours", "now() + INTERVAL '20 hours'").await;
+    let v = admin
+        .query(
+            "SELECT extversion AS ts, current_setting('server_version_num')::int AS pg FROM pg_extension WHERE extname = 'timescaledb'",
             &[],
         )
         .await
-        .expect("nachstellen");
-    assert_eq!(n.row_count, 1, "Job hat einen Stand");
-
+        .unwrap();
+    if timescale_too_old(v.rows[0]["ts"].as_str().unwrap(), v.rows[0]["pg"].as_f64().unwrap()) {
+        assert_eq!(lauf("sg_job_dvhub").await, (json!("timescale_too_old"), false, false));
+        assert_eq!(stand().await["spaeter"], json!(true), "zwecklos: Termin bleibt");
+        db.close();
+        admin.close();
+        return;
+    }
     admin.batch("GRANT USAGE ON SCHEMA public TO sg_job_fremd").await.unwrap();
-    let fremd = Arc::new(Hooks { db: Some(als("sg_job_fremd")), ..Default::default() });
-    let k = StorageGuard::new(fremd.clone(), fs_mb(1000.0, 1.0, 900.0), None).check_compression().await;
-    assert_eq!(k["reason"], "job_failing", "ohne Recht am Job bleibt der Hinweis: {k}");
+    assert_eq!(lauf("sg_job_fremd").await, (json!("job_failing"), false, true), "ohne Recht am Job: Hinweis und Protokoll");
     assert_eq!(stand().await["spaeter"], json!(true), "ohne Recht am Job bleibt der Termin");
-    assert!(fremd.logs.lock().unwrap().iter().any(|l| l.0 == "storage_guard_error"), "Fehlschlag steht im Protokoll");
 
-    let hooks = Arc::new(Hooks { db: Some(als("sg_job_dvhub")), ..Default::default() });
-    let g = StorageGuard::new(hooks.clone(), fs_mb(1000.0, 1.0, 900.0), None);
-    assert_eq!(g.check_compression().await["reason"], "job_failing");
+    assert!(lauf("sg_job_dvhub").await.1, "angestoßen");
     assert_eq!(stand().await["spaeter"], json!(false), "Termin vorgezogen");
-    assert!(hooks.logs.lock().unwrap().iter().any(|l| l.0 == "storage_compression_job_restarted"));
+    // Schon fällig, eben erst gelaufen, bald dran oder angehalten: nichts zu tun, auch nicht direkt nach einem Neustart.
+    for (start_vor, naechster) in [
+        ("3 hours", "now()"),
+        ("10 minutes", "now() + INTERVAL '20 hours'"),
+        ("3 hours", "now() + INTERVAL '30 minutes'"),
+        ("3 hours", "'infinity'"),
+    ] {
+        stelle(start_vor, naechster).await;
+        assert!(!lauf("sg_job_dvhub").await.1, "{start_vor}, {naechster}");
+    }
     db.close();
     admin.close();
 }
