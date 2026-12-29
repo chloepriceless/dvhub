@@ -5,8 +5,11 @@ Stand 06.12.2026. Profil `kostal-plenticore` (`dvhub/hersteller/kostal-plenticor
 **Anzeige, Abregelung und Akku-Steuerung — Akku-Steuerung am Gerät ungeprüft (Beta)** (Stand 06.12.2026). DVhub liest
 die Anlage, regelt für Direktvermarktung und Negativpreis-Schutz ab und steuert seit 06.12.2026 den Akku über einen
 nachgebildeten Netz-Sollwert (wie beim Sungrow-EMS): EOS-Pläne, Netzladen, Halten, Entladesperre und Peak Shaving
-wirken über diesen einen Sollwert. Ladestrom, Min-SoC und Entladegrenze schreibt DVhub nicht. Es ist `"beta": true` und
-erscheint nur im Bleeding-Edge-Kanal (`updateChannel: dev`), weil es an keinem Gerät getestet ist.
+wirken über diesen einen Sollwert. Ladestrom, Min-SoC und Entladegrenze schreibt DVhub nicht. Es ist `"beta": true`: auf „stable“ und „dev“ wählbar, in
+der Liste mit „(Beta)“ gekennzeichnet und an keinem Gerät getestet.
+
+**Für die Akku-Steuerung gibt es bei diesem Profil keinen eigenen Schalter.** Wer das Profil wählt, erlaubt DVhub, den
+Akku zu steuern, sobald ein Plan, eine Zeitplan-Regel oder eine Handeingabe anliegt.
 
 ## Abregelung (Beta)
 
@@ -26,7 +29,7 @@ läuft bei diesem Profil nicht über diesen Regler.
 533 ist flüchtig und nicht lesbar zu sichern: Die Freigabe schreibt deshalb 100 %. Eine Grenze, die der Installateur
 im Gerät fest eingestellt hat, liegt woanders und bleibt davon unberührt.
 
-**Feldtest (Bleeding Edge, bitte mit Rückmeldung):**
+**Feldtest (Beta, bitte mit Rückmeldung):**
 
 1. Vorher am Gerät bzw. in der App notieren, was als Wirkleistungsgrenze eingestellt ist.
 2. „Aktive Anlagensteuerung (DV-Schnittstelle)“ muss an sein (Werkseinstellung des Profils). Im Leitstand
@@ -180,7 +183,7 @@ Ergebnis per `GET /api/meter/scan`. Float-Werte zeigt der Scan als zwei Rohwört
 
 Ergebnisse bitte an info@bikinibottom.capital.
 
-### Akku-Steuerung prüfen (Bleeding Edge, bitte mit Rückmeldung)
+### Akku-Steuerung prüfen (Beta, bitte mit Rückmeldung)
 
 1. Vorher notieren, was am Gerät eingestellt ist (Batteriesteuerung „Extern über Modbus“ und Rückfallzeit).
 2. Im Leitstand einen Netz-Sollwert von z. B. +2000 W (Netzladen) setzen, falls Netzladen erlaubt ist, sonst −1500 W

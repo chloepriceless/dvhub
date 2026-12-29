@@ -6,8 +6,11 @@ Stand 18.11.2026. Profil `alphaess-smile` (`dvhub/hersteller/alphaess-smile.json
 liest die Anlage, regelt für Direktvermarktung und Negativpreis-Schutz ab („Feed into grid percent“ 0x0700 auf 0 %)
 und setzt den Netz-Sollwert aus EOS, Plan und Handeingabe über den Dispatch-Block des EMS um (0x0880 ff.). Vor jedem
 ersten Write liest DVhub die Werte am Gerät und sichert sie (übersteht Neustarts); die Freigabe schreibt genau diese
-Werte zurück. Ladestrom, Min-SoC und Entladegrenze schreibt DVhub nicht. Es ist `"beta": true` und erscheint nur im
-Bleeding-Edge-Kanal (`updateChannel: dev`), weil es an keinem Gerät getestet ist.
+Werte zurück. Ladestrom, Min-SoC und Entladegrenze schreibt DVhub nicht. Es ist `"beta": true`: auf „stable“ und „dev“ wählbar, in
+der Liste mit „(Beta)“ gekennzeichnet und an keinem Gerät getestet.
+
+**Für die Akku-Steuerung gibt es bei diesem Profil keinen eigenen Schalter.** Wer das Profil wählt, erlaubt DVhub, den
+Akku zu steuern, sobald ein Plan, eine Zeitplan-Regel oder eine Handeingabe anliegt.
 
 ## Akku-Steuerung (Beta, am Gerät ungeprüft)
 
@@ -66,7 +69,7 @@ den Sperrwert ab (Rücklesung weicht ab), versucht DVhub es nach drei Absagen nu
 Verbindungsfehler versucht DVhub es weiter in jedem Takt. Auf G3-Geräten liegt der Wert laut Community evtl. auf 0x0800 — dann meldet DVhub
 einen `verify`-Fehler statt „gesperrt“.
 
-**Feldtest (Bleeding Edge, bitte mit Rückmeldung):**
+**Feldtest (Beta, bitte mit Rückmeldung):**
 
 1. Vorher am Gerät bzw. in der App notieren, was als Einspeisegrenze (Feed-in limit, %) steht.
 2. „Aktive Anlagensteuerung (DV-Schnittstelle)“ muss an sein (Werkseinstellung des Profils). Im Leitstand

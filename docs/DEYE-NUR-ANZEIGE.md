@@ -16,8 +16,9 @@ Deye-Doku (siehe [Akku-Steuerung HP3](#akku-steuerung-hp3-beta)); EOS-Pläne, Ne
 wirken dort. Beim LP1 gibt es keine offizielle Registerkarte mit Steuerregistern, deshalb keine Akku-Steuerung
 (siehe unten). Ohne funktionierenden CT/Zähler am
 Netzpunkt regelt der Wechselrichter die Einspeisung nicht aus. LP1-Register 244 ist nur aus Community-Quellen belegt.
-Beide Profile sind `"beta": true` und erscheinen nur im Bleeding-Edge-Kanal (`updateChannel: dev`), weil sie an keinem
-Gerät getestet sind. Für Deye LP3 (Niedervolt, 3-phasig) gibt es das Profil `deye-lv`: Anzeige, Abregelung und seit
+Beide Profile sind `"beta": true`: auf „stable“ und „dev“ wählbar, in der Liste mit „(Beta)“ gekennzeichnet und an keinem
+Gerät getestet. **Für die Akku-Steuerung des HP3 gibt es keinen eigenen Schalter:** Wer das Profil wählt, erlaubt DVhub,
+den Akku zu steuern, sobald ein Plan, eine Zeitplan-Regel oder eine Handeingabe anliegt. Für Deye LP3 (Niedervolt, 3-phasig) gibt es das Profil `deye-lv`: Anzeige, Abregelung und seit
 06.12.2026 Akku-Steuerung über denselben Remote mode wie beim HP3 (siehe
 [Deye LP3](#deye-lp3-deye-lv-akku-steuerung-und-korrigierte-messpunkte-06122026-beta)), am Gerät ungeprüft (Beta).
 
@@ -35,7 +36,7 @@ Gerät den Sperrwert ab, versucht DVhub es nach drei Absagen nur noch alle 10 Mi
 (HV 3-phasig), das LP1-Profil nur bei 0x0300 (1-phasig) — an einem anderen Deye bedeutet dieselbe Adresse etwas
 anderes. Passt die Kennung nicht, steht `inverter_not_supported` im Protokoll und DVhub liest nur.
 
-**Feldtest (Bleeding Edge, bitte mit Rückmeldung):**
+**Feldtest (Beta, bitte mit Rückmeldung):**
 
 1. Vorher am Gerät bzw. in der App notieren, was als Work Mode (HP3: „Limit control“, LP1: „Load Limit“) steht.
 2. „Aktive Anlagensteuerung (DV-Schnittstelle)“ muss an sein (Werkseinstellung des Profils). Im Leitstand

@@ -3,8 +3,8 @@
 Stand 18.11.2026. Herstellerprofil `e3dc` **nur zum Lesen**.
 
 **Nur Anzeige, keine Steuerung, am Gerät ungeprüft.** Das Profil trägt `"readOnly": true`: DVhub schreibt nichts an
-das Hauskraftwerk. Die Abregelung bleibt aus, auch wenn „Aktive Anlagensteuerung“ eingeschaltet ist. Das Profil ist
-`"beta": true` und erscheint nur im Bleeding-Edge-Kanal (`updateChannel: dev`), weil es an keinem Gerät getestet ist.
+das Hauskraftwerk. Die Abregelung bleibt aus, auch wenn „Aktive Anlagensteuerung“ eingeschaltet ist. Es ist `"beta": true`: auf „stable“ und „dev“ wählbar, in der Liste mit „(Beta)“
+gekennzeichnet und an keinem Gerät getestet.
 
 **Warum keine Abregelung (Stand 04.12.2026):** Das Hauskraftwerk nimmt Steuerbefehle nur über das eigene RSCP-Protokoll an. Die
 Modbus-Karte „Simple-Mode“ ist zum Lesen gedacht; ein Schreibweg für die Einspeisung ist dort nicht belegt. Eine

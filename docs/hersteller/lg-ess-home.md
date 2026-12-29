@@ -3,8 +3,8 @@
 Stand 19.11.2026. Profil `lg-ess-home` (`dvhub/hersteller/lg-ess-home.json`).
 
 **Nur Anzeige, keine Steuerung, am Gerät ungeprüft.** Das Profil trägt `"readOnly": true`: DVhub schreibt nichts an
-das Gerät. Die Abregelung bleibt aus, auch wenn „Aktive Anlagensteuerung“ eingeschaltet ist. Es ist `"beta": true`
-und erscheint nur im Bleeding-Edge-Kanal (`updateChannel: dev`), weil es an keinem Gerät getestet ist.
+das Gerät. Die Abregelung bleibt aus, auch wenn „Aktive Anlagensteuerung“ eingeschaltet ist. Es ist `"beta": true`: auf „stable“ und „dev“ wählbar, in der Liste mit „(Beta)“
+gekennzeichnet und an keinem Gerät getestet.
 
 **Warum keine Abregelung (Stand 04.12.2026):** Die lokale Schnittstelle der LG ESS Home liefert nur Messwerte; ein lokaler Schreibweg für die Einspeisung ist nicht
 belegt.
@@ -13,8 +13,9 @@ belegt.
 einer Referenzimplementierung, nicht aus einer Herstellerdoku. Adresse, Skala und Vorzeichen des Akkus sind am Gerät
 noch nicht bestätigt (siehe „Am Gerät prüfen“, Schritte 5 und 6).
 
-**Akku steuern:** Dafür gibt es ab DVhub 1.1.1 ein eigenes Profil, `lg-ess-home-http` (Beta, ab Werk aus, vorerst nur im Kanal „dev“ zur
-Auswahl; DVhub 1.1.0 kennt es nicht). Es steuert den Akku über die lokale HTTPS-Schnittstelle, siehe
+**Akku steuern:** Dafür gibt es ab DVhub 1.1.1 ein eigenes Profil, `lg-ess-home-http` (Beta, auf „stable“ und „dev“ wählbar, an keinem Gerät
+getestet; DVhub 1.1.0 kennt es nicht). Die Steuerung ist ab Werk aus: Erst „Akku-Steuerung einschalten“ und die
+Bestätigung, dass kein anderes System den Akku steuert, erlauben das Schreiben. Es steuert den Akku über die lokale HTTPS-Schnittstelle, siehe
 [LG-ESS-HTTPS.md](../LG-ESS-HTTPS.md). Diese Seite gilt nur für das Anzeige-Profil.
 
 ## Geräte
