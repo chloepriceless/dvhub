@@ -25,7 +25,7 @@ struct PairView: View {
                         Image(systemName: "bolt.horizontal.circle.fill").font(.largeTitle).imageScale(.large).foregroundStyle(Brand.auroraLinear)
                             .accessibilityHidden(true)
                         Text("DVhub koppeln").font(.title2.bold())
-                        Text("Öffne in der DVhub-Oberfläche Einstellungen → „Handy-App“ und tippe auf „Handy koppeln“. Scanne dann den QR-Code.")
+                        Text("Öffne in der DVhub-Oberfläche Einstellungen → Reiter „Freigaben“ → „Handy-App“. Schalte „Handy-App erlauben“ ein und speichere. Tippe dann auf „Handy koppeln“ und scanne den QR-Code.")
                             .foregroundStyle(.secondary)
                     }
                     .padding(.vertical, 6)

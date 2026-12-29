@@ -195,6 +195,8 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
 - Bei zwei Akkus siehst du beim Börsenerlös jetzt beide zusammen.
 - Ohne Verbindung zeigt dir der Überblick keinen veralteten Ladezustand deines E-Autos mehr an.
 - Dauert die Historie auf deiner Anlage länger, bleiben Status, Plan und E-Auto trotzdem aktuell.
+- iPhone- und Android-App beschreiben den Weg zum Koppeln richtig: Einstellungen → Reiter „Freigaben“ → „Handy-App“, dort zuerst
+  „Handy-App erlauben“ einschalten und speichern (#56).
 
 ### Updates
 - Zurück von der Testversion auf die stabile Version geht wieder, wenn du es in der Oberfläche bestätigst.
