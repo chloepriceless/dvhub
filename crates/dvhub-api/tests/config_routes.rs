@@ -365,3 +365,230 @@ async fn geraetetausch_nimmt_schluessel_zurueck_bevor_config_oder_regeln_wechsel
     assert_eq!(ctx.config.current().raw_config["victron"]["host"], "192.168.1.9");
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// Issue #59: Assistent und Einstellungen bekommen aus einer Quelle alle Profile, auch auf stable; Beta ist gekennzeichnet.
+#[tokio::test]
+async fn alle_hersteller_in_assistent_und_einstellungen() {
+    let dir = tmp("assistent");
+    std::fs::create_dir_all(dir.join("hersteller")).expect("hersteller");
+    std::fs::write(dir.join("hersteller/probe.json"), r#"{"label":"Probe","beta":true}"#).expect("profil");
+    let (_ctx, app) = setup(&dir, json!({ "apiToken": TOKEN }));
+    let (s, _, b) = call(&app, Method::GET, "/api/config", None, &[]).await;
+    assert_eq!(s, StatusCode::OK);
+    let fields = b["definition"]["fields"].as_array().expect("felder");
+    let field = |p: &str| fields.iter().find(|f| f["path"] == p).cloned().expect("feld");
+    let man = field("manufacturer");
+    let victron = json!({ "value": "victron", "label": "Victron", "beta": false });
+    assert_eq!(man["options"], json!([{ "value": "probe", "label": "Probe (Beta)", "beta": true }, victron]));
+    assert!(man["betaHint"].as_str().is_some_and(|t| t.starts_with("Beta: noch nicht an echter Hardware getestet.")), "{man}");
+    // Welche Felder ein Profil zeigt, entscheidet public/connection-setup.js.
+    assert_eq!(field("victron.mqtt.broker")["setup"], json!({ "stepId": "transport", "order": 30 }));
+    assert_eq!(field("victron.mqtt.topicPrefix")["setup"], json!({ "stepId": "transport", "order": 31 }));
+}
+
+/// Issue #59: nicht ladbare Profile werden nicht angeboten; ein schon eingestelltes bleibt sichtbar, mit Fehler.
+#[tokio::test]
+async fn kaputte_profile_nicht_angeboten() {
+    let dir = tmp("kaputtprofil");
+    std::fs::create_dir_all(dir.join("hersteller")).expect("hersteller");
+    std::fs::write(dir.join("hersteller/murks.json"), "{ kein json").expect("profil");
+    std::fs::write(dir.join("hersteller/funk.json"), r#"{"label":"Funk","beta":true,"victron":{"transport":"rauchzeichen"}}"#)
+        .expect("profil");
+    let options = |b: &Value| {
+        b["definition"]["fields"].as_array().expect("felder").iter().find(|f| f["path"] == "manufacturer").expect("feld")["options"].clone()
+    };
+    let (_ctx, app) = setup(&dir, json!({ "apiToken": TOKEN }));
+    let (_, _, b) = call(&app, Method::GET, "/api/config", None, &[]).await;
+    assert_eq!(options(&b), json!([{ "value": "victron", "label": "Victron", "beta": false }]));
+    let (_ctx, app) = setup(&dir, json!({ "apiToken": TOKEN, "manufacturer": "funk" }));
+    let (_, _, b) = call(&app, Method::GET, "/api/config", None, &[("authorization", &format!("Bearer {TOKEN}"))]).await;
+    let o = options(&b);
+    assert_eq!((o[0]["value"].clone(), o[0]["label"].clone()), (json!("funk"), json!("Funk (Beta) (Profil fehlerhaft)")), "{o}");
+    assert!(o[0]["error"].as_str().is_some_and(|e| !e.is_empty()), "{o}");
+    assert_eq!(o.as_array().map(Vec::len), Some(2), "{o}");
+}
+
+/// Issue #59: die Ersteinrichtung (`/`) bekommt alle Hersteller und speichert die gewählte Verbindung.
+#[tokio::test]
+async fn einrichtung_mit_hersteller() {
+    let profiles = |dir: &std::path::Path| {
+        std::fs::create_dir_all(dir.join("hersteller")).expect("hersteller");
+        for id in ["sofar", "bridge-mqtt", "dvhub-mqtt"] {
+            let from = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../dvhub/hersteller/{id}.json"));
+            std::fs::copy(from, dir.join(format!("hersteller/{id}.json"))).expect("profil");
+        }
+    };
+    let dir = tmp("setup-sofar");
+    profiles(&dir);
+    let (ctx, app) = setup(&dir, Value::Null);
+    let (_, _, b) = call(&app, Method::GET, "/api/setup/state", None, &[]).await;
+    let ids: Vec<&str> = b["manufacturers"].as_array().expect("hersteller").iter().filter_map(|o| o["value"].as_str()).collect();
+    assert_eq!(ids, ["bridge-mqtt", "dvhub-mqtt", "sofar", "victron"]);
+    assert!(b["betaHint"].as_str().is_some_and(|h| h.starts_with("Beta:")), "{b}");
+    for (body, err) in [
+        (json!({ "manufacturer": "gibtsnicht", "victronHost": "h" }), "invalid_manufacturer"),
+        (json!({ "manufacturer": "../victron", "victronHost": "h" }), "invalid_manufacturer"),
+        (json!({ "manufacturer": "sofar" }), "invalid_victron_host"),
+        (json!({ "manufacturer": "sofar", "mqttBroker": "mqtt://broker.local" }), "invalid_victron_host"),
+        (json!({ "manufacturer": "bridge-mqtt" }), "invalid_victron_host"),
+        (json!({ "manufacturer": "bridge-mqtt", "mqttBroker": "192.168.1.5" }), "invalid_mqtt_broker"),
+    ] {
+        let (s, _, b) = call(&app, Method::POST, "/api/setup/complete", Some(body.clone()), &[]).await;
+        assert_eq!((s, b["error"].clone()), (StatusCode::BAD_REQUEST, json!(err)), "{body}");
+    }
+    let body = json!({ "manufacturer": "sofar", "victronHost": "192.168.1.30", "mqttBroker": "mqtt://versteckt" });
+    let (s, _, b) = call(&app, Method::POST, "/api/setup/complete", Some(body), &[]).await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    let raw = ctx.config.current().raw_config.clone();
+    assert_eq!((raw["manufacturer"].clone(), raw["victron"].clone()), (json!("sofar"), json!({ "host": "192.168.1.30" })));
+    assert!(!ctx.config.current().needs_setup);
+
+    for (id, body, victron) in [
+        ("bridge-mqtt", json!({ "mqttBroker": " mqtt://broker.local:1883 " }), json!({ "mqtt": { "broker": "mqtt://broker.local:1883" } })),
+        ("dvhub-mqtt", json!({ "victronHost": "egal", "topicPrefix": "haus" }), json!({ "mqtt": { "topicPrefix": "haus" } })),
+    ] {
+        let dir = tmp(&format!("setup-{id}"));
+        profiles(&dir);
+        let (ctx, app) = setup(&dir, Value::Null);
+        let mut body = body;
+        body["manufacturer"] = json!(id);
+        let (s, _, b) = call(&app, Method::POST, "/api/setup/complete", Some(body), &[]).await;
+        assert_eq!(s, StatusCode::OK, "{b}");
+        let c = ctx.config.current();
+        assert_eq!((c.raw_config["manufacturer"].clone(), c.raw_config["victron"].clone()), (json!(id), victron));
+        assert!(c.valid && !c.needs_setup, "{:?}", c.parse_error);
+    }
+}
+
+/// Issue #58: eine alte, heute abgelehnte EOS-Adresse steuert nichts mehr und darf das Speichern nicht blockieren.
+#[tokio::test]
+async fn alte_eos_adresse_blockiert_nicht() {
+    let dir = tmp("altadresse");
+    let old = json!({ "url": "http://eos:8503" });
+    let (ctx, app) = setup(&dir, json!({ "apiToken": TOKEN, "victron": { "host": "h" }, "optimizer": { "eosProxy": old } }));
+    let bearer = format!("Bearer {TOKEN}");
+    let save = |url: &str, port: u16| json!({ "config": { "httpPort": port, "victron": { "host": "h" }, "optimizer": { "eosProxy": { "url": url } } } });
+    let (s, _, b) = call(&app, Method::POST, "/api/config", Some(save("http://eos:8503", 8081)), &[("authorization", &bearer)]).await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    assert_eq!(ctx.config.current().raw_config["httpPort"], 8081);
+    assert_eq!(ctx.config.current().raw_config["optimizer"]["eosProxy"]["url"], "http://eos:8503");
+    // Geänderte Werte werden weiter geprüft.
+    let (s, _, b) = call(&app, Method::POST, "/api/config", Some(save("http://example.com", 8081)), &[("authorization", &bearer)]).await;
+    assert_eq!((s, b["error"].clone()), (StatusCode::BAD_REQUEST, json!("invalid_eos_proxy_url")));
+}
+
+/// Issue #59: Hersteller und MQTT-Felder gibt es nur bei echter Ersteinrichtung; dort gelten die sichtbaren Felder.
+#[tokio::test]
+async fn einrichtung_hersteller_nur_beim_ersten_mal() {
+    let profiles = |dir: &std::path::Path| {
+        std::fs::create_dir_all(dir.join("hersteller")).expect("hersteller");
+        for id in ["bridge-mqtt", "dvhub-mqtt"] {
+            let from = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../dvhub/hersteller/{id}.json"));
+            std::fs::copy(from, dir.join(format!("hersteller/{id}.json"))).expect("profil");
+        }
+    };
+    // Fertige Box, die nur ihr Profil verloren hat bzw. eine ungültige ID trägt: wie bisher, Hersteller bleibt.
+    for id in ["sofar", "sofar.v2"] {
+        let dir = tmp(&format!("verloren-{id}"));
+        profiles(&dir);
+        let (ctx, app) = setup(&dir, json!({ "manufacturer": id, "victron": { "host": "h" } }));
+        assert!(ctx.config.current().needs_setup);
+        let (_, _, b) = call(&app, Method::GET, "/api/setup/state", None, &[]).await;
+        assert_eq!(b["chooseManufacturer"], false, "{id}");
+        for key in ["manufacturer", "mqttBroker", "topicPrefix"] {
+            let body = json!({ "victronHost": "h2", key: "victron" });
+            let (s, _, b) = call(&app, Method::POST, "/api/setup/complete", Some(body), &[]).await;
+            assert_eq!((s, b["error"].clone()), (StatusCode::FORBIDDEN, json!("first_setup_only")), "{id} {key}");
+        }
+        assert_eq!(ctx.config.current().raw_config["victron"]["host"], "h");
+        let (s, _, b) = call(&app, Method::POST, "/api/setup/complete", Some(json!({ "victronHost": "h2" })), &[]).await;
+        assert_eq!(s, StatusCode::OK, "{b}");
+        assert_eq!(ctx.config.current().raw_config["manufacturer"], id);
+    }
+    // Ersteinrichtung mit vorhandenen MQTT-Werten.
+    let mqtt = json!({ "broker": "mqtt://alt:1883", "username": "u", "password": "p", "topicPrefix": "alt" });
+    for (broker, kept) in [("mqtt://alt:1883", true), ("mqtt://neu:1883", false), ("", false)] {
+        let dir = tmp(&format!("zugang-{}", broker.len() + usize::from(kept)));
+        profiles(&dir);
+        let (ctx, app) =
+            setup(&dir, json!({ "setupCompleted": false, "manufacturer": "bridge-mqtt", "victron": { "host": "h", "mqtt": mqtt } }));
+        let (_, _, b) = call(&app, Method::GET, "/api/setup/state", None, &[]).await;
+        assert_eq!(b["chooseManufacturer"], true);
+        for bad in [json!({ "mqttBroker": "ws:b" }), json!({ "mqttBroker": "mqtt://b:0" }), json!({ "topicPrefix": "haus/#" })] {
+            let mut body = bad;
+            body["manufacturer"] = json!("dvhub-mqtt");
+            let (s, _, b) = call(&app, Method::POST, "/api/setup/complete", Some(body.clone()), &[]).await;
+            assert_eq!(s, StatusCode::BAD_REQUEST, "{body} {b}");
+        }
+        let body = json!({ "manufacturer": "bridge-mqtt", "victronHost": "h", "mqttBroker": broker });
+        let (s, _, b) = call(&app, Method::POST, "/api/setup/complete", Some(body), &[]).await;
+        assert_eq!(s, StatusCode::OK, "{b}");
+        let now = ctx.config.current().raw_config["victron"]["mqtt"].clone();
+        assert_eq!(now.get("broker").and_then(Value::as_str).unwrap_or(""), broker);
+        let has = |k: &str| now.get(k).and_then(Value::as_str).is_some_and(|v| !v.is_empty());
+        assert_eq!((has("username"), has("password")), (kept, kept), "{broker}: {now}");
+        assert_eq!(now["topicPrefix"], "alt", "bei der Bridge nicht sichtbar, bleibt");
+    }
+}
+
+/// Box mit MQTT-Profilen und gespeicherten Werten; liefert den Stand nach einer Einrichtung.
+async fn einrichten(name: &str, cfg: Value, body: Value) -> (Ctx, Value) {
+    let dir = tmp(name);
+    std::fs::create_dir_all(dir.join("hersteller")).expect("hersteller");
+    for id in ["bridge-mqtt", "dvhub-mqtt"] {
+        let from = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("../../dvhub/hersteller/{id}.json"));
+        std::fs::copy(from, dir.join(format!("hersteller/{id}.json"))).expect("profil");
+    }
+    let (ctx, app) = setup(&dir, cfg);
+    let (s, _, b) = call(&app, Method::POST, "/api/setup/complete", Some(body), &[]).await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    (ctx, b)
+}
+
+/// Issue #59: ändert die Einrichtung Hersteller, Adresse oder Broker, gehen die MQTT-Zugangsdaten weg, sonst bleiben sie.
+#[tokio::test]
+async fn einrichtung_zugangsdaten() {
+    let mqtt = json!({ "broker": "mqtt://h:1883", "username": "u", "password": "p" });
+    let old = |man: &str, done: bool| json!({ "setupCompleted": done, "manufacturer": man, "victron": { "host": "h", "mqtt": mqtt } });
+    for (i, (cfg, body, kept)) in [
+        (old("bridge-mqtt", false), json!({ "manufacturer": "bridge-mqtt", "victronHost": "h" }), true),
+        (old("bridge-mqtt", false), json!({ "manufacturer": "dvhub-mqtt", "mqttBroker": "" }), false),
+        (old("bridge-mqtt", false), json!({ "manufacturer": "dvhub-mqtt" }), false),
+        // Fertige Box ohne Profil: Aufruf ohne `manufacturer`.
+        (old("fehlt", true), json!({ "victronHost": "h2" }), false),
+        (old("fehlt", true), json!({ "victronHost": "h" }), true),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let (ctx, _) = einrichten(&format!("zug{i}"), cfg, body.clone()).await;
+        let now = ctx.config.current().raw_config["victron"]["mqtt"].clone();
+        let has = |k: &str| now.get(k).and_then(Value::as_str).is_some_and(|v| !v.is_empty());
+        assert_eq!((has("username"), has("password")), (kept, kept), "{i} {body}: {now}");
+    }
+}
+
+/// Issue #59: ein kaputtes voreingestelltes Profil sperrt die Ersteinrichtung nicht; fehlende Schlüssel ändern nichts; eine
+/// fertige Box ohne Profil erfährt, dass sie weiter eine Einrichtung braucht.
+#[tokio::test]
+async fn einrichtung_fehlende_felder_und_profil() {
+    let (ctx, b) = einrichten(
+        "preset",
+        json!({ "setupCompleted": false, "manufacturer": "fehlt", "victron": { "host": "h" } }),
+        json!({ "manufacturer": "bridge-mqtt", "victronHost": "h" }),
+    )
+    .await;
+    assert_eq!((ctx.config.current().raw_config["manufacturer"].clone(), b["needsSetup"].clone()), (json!("bridge-mqtt"), json!(false)));
+
+    let mqtt = json!({ "broker": "mqtt://alt:1883", "topicPrefix": "alt" });
+    let cfg = json!({ "setupCompleted": false, "manufacturer": "dvhub-mqtt", "victron": { "host": "h", "mqtt": mqtt } });
+    let (ctx, _) = einrichten("ohne-schluessel", cfg, json!({ "manufacturer": "dvhub-mqtt" })).await;
+    assert_eq!(ctx.config.current().raw_config["victron"]["mqtt"], mqtt);
+
+    let dir = tmp("ohne-profil");
+    let (_ctx, app) = setup(&dir, json!({ "manufacturer": "fehlt", "victron": { "host": "h" } }));
+    let (_, _, b) = call(&app, Method::GET, "/api/setup/state", None, &[]).await;
+    assert!(b["profileError"].as_str().is_some_and(|e| !e.is_empty()), "{b}");
+    let (_, _, b) = call(&app, Method::POST, "/api/setup/complete", Some(json!({ "victronHost": "h" })), &[]).await;
+    assert_eq!(b["needsSetup"], true, "{b}");
+}

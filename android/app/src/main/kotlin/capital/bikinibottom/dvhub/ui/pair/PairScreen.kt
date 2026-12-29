@@ -205,8 +205,8 @@ private fun Welcome(showDemo: () -> Unit) {
     SectionTitle(tr("DVhub koppeln"))
     Text(
         tr(
-            "Öffne in der DVhub-Oberfläche Einstellungen → „Handy-App“ und tippe auf „Handy koppeln“. " +
-                "Scanne dann den QR-Code.",
+            "Öffne in der DVhub-Oberfläche Einstellungen → Reiter „Freigaben“ → „Handy-App“. " +
+                "Schalte „Handy-App erlauben“ ein und speichere. Tippe dann auf „Handy koppeln“ und scanne den QR-Code.",
         ),
         color = Brand.colors.text2,
         style = MaterialTheme.typography.bodyMedium,

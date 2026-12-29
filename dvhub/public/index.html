@@ -467,6 +467,7 @@
             <button type="button" class="eos-plan-summary-info" id="eosPlanSummaryInfo" aria-expanded="false" aria-controls="eosPlanSummaryHelp" aria-label="Erklärung">&#9432;</button>
             <span class="eos-plan-summary-note" id="eosPlanSummaryNote">EOS-Plan wird geladen &hellip;</span>
           </div>
+          <p class="nothalt-hinweis" role="status" data-nothalt-hinweis>Not-Halt aktiv: DVhub steuert gerade nichts. Der EOS-Plan ist nur eine Anzeige.</p>
           <p class="eos-plan-summary-help" id="eosPlanSummaryHelp" hidden></p>
           <!-- M17: Womit EOS die am Planende noch gespeicherte Akku-Energie bewertet (ct/kWh). -->
           <div class="eos-plan-summary-terminal" id="eosPlanSummaryTerminal" hidden></div>
@@ -692,6 +693,7 @@
           <span class="card-title">EOS-Fahrplan (Akku, PV, Last &amp; Netz)</span>
           <span class="card-sub" id="eosPlanSubtitle">&mdash;</span>
         </div>
+        <p class="nothalt-hinweis" role="status" data-nothalt-hinweis>Not-Halt aktiv: DVhub steuert gerade nichts. Der EOS-Plan ist nur eine Anzeige.</p>
         <div class="forecast-chart-host forecast-chart-host-tall">
           <canvas id="eosPlanChart"></canvas>
         </div>
@@ -706,9 +708,8 @@
         <!-- Hinweis bei langen EOS-Läufen (/api/eos/plan runHint, eos-run-hint.js):
              schlägt 100 Generationen und Steuerzeitraum „automatisch“ vor, stellt nichts um. -->
         <p class="eos-plan-hint" id="eosPlanHint" hidden></p>
-        <!-- EOS-Rechendienst (Fernbetrieb, optimizer.eosProxy.mode=remote): kein
-             EOSdash — stattdessen letzter Lauf, Status und EOS-Hinweise aus der
-             Diagnose des Dienstes. Gefüllt von leitstand-charts.js#renderEosRemoteInfo. -->
+        <!-- EOS-Rechendienst (Fernbetrieb, optimizer.eosProxy.mode=remote):
+             hier stehen letzter Lauf, Status und EOS-Hinweise aus der Diagnose des Dienstes. Gefüllt von leitstand-charts.js#renderEosRemoteInfo. -->
         <div class="eos-remote-info" id="eosRemoteInfo" hidden>
           <div class="eos-remote-title">EOS-Rechendienst</div>
           <div class="eos-remote-status" id="eosRemoteStatus"></div>

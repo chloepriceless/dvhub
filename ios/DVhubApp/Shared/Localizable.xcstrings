@@ -3351,22 +3351,22 @@
         }
       }
     },
-    "Dieses Gerät darf nicht steuern. In DVhub unter „Handy-App“ freigeben." : {
+    "Dieses Gerät darf nicht steuern. In DVhub unter Einstellungen → Freigaben → „Handy-App“ freigeben." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This device is not allowed to control. Allow it in DVhub under “Phone app”."
+            "value" : "This device is not allowed to control. Allow it in DVhub under Settings → “Freigaben” (sharing) → “Handy-App”."
           }
         }
       }
     },
-    "Dieses Gerät darf nur anzeigen. Die Freigabe zum Steuern gibst du in DVhub unter „Handy-App“." : {
+    "Dieses Gerät darf nur anzeigen. Die Freigabe zum Steuern gibst du in DVhub unter Einstellungen → Freigaben → „Handy-App“." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This device may only view. Grant permission to control in DVhub under “Handy-App”."
+            "value" : "This device may only view. Grant permission to control in DVhub under Settings → “Freigaben” (sharing) → “Handy-App”."
           }
         }
       }
@@ -3967,12 +3967,12 @@
         }
       }
     },
-    "Entfernen löscht nur die Zugangsdaten auf diesem Gerät. Die Kopplung selbst löschst du in DVhub unter „Handy-App“." : {
+    "Entfernen löscht nur die Zugangsdaten auf diesem Gerät. Die Kopplung selbst löschst du in DVhub unter Einstellungen → Freigaben → „Handy-App“." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Removing only deletes the credentials on this device. Delete the pairing itself in DVhub under “Handy-App”."
+            "value" : "Removing only deletes the credentials on this device. Delete the pairing itself in DVhub under Settings → “Freigaben” (sharing) → “Handy-App”."
           }
         }
       }
@@ -10436,12 +10436,12 @@
         }
       }
     },
-    "Öffne in der DVhub-Oberfläche Einstellungen → „Handy-App“ und tippe auf „Handy koppeln“. Scanne dann den QR-Code." : {
+    "Öffne in der DVhub-Oberfläche Einstellungen → Reiter „Freigaben“ → „Handy-App“. Schalte „Handy-App erlauben“ ein und speichere. Tippe dann auf „Handy koppeln“ und scanne den QR-Code." : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "In the DVhub interface, open Settings → “Phone app” and tap “Pair phone”. Then scan the QR code."
+            "value" : "In the DVhub interface, open Settings → “Freigaben” (sharing) tab → “Handy-App”. Turn on “Handy-App erlauben” (allow phone app) and save. Then tap “Handy koppeln” (pair phone) and scan the QR code."
           }
         }
       }

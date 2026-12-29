@@ -3493,7 +3493,7 @@
         "section": "schedule",
         "group": "eosProxy",
         "groupLabel": "DV-EOS-Optimierer (Beta)",
-        "groupDescription": "Der eigene EOS-Fork als Planer: DVhub schickt ihm Prognosen und Preise und übernimmt seinen Fahrplan. Noch im Feldtest — erscheint und wirkt nur im Bleeding-Edge-Kanal.",
+        "groupDescription": "Der in DVhub eingebaute EOS-Planer: Er rechnet aus Prognosen und Preisen den Fahrplan, DVhub führt ihn aus. Noch im Feldtest — erscheint und wirkt nur im Bleeding-Edge-Kanal.",
         "groupOrder": 11,
         "beta": true,
         "path": "optimizer.eosProxy.enabled",
@@ -3505,10 +3505,11 @@
         "section": "schedule",
         "group": "eosProxy",
         "groupLabel": "DV-EOS-Optimierer (Beta)",
-        "groupDescription": "Der eigene EOS-Fork als Planer: DVhub schickt ihm Prognosen und Preise und übernimmt seinen Fahrplan. Noch im Feldtest — erscheint und wirkt nur im Bleeding-Edge-Kanal.",
+        "groupDescription": "Der in DVhub eingebaute EOS-Planer: Er rechnet aus Prognosen und Preisen den Fahrplan, DVhub führt ihn aus. Noch im Feldtest — erscheint und wirkt nur im Bleeding-Edge-Kanal.",
         "groupOrder": 11,
         "beta": true,
         "path": "optimizer.eosProxy.url",
+        "hidden": true,
         "label": "Adresse des Optimierers",
         "type": "text",
         "empty": "blank",
@@ -3518,10 +3519,11 @@
         "section": "schedule",
         "group": "eosProxy",
         "groupLabel": "DV-EOS-Optimierer (Beta)",
-        "groupDescription": "Der eigene EOS-Fork als Planer: DVhub schickt ihm Prognosen und Preise und übernimmt seinen Fahrplan. Noch im Feldtest — erscheint und wirkt nur im Bleeding-Edge-Kanal.",
+        "groupDescription": "Der in DVhub eingebaute EOS-Planer: Er rechnet aus Prognosen und Preisen den Fahrplan, DVhub führt ihn aus. Noch im Feldtest — erscheint und wirkt nur im Bleeding-Edge-Kanal.",
         "groupOrder": 11,
         "beta": true,
         "path": "optimizer.eosProxy.timeoutMs",
+        "hidden": true,
         "label": "Abbruch nach (ms)",
         "type": "number",
         "default": 30000,
@@ -3534,7 +3536,7 @@
         "section": "schedule",
         "group": "eosProxy",
         "groupLabel": "DV-EOS-Optimierer (Beta)",
-        "groupDescription": "Der eigene EOS-Fork als Planer: DVhub schickt ihm Prognosen und Preise und übernimmt seinen Fahrplan. Noch im Feldtest — erscheint und wirkt nur im Bleeding-Edge-Kanal.",
+        "groupDescription": "Der in DVhub eingebaute EOS-Planer: Er rechnet aus Prognosen und Preisen den Fahrplan, DVhub führt ihn aus. Noch im Feldtest — erscheint und wirkt nur im Bleeding-Edge-Kanal.",
         "groupOrder": 11,
         "beta": true,
         "path": "optimizer.eosProxy.mode",
@@ -3544,14 +3546,14 @@
         "options": [
           {
             "value": "local",
-            "label": "Python-EOS mit Rust-Kern (Standard)"
+            "label": "OHMRAKEL (Standard)"
           },
           {
             "value": "local-native",
-            "label": "Reiner Rust-Dienst, ohne Python (1.0.11)"
+            "label": "GENETIC (früheres Rechenverfahren)"
           }
         ],
-        "help": "„Reiner Rust-Dienst“ lässt den mitgelieferten nativen Optimierer (dvhub-optimize) direkt als EOS-Dienst laufen — ohne Python-Laufzeit (spart ~170–230 MB RAM), mit gleicher Schnittstelle. Er rechnet wie EOS 0.4.0rc3 mit DVhubs Erweiterungen (Schwellen-Spitzenkappung, Wertstufen fürs E-Auto). Die Auswahl allein stellt nichts um: Bei einer normalen Installation braucht es zusätzlich die Freigabe durch root (Datei /etc/dvhub-release/eos-native-optin) und einen DVhub-Neustart; im Docker-Stack schaltet stattdessen die Überlagerung docker/compose.eos-localnative.yml um. Gibt es für diese Box kein passendes Programm oder scheitert die Einrichtung, rechnet weiter Python-EOS. Zurück: hier „Python-EOS mit Rust-Kern“ wählen (bzw. Freigabe-Datei löschen oder die Überlagerung weglassen). Standard: Python-EOS mit Rust-Kern."
+        "help": "Welches Rechenverfahren der eingebaute Planer benutzt. Standard ist OHMRAKEL. GENETIC ist die Ausweichwahl, zum Beispiel wenn OHMRAKEL deine Anlage nicht rechnen kann. Die Wahl gilt ab dem nächsten Planlauf."
       },
       {
         "section": "schedule",

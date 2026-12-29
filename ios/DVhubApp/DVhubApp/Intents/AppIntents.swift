@@ -36,7 +36,7 @@ enum IntentFailure: Error, CustomLocalizedStringResourceConvertible {
         case .locked: return "Entsperre das iPhone – die Verbindung zur Anlage ist nur dann möglich."
         case .noData: return "Ich habe noch keinen Stand der Anlage. Öffne DVhub einmal."
         case .noValue: return "Diesen Wert liefert die Anlage gerade nicht."
-        case .notAllowed: return "Dieses Gerät darf nicht steuern. In DVhub unter „Handy-App“ freigeben."
+        case .notAllowed: return "Dieses Gerät darf nicht steuern. In DVhub unter Einstellungen → Freigaben → „Handy-App“ freigeben."
         case .unreachable: return "Die Anlage ist gerade nicht erreichbar."
         case .targetChanged: return "Inzwischen ist eine andere Anlage gewählt. Es wurde nichts geschaltet – bitte noch einmal."
         case .message(let text): return "\(text)"

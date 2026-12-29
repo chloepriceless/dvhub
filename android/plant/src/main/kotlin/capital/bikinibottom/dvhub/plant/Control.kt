@@ -253,7 +253,7 @@ sealed interface WriteOutcome {
             Done -> tr("Gespeichert.")
             ProRequired -> tr("Dafür braucht DVhub eine Pro-Lizenz.")
             NotAllowed ->
-                tr("Dieses Gerät darf das nicht. Die Freigabe „Steuern“ vergibst du in DVhub unter „Handy-App“.")
+                tr("Dieses Gerät darf das nicht. Die Freigabe „Steuern“ vergibst du in DVhub unter Einstellungen → Freigaben → „Handy-App“.")
             UpdateRequired -> tr("Diese DVhub-Version kennt den Befehl noch nicht. Bitte DVhub aktualisieren.")
             Refused -> ControlOutcome.REFUSED_TEXT
             Busy -> tr("Gerade zu viele Anfragen. Bitte gleich noch einmal.")

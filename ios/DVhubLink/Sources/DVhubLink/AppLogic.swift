@@ -15,7 +15,7 @@ public extension LinkError {
             switch reason {
             case "device_not_allowed": return L("Dieses Gerät wurde in DVhub entkoppelt. Bitte neu koppeln.")
             case "box_not_allowed": return L("Unter der gespeicherten Adresse antwortet eine andere Anlage.")
-            case "mobile_link_disabled": return L("Die Handy-App ist in DVhub ausgeschaltet.")
+            case "mobile_link_disabled": return L("Die Handy-App ist in DVhub ausgeschaltet. Einschalten unter Einstellungen → Freigaben → „Handy-App“.")
             case "pairing_not_open": return L("Dieser QR-Code ist schon verbraucht oder abgelaufen. Bitte in DVhub einen neuen erzeugen.")
             case "auth_failed", "auth_timeout": return L("Anmeldung abgelehnt. Bitte neu koppeln.")
             case "rate_limited", "too_many_devices", "relay_full": return L("Das Relay ist gerade ausgelastet. Gleich erneut.")

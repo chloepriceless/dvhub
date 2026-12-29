@@ -199,7 +199,7 @@ fun ControlScreen(
         when {
             !plant.canControl -> NoticeBanner(
                 tr(
-                    "Dieses Gerät darf nur anzeigen. Zum Ändern in DVhub unter „Handy-App“ die Freigabe " +
+                    "Dieses Gerät darf nur anzeigen. Zum Ändern in DVhub unter Einstellungen → Freigaben → „Handy-App“ die Freigabe " +
                         "„Anzeigen und steuern“ vergeben.",
                 ),
                 icon = Symbols.Lock, tint = c.cyan,
@@ -305,7 +305,7 @@ fun SystemsScreen(
         Text(
             tr(
                 "Entfernen löscht die Zugangsdaten nur auf diesem Gerät. In DVhub unter Einstellungen → " +
-                    "„Handy-App“ die Kopplung ebenfalls entfernen.",
+                    "Freigaben → „Handy-App“ die Kopplung ebenfalls entfernen.",
             ),
             color = Brand.colors.text2,
             style = MaterialTheme.typography.bodySmall,

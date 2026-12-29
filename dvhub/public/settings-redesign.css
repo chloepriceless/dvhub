@@ -342,7 +342,6 @@
   padding: 16px 18px;
 }
 :is(#tab-system, #tab-forecast, #tab-eos, #tab-vpn, #tab-shares, #areaExtra-sys) .eos-iframe-wrap { padding: 6px; overflow: hidden; }
-:is(#tab-system, #tab-forecast, #tab-eos, #tab-vpn, #tab-shares, #areaExtra-sys) #eosdashFrame { border-radius: var(--r-md); border: 0; display: block; width: 100%; }
 
 /* Karten-Titel (Kicker) — brand-Font, kein Uppercase-Alt-Look */
 :is(#tab-system, #tab-forecast, #tab-eos, #tab-vpn, #tab-shares, #areaExtra-sys) .config-group-kicker {

@@ -98,6 +98,10 @@ pub fn setup_state_payload(ctx: &Ctx) -> Value {
         "configBroken": cur.broken,
         "brokenCopy": cur.broken_copy_path.as_deref().map_or(Value::Null, basename),
         "manufacturer": manufacturer,
+        "chooseManufacturer": choose_manufacturer(&cur),
+        "manufacturers": config_routes::list_manufacturer_profiles(ctx),
+        "betaHint": config_routes::BETA_HINT,
+        "profileError": cur.manufacturer_profile_error,
         "victronHost": real_host,
         "location": { "latitude": coord("latitude"), "longitude": coord("longitude") },
     })
@@ -129,6 +133,29 @@ async fn complete(req: Request, ctx: Ctx) -> Response {
     complete_setup(&ctx, &body, &actor, show_token).await
 }
 
+/// Hersteller und MQTT-Felder gibt es nur bei echter Ersteinrichtung (#59): keine config.json, noch nie abgeschlossen oder
+/// Datei kein JSON. Eine fertige Box, die nur ihr Profil verloren hat, richtet sich wie bisher ein.
+fn choose_manufacturer(cur: &dvhub_config::LoadedConfig) -> bool {
+    // Nicht an `valid`: ein kaputtes voreingestelltes Profil darf die Ersteinrichtung nicht sperren.
+    !cur.exists || cur.persisted_config.get("setupCompleted") == Some(&json!(false)) || dvhub_config::load::is_config_file_broken(&cur.path)
+}
+
+/// Ändert sich eines davon, gehören die gespeicherten MQTT-Zugangsdaten nicht mehr zum Ziel (#59).
+fn mqtt_target(cfg: &Value) -> [String; 3] {
+    let at = |p: &str| cfg.pointer(p).and_then(Value::as_str).map(dvhub_config::js::trim).unwrap_or("").to_string();
+    let manufacturer = at("/manufacturer");
+    [if manufacturer.is_empty() { "victron".into() } else { manufacturer }, at("/victron/host"), at("/victron/mqtt/broker")]
+}
+
+/// `mqtt(s)://` oder `ws(s)://` mit Rechnername und Port ab 1 (Regel wie connection-setup.js).
+fn is_broker_url(raw: &str) -> bool {
+    // wurl ergänzt bei ws(s) das fehlende //, der Transport nicht.
+    raw.contains("://")
+        && !raw.chars().any(dvhub_config::js::is_js_space)
+        && crate::wurl::parse(raw)
+            .is_some_and(|u| matches!(u.scheme.as_str(), "mqtt" | "mqtts" | "ws" | "wss") && !u.hostname.is_empty() && u.port != "0")
+}
+
 /// `completeSetup(req, res, body)`.
 pub async fn complete_setup(ctx: &Ctx, body: &Value, actor: &Value, show_token: bool) -> Response {
     // Stand lesen, zusammenführen und speichern unter der gemeinsamen Sperre (Befund V-API1).
@@ -138,8 +165,35 @@ pub async fn complete_setup(ctx: &Ctx, body: &Value, actor: &Value, show_token: 
 async fn complete_setup_locked(ctx: &Ctx, body: &Value, actor: &Value, show_token: bool) -> Response {
     let empty = Map::new();
     let input = body.as_object().unwrap_or(&empty);
-    let raw_host = input.get("victronHost").and_then(Value::as_str).map(|s| dvhub_config::js::trim(s).to_string()).unwrap_or_default();
-    if raw_host.is_empty()
+    let text = |k: &str| input.get(k).and_then(Value::as_str).map(|s| dvhub_config::js::trim(s).to_string()).unwrap_or_default();
+    let choose = choose_manufacturer(&ctx.config.current());
+    if !choose && ["manufacturer", "mqttBroker", "topicPrefix"].iter().any(|k| input.contains_key(*k)) {
+        return json(StatusCode::FORBIDDEN, &json!({ "ok": false, "error": "first_setup_only" }));
+    }
+    // Issue #59: `manufacturer` ist neu und freiwillig. Ohne Angabe gilt wie bisher der eingestellte Hersteller (sonst Victron)
+    // und `victronHost` ist Pflicht.
+    let chosen = text("manufacturer");
+    if !chosen.is_empty()
+        && !config_routes::list_manufacturer_profiles(ctx).iter().any(|m| m["value"] == chosen.as_str() && m.get("error").is_none())
+    {
+        return json(StatusCode::BAD_REQUEST, &json!({ "ok": false, "error": "invalid_manufacturer" }));
+    }
+    // Welche Felder ein Profil hat: wie public/connection-setup.js.
+    let own_address = chosen != "dvhub-mqtt";
+    let has_broker = matches!(chosen.as_str(), "bridge-mqtt" | "dvhub-mqtt");
+    let has_topic = chosen == "dvhub-mqtt";
+    // Schlüssel fehlt = Wert bleibt, Schlüssel leer = entfernen.
+    let broker = if has_broker { text("mqttBroker") } else { String::new() };
+    let topic_prefix = if has_topic { text("topicPrefix") } else { String::new() };
+    if topic_prefix.contains(['#', '+', '\0']) {
+        return json(StatusCode::BAD_REQUEST, &json!({ "ok": false, "error": "invalid_topic_prefix" }));
+    }
+    if !broker.is_empty() && !is_broker_url(&broker) {
+        return json(StatusCode::BAD_REQUEST, &json!({ "ok": false, "error": "invalid_mqtt_broker" }));
+    }
+    let raw_host = if own_address { text("victronHost") } else { String::new() };
+    let host_required = own_address && !(chosen == "bridge-mqtt" && !broker.is_empty());
+    if (raw_host.is_empty() && host_required)
         || dvhub_config::js::utf16_len(&raw_host) > 255
         || raw_host.chars().any(dvhub_config::js::is_js_space)
         || raw_host.contains(['/', '\\', '@'])
@@ -166,14 +220,38 @@ async fn complete_setup_locked(ctx: &Ctx, body: &Value, actor: &Value, show_toke
         return json(StatusCode::INTERNAL_SERVER_ERROR, &json!({ "ok": false, "error": "setup_save_failed" }));
     };
     let keep = m.get("manufacturer").and_then(Value::as_str).is_some_and(|s| !dvhub_config::js::trim(s).is_empty());
-    if !keep {
+    if !chosen.is_empty() {
+        m.insert("manufacturer".into(), json!(chosen));
+    } else if !keep {
         m.insert("manufacturer".into(), json!("victron"));
     }
     if !m.get("victron").is_some_and(|v| v.is_object() || v.is_array()) {
         m.insert("victron".into(), json!({}));
     }
     if let Some(Value::Object(v)) = m.get_mut("victron") {
-        v.insert("host".into(), Value::String(raw_host));
+        if !raw_host.is_empty() {
+            v.insert("host".into(), Value::String(raw_host));
+        } else if own_address && input.contains_key("victronHost") {
+            v.remove("host");
+        }
+        for (key, field, visible, value) in
+            [("broker", "mqttBroker", has_broker, broker), ("topicPrefix", "topicPrefix", has_topic, topic_prefix)]
+        {
+            if !visible || !input.contains_key(field) {
+                continue;
+            }
+            if value.is_empty() {
+                if let Some(mqtt) = v.get_mut("mqtt").and_then(Value::as_object_mut) {
+                    mqtt.remove(key);
+                }
+                continue;
+            }
+            let mqtt = v.entry("mqtt").or_insert_with(|| json!({}));
+            if !mqtt.is_object() {
+                *mqtt = json!({});
+            }
+            mqtt[key] = Value::String(value);
+        }
     }
     if let Some((lat, lon)) = coords {
         if !m.get("forecast").is_some_and(Value::is_object) {
@@ -190,6 +268,16 @@ async fn complete_setup_locked(ctx: &Ctx, body: &Value, actor: &Value, show_toke
         }
     }
     m.insert("setupCompleted".into(), json!(true));
+    // Alte Zugangsdaten gehen nie an ein neues Ziel: jede Änderung entfernt sie, auf jedem Weg.
+    if mqtt_target(&next) != mqtt_target(&ctx.config.current().raw_config)
+        && let Some(mqtt) = next.pointer_mut("/victron/mqtt").and_then(Value::as_object_mut)
+    {
+        let dropped: Vec<String> =
+            ["username", "password"].iter().filter(|k| mqtt.remove(**k).is_some()).map(|k| format!("victron.mqtt.{k}")).collect();
+        if !dropped.is_empty() {
+            push_actor(ctx, "config_secret_dropped_target_changed", json!({ "paths": dropped }), actor);
+        }
+    }
     let overwrite = input.get("confirmOverwriteBrokenConfig") == Some(&json!(true));
     let result = match config_routes::save_and_apply(ctx, next, overwrite).await {
         Ok(r) => r,
@@ -212,7 +300,10 @@ async fn complete_setup_locked(ctx: &Ctx, body: &Value, actor: &Value, show_toke
     );
     let token =
         if show_token { ctx.config.effective().get("apiToken").and_then(Value::as_str).unwrap_or("").to_string() } else { String::new() };
-    json(StatusCode::OK, &json!({ "ok": true, "apiToken": token, "restartRequired": result.restart_required, "redirect": "/" }))
+    json(
+        StatusCode::OK,
+        &json!({ "ok": true, "apiToken": token, "restartRequired": result.restart_required, "redirect": "/", "needsSetup": ctx.config.current().needs_setup }),
+    )
 }
 
 fn push_actor(ctx: &Ctx, event: &str, details: Value, actor: &Value) {

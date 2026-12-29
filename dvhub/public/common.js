@@ -415,6 +415,52 @@
     wireAuroraTopbarNavToggle();
   }
 
+  // Not-Halt: eine Quelle, /api/status.emergencyStop. Die Klasse am <body>
+  // blendet alle Hinweise [data-nothalt-hinweis] ein, auch neu gebaute.
+  let notHalt = false;
+  let unreset = false;
+  const notHaltText = (warn) => (warn ? `Not-Halt aktiv. ${warn}` : 'Not-Halt aktiv: DVhub steuert gerade nichts.')
+    + ' Der EOS-Plan ist nur eine Anzeige.';
+  let hint = notHaltText();
+  const notHaltListeners = [];
+  function notHaltInfo() { return { active: notHalt, unreset, text: hint }; }
+  function onNotHalt(listener) { notHaltListeners.push(listener); }
+  /** `es` = /api/status.emergencyStop. */
+  function setNotHalt(es) {
+    const release = es?.release;
+    const before = `${notHalt}|${hint}`;
+    notHalt = !!es?.active;
+    unreset = notHalt && !!(release?.open || release?.pending);
+    // Die Warnung kommt aus nothalt.js (ui-1.1), wie im Leitstand. Fehlt sie, trotzdem nicht beruhigen.
+    hint = notHaltText(unreset
+      ? (window.DVhubNotHalt?.warnung?.(release) || 'Die Geräte sind noch nicht zurückgesetzt. Stand: siehe Leitstand.')
+      : null);
+    document.body?.classList?.toggle('not-halt-aktiv', notHalt);
+    document.querySelectorAll?.('[data-nothalt-hinweis]').forEach((el) => { el.textContent = hint; });
+    if (before !== `${notHalt}|${hint}`) notHaltListeners.forEach((listener) => listener(notHaltInfo()));
+  }
+  function notHaltActive() { return notHalt; }
+
+  // Für Seiten, die den Status nicht ohnehin abfragen (Einstellungen, Integrationen).
+  let notHaltTimer = null;
+  let asked = 0;
+  let applied = 0;
+  async function readNotHalt() {
+    const request = ++asked;
+    try {
+      const res = await apiFetch('/api/status');
+      if (!res.ok) return;
+      const body = await res.json();
+      if (request < applied) return; // eine spätere Anfrage hat schon geantwortet
+      applied = request;
+      setNotHalt(body?.emergencyStop);
+    } catch { /* letzter Stand bleibt */ }
+  }
+  function watchNotHalt() {
+    if (notHaltTimer === null) notHaltTimer = setInterval(readNotHalt, 5000);
+    return readNotHalt();
+  }
+
   syncTokenFromUrl();
   installGlobalErrorBoundary();
 
@@ -424,6 +470,11 @@
     configTokenAction,
     tokenErrorText,
     ACCESS_DENIED,
+    setNotHalt,         // #58 — Leitstand reicht den Stand aus seinem Status-Poll weiter
+    watchNotHalt,       // #58 — Seiten ohne eigenen Status-Poll
+    notHaltActive,
+    notHaltInfo,
+    onNotHalt,
     onApiResponse,      // T-0423 — build-watch.js: Build-Kennung + Speichern aus jeder Antwort
     buildApiUrl,
     escapeHtml,

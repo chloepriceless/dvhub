@@ -19,6 +19,7 @@ function loadSetupWizardHelpers() {
     }
   };
   sandbox.globalThis = sandbox;
+  vm.runInNewContext(fs.readFileSync(new URL('../public/connection-setup.js', import.meta.url), 'utf8'), sandbox);
   vm.runInNewContext(source, sandbox, { filename: path.basename(setupPath) });
   return sandbox.DVhubSetupWizard;
 }
@@ -361,7 +362,7 @@ test('import validation rejects configs that still miss required setup fields', 
   assert.equal(imported.validation.steps.transport.valid, false);
   assert.equal(imported.validation.steps.dv.valid, false);
   assert.equal(imported.validation.steps.services.valid, false);
-  assert.match(imported.validation.fields['victron.host'][0], /Anlagen-Host/i);
+  assert.match(imported.validation.fields['victron.host'][0], /Anlagenadresse/i);
 });
 
 test('save outcome highlights warnings and restart-sensitive manufacturer changes', () => {

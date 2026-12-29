@@ -7,6 +7,8 @@
   // Warntext oder null (alles zurückgesetzt).
   function warnung(release) {
     if (!release) return null;
+    // Die Karte liegt im Leitstand (nur dort gibt es den Not-Halt-Knopf).
+    var wo = typeof document !== 'undefined' && document.getElementById('emergencyStopBtn') ? 'unten' : 'im Leitstand';
     var all = Array.isArray(release.devices) ? release.devices : [];
     // running = läuft, released = zurückgesetzt, retrying/failed = nicht zurückgesetzt
     var devices = all.filter(function (d) { return d.state !== 'running' && d.state !== 'released'; });
@@ -27,7 +29,7 @@
           return (d.label || d.device) + ': ' + d.error + '. Bitte am Gerät prüfen, ob es wieder selbst regelt. ';
         }).join('')
         + (again ? 'DVhub versucht es weiter, nur mit dem Abschaltbefehl.'
-          : 'DVhub versucht es nicht weiter. Neu versuchen: unten in der Karte „Steuerung“ oder über die App erneut Not-Halt auslösen.')
+          : 'DVhub versucht es nicht weiter. Neu versuchen: ' + wo + ' in der Karte „Steuerung“ oder über die App erneut Not-Halt auslösen.')
         + ' Neue Vorgaben sendet DVhub nicht.';
     }
     if (release.pending === true) {

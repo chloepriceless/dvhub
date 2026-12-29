@@ -24,12 +24,11 @@
       accent: 'yellow'
     },
     {
-      // DV-EOS fork as the arbitrage optimizer (operator request 2026-06-13:
-      // her own DV-EOS fork, NOT the stock EOS). Status from cfg.optimizer +
-      // a live reachability ping in the drawer (/api/integrations/dveos).
+      // Der eingebaute EOS-Planer. Stand aus cfg.optimizer und
+      // /api/integrations/dveos.
       key: 'dveos',
-      label: 'DV-EOS',
-      category: 'Arbitrage-Optimizer · Fork',
+      label: 'EOS',
+      category: 'Eingebauter Planer',
       logo: 'EO',
       accent: 'violet'
     },
@@ -672,7 +671,7 @@
         if (!data || !data.host) return 'disabled';
         return 'online';
       case 'dveos':
-        // DV-EOS fork optimizer — online when the EOS proxy is enabled in
+        // EOS-Planer — online when the EOS proxy is enabled in
         // cfg.optimizer; the active-source detail lives in the stats/drawer.
         if (!data || !data.enabled) return 'disabled';
         return 'online';
@@ -789,9 +788,9 @@
         return [
           { label: 'Optimizer', value: fmtBool(data.enabled, 'Aktiv', 'Aus') },
           { label: 'Quelle', value: data.primarySource === 'eos' ? 'EOS' : (data.primarySource === 'best' ? 'Best' : 'Intern') },
-          { label: 'Steuerung', value: data.active ? 'EOS führt' : 'nicht führend' },
-          // 1.0.11: Preisprognose für den EOS-Schwanz statt der Proxy-Adresse
-          // (die steht im Drawer).
+          { label: 'Steuerung', value: window.DVhubCommon?.notHaltInfo?.().unreset ? 'Not-Halt: Geräte offen'
+            : (window.DVhubCommon?.notHaltActive?.() ? 'angehalten (Not-Halt)' : (data.active ? 'EOS führt' : 'nicht führend')) },
+          // 1.0.11: Preisprognose für den EOS-Schwanz.
           { label: 'Preisprognose', value: priceOutlookLabel(data.priceOutlook) }
         ];
       case 'luox':
@@ -1055,6 +1054,7 @@
         + '<span class="conn-status-chip"><span class="dot ' + dotClass + '"></span>' + esc(label) + '</span>'
       + '</header>'
       + '<div class="conn-stats">' + statsHtml + '</div>'
+      + (sys.key === 'dveos' ? '<p class="nothalt-hinweis" role="status" data-nothalt-hinweis>' + esc(window.DVhubCommon?.notHaltInfo?.().text || 'Not-Halt aktiv: DVhub steuert gerade nichts. Der EOS-Plan ist nur eine Anzeige.') + '</p>' : '')
       + badges
       + actions
     + '</article>';
@@ -3443,10 +3443,35 @@
     if (t && t.id === 'mid-source-mode') { midApplyMode(t.value); }
   });
 
-  // === DV-EOS Drawer Wiring (2026-06-13, URL editierbar 2026-07-17) ===
-  // Status of the EOS optimizer + a live reachability ping
-  // (/api/integrations/dveos). The endpoint URL is editable so DVhub can be
-  // pointed at any EOS instance; engine config itself lives in EOSdash.
+  // === EOS Drawer ===
+  // Stand des eingebauten Planers (/api/integrations/dveos).
+  // Was die Schublade über die Steuerung sagt: hängt am Not-Halt und wird bei jedem Wechsel neu geschrieben.
+  var dveosDrawerData = null;
+  function renderDveosSteuerung() {
+    var d = dveosDrawerData;
+    if (!d) return;
+    var el = function (id) { return document.getElementById(id); };
+    var srcLabel = d.primarySource === 'eos' ? 'EOS'
+      : (d.primarySource === 'best' ? 'Best (intern/EOS)' : 'Intern');
+    var halt = window.DVhubCommon?.notHaltInfo?.() || {};
+    var angehalten = halt.unreset ? 'Not-Halt: Geräte noch nicht zurückgesetzt' : 'Not-Halt: nichts wird gesteuert';
+    if (el('dveos-active')) el('dveos-active').textContent = halt.active ? angehalten : (d.active ? 'EOS führt die Steuerung' : 'EOS nicht führend');
+    var st = el('dveos-status');
+    if (!st) return;
+    st.hidden = false;
+    if (!d.enabled) {
+      st.textContent = 'Der EOS-Planer ist ausgeschaltet. Einschalten unter Einstellungen → Betriebsart.';
+    } else if (!d.reachable) {
+      st.textContent = '⚠ Der EOS-Planer antwortet gerade nicht. Einzelheiten stehen im Protokoll.';
+    } else if (halt.active) {
+      st.textContent = 'Der EOS-Planer rechnet weiter.';
+    } else if (d.active) {
+      st.textContent = '✓ EOS läuft und steuert die Batterie (Quelle: ' + srcLabel + ').';
+    } else {
+      st.textContent = 'EOS rechnet mit, führt aber nicht die Steuerung (primarySource = ' + d.primarySource + ').';
+    }
+  }
+
   async function loadDveosDrawer() {
     var el = function (id) { return document.getElementById(id); };
     try {
@@ -3458,63 +3483,13 @@
         : (d.primarySource === 'best' ? 'Best (intern/EOS)' : 'Intern');
       if (el('dveos-enabled')) el('dveos-enabled').textContent = d.enabled ? 'Ja' : 'Nein';
       if (el('dveos-source')) el('dveos-source').textContent = srcLabel;
-      if (el('dveos-active')) el('dveos-active').textContent = d.active ? 'EOS führt die Steuerung' : 'EOS nicht führend';
-      var urlInput = el('dveos-url-input');
-      // Don't clobber an edit in progress when the drawer reloads after save.
-      if (urlInput && document.activeElement !== urlInput) urlInput.value = d.url || '';
-      if (el('dveos-reachable')) el('dveos-reachable').textContent = d.reachable ? '✓ erreichbar' : '✗ nicht erreichbar';
-      var st = el('dveos-status');
-      if (st) {
-        st.hidden = false;
-        if (!d.enabled) {
-          st.textContent = 'DV-EOS-Optimizer ist deaktiviert (cfg.optimizer.eosProxy.enabled = false).';
-        } else if (!d.reachable) {
-          st.textContent = '⚠ EOS-Proxy nicht erreichbar unter ' + (d.url || '—') + '.';
-        } else if (d.active) {
-          st.textContent = '✓ DV-EOS läuft und steuert die Batterie (Quelle: ' + srcLabel + ').';
-        } else {
-          st.textContent = 'DV-EOS erreichbar, aber nicht die führende Optimizer-Quelle (primarySource = ' + d.primarySource + ').';
-        }
-      }
+      if (el('dveos-reachable')) el('dveos-reachable').textContent = d.reachable ? '✓ ja' : '✗ nein';
+      dveosDrawerData = d;
+      renderDveosSteuerung();
     } catch (e) {
-      showDrawerToast('dveos', 'err', '✗ DV-EOS-Status laden fehlgeschlagen: ' + e.message);
+      showDrawerToast('dveos', 'err', '✗ EOS-Status laden fehlgeschlagen: ' + e.message);
     }
   }
-  async function saveDveosUrl(buttonEl) {
-    var input = document.getElementById('dveos-url-input');
-    var url = input ? input.value.trim() : '';
-    if (!url) {
-      showDrawerToast('dveos', 'err', '✗ Bitte eine EOS-URL angeben (z.B. http://127.0.0.1:8503).');
-      return;
-    }
-    var orig = buttonEl ? buttonEl.textContent : '';
-    if (buttonEl) { buttonEl.disabled = true; buttonEl.textContent = 'Speichere…'; }
-    try {
-      var res = await apiFetch('/api/integrations/dveos', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ url: url })
-      });
-      var data = await res.json().catch(function () { return {}; });
-      if (res.ok && data.ok) {
-        showDrawerToast('dveos', 'ok', '✓ EOS-Endpunkt gespeichert.');
-        setTimeout(loadDveosDrawer, 0);
-      } else if (data.error === 'invalid_eos_proxy_url') {
-        showDrawerToast('dveos', 'err', '✗ Ungültige URL: http:// nur zu privaten Adressen (LAN/localhost), https:// beliebig.');
-      } else {
-        showDrawerToast('dveos', 'err', '✗ Speichern fehlgeschlagen: ' + (data.error || ('HTTP ' + res.status)));
-      }
-    } catch (e) {
-      showDrawerToast('dveos', 'err', '✗ Netzwerkfehler: ' + e.message);
-    } finally {
-      if (buttonEl) { buttonEl.disabled = false; buttonEl.textContent = orig; }
-    }
-  }
-  document.addEventListener('click', function (e) {
-    var saveBtn = e.target.closest('#dveos-save');
-    if (saveBtn) { saveDveosUrl(saveBtn); return; }
-  });
-
   // === Integration-specific Logs Drawer (2026-06-13) ===
   // The card "Logs" link filters the live /api/log ring to entries whose `event`
   // key matches the integration's keyword set, instead of jumping to the generic
@@ -4263,53 +4238,6 @@
       );
       return;
     }
-    // Phase 21 (2026-05-23): EOS-Akkudoktor read-back. handleTestSend takes
-    // an empty body (probe needs no operator input — reads from EOS' own
-    // provider config), shows the first future-or-recent sample, and reports
-    // total slot count so the operator sees the prognosis horizon.
-    var eosProbe = e.target.closest('#fc-eos-import');
-    if (eosProbe) {
-      handleTestSend(
-        eosProbe,
-        'forecast',
-        '/api/forecast/providers/eos-akkudoktor/probe',
-        function () { return {}; },
-        function (data) {
-          showProviderSample('eos', data && data.sample);
-          var n = (data && data.slotCount) || 0;
-          if (data && data.sample) {
-            return '✓ EOS-Akkudoktor: ' + (data.sample.watts != null ? data.sample.watts : 0) + ' W um ' + fmtBerlinTime(data.sample.ts) + ' (' + n + ' Slots im Horizon).';
-          }
-          return '✓ EOS-Akkudoktor OK, aber kein nutzbares Sample.';
-        },
-        null
-      );
-      return;
-    }
-  });
-  // Phase 21 (2026-05-23): EOS-tab loader — fills the read-only EOS-URL box
-  // from /api/integrations/status (we don't have a dedicated GET endpoint,
-  // so we re-derive from the optimizer.eosProxy.url echo via the status
-  // payload — which already contains everything we need anyway).
-  async function loadEosForecastTab() {
-    var el = document.getElementById('fc-eos-url');
-    if (!el) return;
-    try {
-      var r = await apiFetch('/api/status');
-      if (r.ok) {
-        // /api/status doesn't echo eosProxy directly — fall back to the
-        // common-case default that matches the operator's setup. The probe
-        // endpoint reads the authoritative cfg.optimizer.eosProxy.url so the
-        // displayed-vs-used URLs converge by construction.
-        el.textContent = 'http://127.0.0.1:8503 (lokaler EOSdash)';
-      } else {
-        el.textContent = '—';
-      }
-    } catch (_) { el.textContent = '—'; }
-  }
-  // Hook EOS-tab activation to lazy-load the URL display.
-  document.addEventListener('click', function (e) {
-    if (e.target.closest('#dv-tab-fc-eos')) setTimeout(loadEosForecastTab, 0);
   });
 
   // === Phase 21 (2026-05-23): TeslaMate Drawer Wiring ===
@@ -4976,5 +4904,7 @@
   // Start polling
   fetchStatus();
   setInterval(fetchStatus, POLL_INTERVAL_MS);
+  window.DVhubCommon?.onNotHalt?.(function () { renderDveosSteuerung(); renderAll(lastData); });
+  window.DVhubCommon?.watchNotHalt?.();
   loadMqttTilesEditor();
 })();

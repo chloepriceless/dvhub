@@ -34,7 +34,7 @@ fun userMessage(error: Throwable): String = when (error) {
 private fun closedMessage(code: Int, reason: String): String = when (reason) {
     "device_not_allowed" -> tr("Dieses Gerät wurde in DVhub entkoppelt. Bitte neu koppeln.")
     "box_not_allowed" -> tr("Unter der gespeicherten Adresse antwortet eine andere Anlage.")
-    "mobile_link_disabled" -> tr("Die Handy-App ist in DVhub ausgeschaltet.")
+    "mobile_link_disabled" -> tr("Die Handy-App ist in DVhub ausgeschaltet. Einschalten unter Einstellungen → Freigaben → „Handy-App“.")
     "pairing_not_open" ->
         tr("Dieser QR-Code ist schon verbraucht oder abgelaufen. Bitte in DVhub einen neuen erzeugen.")
     "auth_failed", "auth_timeout" -> tr("Anmeldung abgelehnt. Bitte neu koppeln.")

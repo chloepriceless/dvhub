@@ -92,17 +92,17 @@ async fn schalter_von_der_oberflaeche_bis_zum_treiber() {
     assert!(fehler.is_empty(), "{fehler:#?}");
 }
 
-/// Auf stable gilt für die drei dasselbe wie für jedes Beta-Profil: nicht neu wählbar, das gewählte bleibt in der Liste.
+/// Seit #59 stehen Beta-Profile auf jedem Kanal zur Wahl, auch auf stable.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn stable_zeigt_nur_das_gewaehlte_beta_profil() {
+async fn jeder_kanal_listet_alle_beta_profile() {
     let gelistet = |d: &Value| -> Vec<String> {
         let f = d["definition"]["fields"].as_array().unwrap().iter().find(|f| f["path"] == "manufacturer").unwrap();
         f["options"].as_array().unwrap().iter().map(|o| o["value"].as_str().unwrap().to_string()).collect()
     };
     for (profil, ..) in ALLE {
-        let d = ruf(&box_mit(profil, "stable"), "GET", Body::empty()).await;
-        assert_eq!(gelistet(&d), ["victron", profil]);
-        let d = ruf(&box_mit(profil, "dev"), "GET", Body::empty()).await;
-        assert_eq!(gelistet(&d).len(), 4);
+        for kanal in ["stable", "dev"] {
+            let d = ruf(&box_mit(profil, kanal), "GET", Body::empty()).await;
+            assert_eq!(gelistet(&d), ["victron", "foxess-h1-steuerung", "lg-ess-home-http", "sma-speedwire-steuerung"], "{kanal}");
+        }
     }
 }

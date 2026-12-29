@@ -448,7 +448,7 @@
             <!-- Handy-App (Kopplung per QR-Code, 2026-10-22) -->
             <div class="config-group" data-accent="teal">
               <div class="config-group-kicker">Handy-App</div>
-              <p class="svc-meta">Koppelt die DVhub-App auf deinem iPhone mit dieser Anlage. Die Verbindung ist <strong>Ende zu Ende verschl&uuml;sselt</strong>: Die Schl&uuml;ssel tauschen Anlage und Handy nur &uuml;ber den QR-Code aus. Im Heimnetz spricht das Handy direkt mit der Anlage, unterwegs &uuml;ber das Relay &mdash; das leitet nur verschl&uuml;sselte Daten weiter und kann sie nicht lesen. Kein Portforwarding n&ouml;tig.</p>
+              <p class="svc-meta">Koppelt die DVhub-App auf deinem iPhone oder Android-Handy mit dieser Anlage. Die Verbindung ist <strong>Ende zu Ende verschl&uuml;sselt</strong>: Die Schl&uuml;ssel tauschen Anlage und Handy nur &uuml;ber den QR-Code aus. Im Heimnetz spricht das Handy direkt mit der Anlage, unterwegs &uuml;ber das Relay &mdash; das leitet nur verschl&uuml;sselte Daten weiter und kann sie nicht lesen. Kein Portforwarding n&ouml;tig.</p>
               <div class="config-row">
                 <span class="config-row-label">Handy-App erlauben</span>
                 <div class="config-row-stack">
@@ -929,22 +929,20 @@
           <header class="sa-section-head">
             <h2>EOS &mdash; Konfiguration</h2>
             <p class="sub">
-              Akkudoktor-EOS f&uuml;r Optimierungsplanung. Die meisten Parameter
-              (Batterie, Standort, Effizienz) hast du bereits in DVhub gepflegt
-              &mdash; ein Klick auf &laquo;Mit DVhub-Werten synchronisieren&raquo; schreibt sie
-              in die EOS-Konfiguration und aktiviert den Optimierungs-Modus.
-              Feintuning (z.B. Genetic-Algorithmus-Parameter) kann anschlie&szlig;end
-              in der eingebetteten EOSdash-UI gemacht werden.
+              Der EOS-Planer ist in DVhub eingebaut. Batterie, Standort und Wirkungsgrad
+              &uuml;bernimmt er aus deinen DVhub-Einstellungen; &laquo;Mit DVhub-Werten
+              synchronisieren&raquo; &uuml;bertr&auml;gt sie sofort.
             </p>
+            <p class="nothalt-hinweis" role="status" data-nothalt-hinweis>Not-Halt aktiv: DVhub steuert gerade nichts. Der EOS-Plan ist nur eine Anzeige.</p>
           </header>
           <div class="eos-sync-panel card">
             <div class="eos-sync-row">
               <div class="eos-sync-text">
                 <strong>Aus DVhub synchronisieren</strong>
                 <p class="sub">
-                  Pusht Standort (Lat/Lon), Batterie (Kapazit&auml;t, Min-SOC,
-                  Max-Ladeleistung, Effizienz, aktueller SOC) und setzt
-                  <code>ems.mode = OPTIMIZATION</code> in EOS.
+                  &Uuml;bertr&auml;gt Standort (Lat/Lon) und Batterie (Kapazit&auml;t, Min-SOC,
+                  Max-Ladeleistung, Effizienz, aktueller SOC) an den Planer und schaltet
+                  die Optimierung ein.
                 </p>
               </div>
               <button id="eosSyncBtn" type="button" class="btn primary">Mit DVhub-Werten synchronisieren</button>
@@ -958,16 +956,11 @@
               <strong>Aus</strong> (Standard): EOS plant nur die Hausbatterie &mdash; die E-Auto-Ladung
               steckt bereits in der Last-Prognose. <strong>An</strong>: EOS optimiert die E-Auto-Ladung
               separat als eigenes Ger&auml;t (kann Netzbezug f&uuml;r Laden nachts einplanen).
-              Wird beim Speichern automatisch nach EOS &uuml;bernommen.
+              Wird beim Speichern automatisch an den Planer &uuml;bernommen.
             </p>
             <div class="eos-sync-row eos-sync-row-secondary">
-              <a href="/eosdash/" target="_blank" rel="noopener" class="btn ghost sm">EOSdash in neuem Tab &ouml;ffnen</a>
               <a href="#forecast" class="btn ghost sm">Forecast-Inspector pr&uuml;fen</a>
             </div>
-          </div>
-          <div class="eos-iframe-wrap">
-            <iframe id="eosdashFrame" src="/eosdash/" title="EOSdash &mdash; Akkudoktor EOS Konfiguration"
-                    referrerpolicy="no-referrer" loading="lazy"></iframe>
           </div>
         </section><!-- /#tab-eos -->
 

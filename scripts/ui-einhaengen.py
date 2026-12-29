@@ -24,13 +24,16 @@ import sys
 MARK = "<!-- dvhub-1.1:mehrere-autos -->"
 FILES = ("mehrere-autos.js", "mehrere-autos.css", "reserve.js", "spine.js", "zeitzonen.js", "zeitzonen.css", "kosten.js", "nothalt.js")
 # Seite -> Skripte in Reihenfolge (zeitzonen.js umhuellt Funktionen von settings.js bzw. app.js: muss dahinter stehen)
-SCRIPTS = {"settings.html": ("mehrere-autos.js", "reserve.js", "spine.js", "zeitzonen.js"), "index.html": ("mehrere-autos.js", "zeitzonen.js", "nothalt.js")}
+# nothalt.js umhuellt im Leitstand renderEmergencyStop; Einstellungen und Integrationen nutzen nur seine Warnung
+SCRIPTS = {"settings.html": ("mehrere-autos.js", "reserve.js", "spine.js", "zeitzonen.js", "nothalt.js"),
+           "index.html": ("mehrere-autos.js", "zeitzonen.js", "nothalt.js"), "integrations.html": ("nothalt.js",)}
 # Stylesheets je Seite (beide Seiten gleich)
 STYLES = ("mehrere-autos.css", "zeitzonen.css")
 # Seite -> Muster der Zeile, hinter die das <script> kommt (genau ein Treffer verlangt)
 PAGES = {
     "settings.html": r'<script src="/settings\.js[^"]*"></script>',
     "index.html": r'<script src="/ev-tile\.js[^"]*"></script>',
+    "integrations.html": r'<script src="/integrations\.js[^"]*"></script>',
 }
 
 
@@ -106,7 +109,7 @@ def main(argv):
         hits = re.findall(anchor, s)
         if len(hits) != 1:
             fail("%s: erwartete Stelle %s nicht genau einmal gefunden (%d Treffer)" % (page, anchor, len(hits)))
-        links = "".join('  <link rel="stylesheet" href="/%s?v=%s">\n' % (f, ver) for f in STYLES)
+        links = "".join('  <link rel="stylesheet" href="/%s?v=%s">\n' % (f, ver) for f in STYLES if page != "integrations.html")
         s = s.replace("</head>", "  %s\n%s</head>" % (MARK, links), 1)
         tags = "".join('\n  <script src="/%s?v=%s"></script>' % (f, ver) for f in SCRIPTS[page])
         s = re.sub(anchor, lambda m: m.group(0) + tags, s, count=1)

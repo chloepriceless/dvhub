@@ -156,7 +156,7 @@ sealed interface ControlOutcome {
                 reason?.let { " ($it)" }.orEmpty(),
             )
             is BoxError -> tr("Die Anlage meldet einen Fehler: %@.", error ?: tr("unbekannt"))
-            NotAllowed -> tr("Dieses Gerät darf nicht steuern. In DVhub unter „Handy-App“ freigeben.")
+            NotAllowed -> tr("Dieses Gerät darf nicht steuern. In DVhub unter Einstellungen → Freigaben → „Handy-App“ freigeben.")
             Refused -> REFUSED_TEXT
             Busy -> tr("Gerade zu viele Anfragen. Bitte gleich noch einmal.")
             is Rejected -> tr("Die Anlage hat abgelehnt (HTTP %@).", status)
@@ -167,7 +167,7 @@ sealed interface ControlOutcome {
         val REFUSED_TEXT: String
             get() = tr(
                 "Die Anlage hat den Befehl abgewiesen. Entweder fehlt die Freigabe „Steuern“ (in DVhub unter " +
-                    "„Handy-App“), oder diese DVhub-Version kennt den Befehl noch nicht.",
+                    "Einstellungen → Freigaben → „Handy-App“), oder diese DVhub-Version kennt den Befehl noch nicht.",
             )
 
         fun from(r: LinkResponse): ControlOutcome {

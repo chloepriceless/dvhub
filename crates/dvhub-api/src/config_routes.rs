@@ -57,15 +57,15 @@ pub fn config_meta_payload(ctx: &Ctx) -> Value {
     })
 }
 
-/// `listManufacturerProfiles(ctx)`: `hersteller/*.json` neben der Config, Beta-Profile nur im dev-Kanal (oder aktiv).
+/// Hinweis zu Profilen mit `beta: true`, im Assistenten und in den Einstellungen.
+pub(crate) const BETA_HINT: &str = "Beta: noch nicht an echter Hardware getestet. Bitte nach dem Speichern prüfen, ob die Werte stimmen.";
+
+/// `listManufacturerProfiles(ctx)`: `hersteller/*.json` neben der Config. Anders als Node auch auf stable alle Profile (#59);
+/// Beta steht im Namen.
 pub fn list_manufacturer_profiles(ctx: &Ctx) -> Vec<Value> {
     let c = ctx.config.current();
-    let raw = &c.raw_config;
-    let channel = raw.get("updateChannel").filter(|v| dvhub_config::js::truthy(Some(v))).and_then(Value::as_str).unwrap_or("stable");
-    let current =
-        raw.get("manufacturer").and_then(Value::as_str).map(dvhub_config::js::trim).filter(|s| !s.is_empty()).unwrap_or("victron");
-    let show_beta = channel == "dev";
     let dir = c.path.parent().map(|p| p.join("hersteller")).unwrap_or_default();
+    let current = c.manufacturer.as_str();
     let mut list: Vec<Value> = Vec::new();
     if let Ok(rd) = std::fs::read_dir(&dir) {
         let mut names: Vec<String> = rd.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
@@ -89,13 +89,30 @@ pub fn list_manufacturer_profiles(ctx: &Ctx) -> Vec<Value> {
                 }
                 beta = v.get("beta") == Some(&json!(true));
             }
-            if !beta || show_beta || id == current {
-                list.push(json!({ "value": id, "label": label, "beta": beta }));
+            if beta {
+                label.push_str(" (Beta)");
             }
+            let mut entry = json!({ "value": id, "label": label, "beta": beta });
+            // Issue #59: nicht ladbare Profile nicht anbieten; das eingestellte bleibt sichtbar, mit Fehler.
+            if id != "victron"
+                && let Some(e) = dvhub_config::load::profile_load_error(dir.join(&f))
+            {
+                if id != current {
+                    continue;
+                }
+                entry["label"] = json!(format!("{label} (Profil fehlerhaft)"));
+                entry["error"] = json!(e);
+            }
+            list.push(entry);
         }
     }
     if !list.iter().any(|x| x["value"] == "victron") {
         list.insert(0, json!({ "value": "victron", "label": "Victron", "beta": false }));
+    }
+    // Eingestellt, aber ohne Datei: trotzdem zeigen, sonst sähe es nach Victron aus.
+    if dvhub_config::load::is_manufacturer_id(current) && !list.iter().any(|x| x["value"] == current) {
+        let error = c.manufacturer_profile_error.as_deref().unwrap_or("Profil fehlt");
+        list.push(json!({ "value": current, "label": format!("{current} (Profil fehlerhaft)"), "beta": false, "error": error }));
     }
     list
 }
@@ -105,10 +122,20 @@ fn definition_with_manufacturer_options(ctx: &Ctx) -> Value {
     if let Some(Value::Array(fields)) = d.get_mut("fields") {
         let opts = Value::Array(list_manufacturer_profiles(ctx));
         for f in fields.iter_mut() {
-            if f.get("path").and_then(Value::as_str) == Some("manufacturer")
-                && let Some(m) = f.as_object_mut()
-            {
-                m.insert("options".into(), opts.clone());
+            let Some(m) = f.as_object_mut() else { continue };
+            match m.get("path").and_then(Value::as_str).unwrap_or_default() {
+                "manufacturer" => {
+                    m.insert("options".into(), opts.clone());
+                    m.insert("betaHint".into(), json!(BETA_HINT));
+                }
+                // Verbindungsfelder des Assistenten (je Profil: public/connection-setup.js); die Einstellungen lesen `setup` nicht.
+                "victron.mqtt.broker" => {
+                    m.insert("setup".into(), json!({ "stepId": "transport", "order": 30 }));
+                }
+                "victron.mqtt.topicPrefix" => {
+                    m.insert("setup".into(), json!({ "stepId": "transport", "order": 31 }));
+                }
+                _ => {}
             }
         }
     }
@@ -1106,7 +1133,13 @@ fn validate_config_urls(config_v: &Value, raw_cur: &Value) -> Option<Response> {
     {
         return Some(bad("invalid_epex_price_api_url"));
     }
+    let norm_ep = |v: Option<&Value>| {
+        let s = if matches!(v, None | Some(Value::Null)) { String::new() } else { js_str(v) };
+        dvhub_config::js::trim(&s).trim_end_matches('/').to_string()
+    };
+    // Issue #58: ein unveränderter Altwert (z. B. http://eos:8503) steuert nichts mehr und hat kein Feld in der Oberfläche.
     if let Some(u) = set("optimizer.eosProxy.url")
+        && norm_ep(Some(u)) != norm_ep(get_own(raw_cur, "optimizer.eosProxy.url"))
         && !wurl::parse(&js_str(Some(u))).is_some_and(|u| {
             u.scheme == "https" || (u.scheme == "http" && (is_private_or_loopback_host(&u.hostname) || u.hostname == "localhost"))
         })
@@ -1120,10 +1153,6 @@ fn validate_config_urls(config_v: &Value, raw_cur: &Value) -> Option<Response> {
             return Some(bad(err));
         }
     }
-    let norm_ep = |v: Option<&Value>| {
-        let s = if matches!(v, None | Some(Value::Null)) { String::new() } else { js_str(v) };
-        dvhub_config::js::trim(&s).trim_end_matches('/').to_string()
-    };
     if let Some(ep) = set("optimizer.eosProxy.remote.endpoint")
         && norm_ep(Some(ep)) != norm_ep(get_own(raw_cur, "optimizer.eosProxy.remote.endpoint"))
         && !is_allowed_remote_endpoint(&js_str(Some(ep)))

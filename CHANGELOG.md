@@ -40,6 +40,8 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
   Preiszeitraum. Ohne Eintrag rechnet DVhub wie bisher.
 
 ### Not-Halt
+- Sind nach dem Not-Halt noch Geräte nicht zurückgesetzt, steht beim EOS-Plan (auch in der einfachen Ansicht), in den Einstellungen und
+  auf den Integrationen dieselbe Warnung wie im Leitstand statt „DVhub steuert nichts“. Alle Hinweise folgen dem laufenden Stand (#58).
 - Der Not-Halt sperrt sofort, auch wenn ein Gerät nicht antwortet.
 - Kommt das Zurücksetzen bei einem Gerät nicht an, versucht DVhub es zwei Minuten lang bis zu fünfmal erneut. Bis es geklappt hat, steht das
   Gerät deutlich als „nicht zurückgesetzt“ da.
@@ -68,6 +70,8 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
 - Bleibt die Rücknahme einer PV-Abregelung oder Nulleinspeisung aus, wiederholt DVhub sie nach etwa einer Minute und zeigt es an.
 - Der Sollwert am zweiten Victron-GX wird auch nach vielen Schreibfehlern zurückgenommen. Bei EEBUS-Geräten bleibt die Grenze der
   Wallbox-Steuerung auch bei einer Wiederholung bestehen.
+- Beim EOS-Fahrplan im Leitstand, in den EOS-Einstellungen und auf der EOS-Karte steht bei Not-Halt jetzt, dass DVhub nichts
+  steuert und der Plan nur eine Anzeige ist (#58).
 
 ### Neue Akku-Steuerungen (Beta, ab Werk aus)
 - FoxESS H1, LG ESS Home 8/10 und SMA Sunny Boy Storage. Sie sind noch an keinem echten Gerät erprobt. Zum Einschalten sind zwei Schalter nötig:
@@ -97,6 +101,14 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
   altes, sagt das beim Import und fragt bei Bedarf nach dem neuen.
 - Box ohne Token: Der Hinweis nennt jetzt einen Weg, der bei eingeschränktem Heimnetz geht.
 
+### Einrichtung
+- Der Einrichtungs-Assistent bietet alle Hersteller an, nicht mehr nur Victron. Noch nicht an Hardware getestete tragen „(Beta)“ und
+  einen Hinweis. Bei den MQTT-Profilen fragt er nach der Broker-Adresse (#59).
+- Auch die Einstellungen zeigen auf „stable“ alle Hersteller, mit derselben Kennzeichnung und demselben Hinweis. Wer im Assistenten
+  ein Beta-Profil gewählt hat, findet es dort nach einem Wechsel wieder.
+- Auch die Ersteinrichtung auf einer neuen Box bietet alle Hersteller an. Die Anlagenadresse ist nur Pflicht, wenn kein Broker sie
+  ersetzt; Broker-Adressen werden geprüft. Profile, die sich nicht laden lassen, stehen nicht mehr zur Wahl.
+
 ### Verbindungen
 - Das VPN verbindet sich nach Stromausfall oder voller Platte von selbst wieder.
 - **IPsec-Profile, die eigene Skripte starten (`leftupdown`, `rightupdown`) oder andere Dateien einbinden (`include`), werden beim Update abgeschaltet**, wenn
@@ -125,6 +137,8 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
   12 Stunden alt werden.
 
 ### Planung
+- Eine früher gespeicherte Adresse eines EOS-Dienstes (z. B. http://eos:8503) verhindert das Speichern anderer Einstellungen nicht mehr.
+- Die Texte zur Betriebsart des EOS-Planers nennen OHMRAKEL und GENETIC statt eines Python-Dienstes.
 - Die Verbrauchsprognose berücksichtigt für jeden Tag den richtigen Wochentag. Von DVhub geplantes Laden von Auto und Heizstab zählt nicht mehr
   doppelt. Plant DVhub dein Auto, lässt die Prognose auch das Laden aus der Zeit vor dem Update weg (auffällig hoher Verbrauch).
 - Startet ein Gerät nach dem Update mit falscher, alter Uhrzeit, wird die Verbrauchsprognose dadurch nicht mehr zu niedrig.
@@ -144,6 +158,10 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
   15 Minuten nach. Kommen andere Preise, auch für heute, plant DVhub neu.
 - Auch in Zeitzonen westlich von Deutschland plant DVhub neu, sobald die Preise für morgen da sind.
 - Fällt die monatliche Prüfung der Marktwerte aus, holt DVhub sie am nächsten Tag nach.
+- Reste des früheren EOS-Dienstes sind aus der Oberfläche entfernt: „EOSdash öffnen“, das eingebettete EOSdash-Fenster, das Feld
+  „EOS-Endpunkt (URL)“ und der Reiter „EOS-Akkudoktor“ bei den Prognose-Anbietern. Der Planer ist in DVhub eingebaut (#58).
+- Die wirkungslosen Einstellungen „Adresse des Optimierers“ und „Abbruch nach (ms)“ sind ausgeblendet. Gespeicherte Werte bleiben
+  in der Config, falls du auf eine ältere Version zurückgehst.
 
 ### Schwache Geräte
 - Die EOS-Planung rechnet mit niedriger Priorität und mit höchstens so vielen Threads, wie das Gerät Kerne hat. Regelung und Lesen der Geräte gehen
@@ -200,6 +218,9 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
 - Bei zwei Akkus siehst du beim Börsenerlös jetzt beide zusammen.
 - Ohne Verbindung zeigt dir der Überblick keinen veralteten Ladezustand deines E-Autos mehr an.
 - Dauert die Historie auf deiner Anlage länger, bleiben Status, Plan und E-Auto trotzdem aktuell.
+- iPhone- und Android-App beschreiben den Weg zum Koppeln richtig: Einstellungen → Reiter „Freigaben“ → „Handy-App“, dort zuerst
+  „Handy-App erlauben“ einschalten und speichern (#56).
+  Auch die übrigen App-Hinweise nennen diesen Weg, und die Karte in der Weboberfläche nennt iPhone und Android.
 
 ### Updates
 - Zurück von der Testversion auf die stabile Version geht wieder, wenn du es in der Oberfläche bestätigst.

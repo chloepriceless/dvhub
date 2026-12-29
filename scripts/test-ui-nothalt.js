@@ -25,7 +25,11 @@ for (const t of zeige(akku('retrying'))) {
   assert.match(t, /Ausgesetzt: §14a/);
 }
 assert.equal(el.emergencyStopBtn.hidden, false, 'erneut auslösbar');
-for (const t of zeige(akku('failed'))) assert.match(t, /aufgegeben.*versucht es nicht weiter/);
+for (const t of zeige(akku('failed'))) assert.match(t, /aufgegeben.*versucht es nicht weiter.*unten in der Karte/);
+// Außerhalb des Leitstands (kein Not-Halt-Knopf) zeigt „unten“ ins Leere.
+const knopf = el.emergencyStopBtn; delete el.emergencyStopBtn;
+assert.match(window.DVhubNotHalt.warnung(akku('failed')), /im Leitstand in der Karte „Steuerung“/);
+el.emergencyStopBtn = knopf;
 for (const t of zeige({ open: false, devices: [], pending: true })) {
   assert.match(t, /setzt die Geräte gerade zurück/);
   assert.doesNotMatch(t, /steuert nichts/);

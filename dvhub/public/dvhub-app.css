@@ -710,3 +710,11 @@ h1,h2,h3,h4 { font-family:var(--f-brand); font-weight:600; letter-spacing:-.018e
 body.dv-modal-open {
   overflow: hidden;
 }
+
+/* Not-Halt: beim EOS-Plan steht, dass nichts gesteuert wird (common.js setzt die Klasse). */
+[data-nothalt-hinweis] { display: none; }
+body.not-halt-aktiv [data-nothalt-hinweis] {
+  display: block; margin: 8px 0; padding: 8px 12px;
+  background: #7f1d1d; color: #fef2f2; border: 1px solid #ef4444; border-radius: var(--r-md);
+  font-size: 13px; font-weight: 600;
+}

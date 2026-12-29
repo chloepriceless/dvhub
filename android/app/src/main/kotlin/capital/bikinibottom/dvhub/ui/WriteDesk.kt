@@ -70,7 +70,7 @@ fun WriteDesk.CloseEditor(form: String, close: () -> Unit) {
 @Composable
 fun ControlHint(plant: PlantUiState) = when {
     !plant.canControl -> NoticeBanner(
-        tr("Dieses Gerät darf nur anzeigen. Zum Ändern in DVhub unter „Handy-App“ die Freigabe „Anzeigen und steuern“ vergeben."),
+        tr("Dieses Gerät darf nur anzeigen. Zum Ändern in DVhub unter Einstellungen → Freigaben → „Handy-App“ die Freigabe „Anzeigen und steuern“ vergeben."),
         icon = Symbols.Lock, tint = Brand.colors.cyan,
     )
     !plant.isOnline -> NoticeBanner(tr("Ändern geht nur, wenn die Anlage verbunden ist."))
