@@ -10,8 +10,16 @@ verweist hierher.
 
 ## [Unreleased]
 
-Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den Betrieb gilt die letzte Version unter
-[Releases](https://github.com/chloepriceless/dvhub/releases).
+## [1.1.1] - UNVERÖFFENTLICHT
+
+### Bitte vor dem Update lesen
+- **VPN zum Direktvermarkter:** Profile mit eigenen Skripten (`leftupdown`) oder `include` werden abgeschaltet. Bitte vorher ein Profil ohne diese Zeilen hochladen.
+- **Heikle Funktionen** wie Sicherung mit Zugangsdaten oder VPN-Profil hochladen fragen jetzt auch zu Hause nach dem API-Token deiner Box.
+- **Standard-Ladestrom prüfen:** Frühere Versionen haben beim Speichern ungefragt 100 A eingetragen.
+
+### Sicherheit
+- Das EEBUS-Hilfsprogramm ist mit Go 1.27.5 gebaut. Damit sind vier bekannte Sicherheitslücken in Go geschlossen. Betroffen waren Anlagen, auf denen EEBUS
+  eingeschaltet ist (ab Werk aus).
 
 ### Leitstand
 - „Forecast & Energiebilanz“: Am Diagramm lässt sich die Vorschau wählen: 24 h (Vorgabe), 48 h, 72 h, 120 h oder alles.
