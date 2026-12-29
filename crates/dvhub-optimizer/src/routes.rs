@@ -491,7 +491,7 @@ async fn dveos_get(ctx: Ctx) -> Response {
             "ok": true, "enabled": enabled, "primarySource": primary,
             "active": enabled && (p == "eos" || p == "best"),
             "url": url, "mode": mode, "remote": null, "reachable": reachable,
-            "monitor": monitor, "eosdashUrl": "/eosdash/",
+            "monitor": monitor,
         }),
     )
 }

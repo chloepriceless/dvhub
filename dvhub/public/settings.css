@@ -2841,23 +2841,6 @@ body:has(.settings-aurora) .location-picker-footer {
 .eos-merged-table td.plan-grid-disabled { color: var(--text-dim); font-style: italic; opacity: 0.7; }
 .eos-merged-table td.plan-peak          { color: #fd9644; }
 
-/* EOSdash iframe — Phase 21 (operator request 2026-05-23) */
-.eos-open-link { margin-top: 6px; }
-.eos-iframe-wrap {
-  border: 1px solid var(--hairline);
-  border-radius: var(--r-md);
-  background: var(--bg-elev);
-  overflow: hidden;
-  height: calc(100vh - 360px);
-  min-height: 480px;
-}
-.eos-iframe-wrap iframe {
-  width: 100%;
-  height: 100%;
-  border: 0;
-  display: block;
-  background: #fff;
-}
 .eos-sync-panel { padding: 14px 16px; margin-bottom: 14px; }
 .eos-sync-row { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
 .eos-sync-row-secondary { margin-top: 10px; gap: 8px; }

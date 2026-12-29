@@ -1209,13 +1209,12 @@
       </aside>
 
       <!-- DV-EOS optimizer drawer (2026-06-13, URL editierbar 2026-07-17).
-           Status + live reachability; the endpoint URL points DVhub at any
-           EOS instance (fork or vanilla). Engine config lives in EOSdash. -->
+           Stand des eingebauten Planers; eingestellt wird unter Einstellungen → EOS. -->
       <div class="dv-drawer-backdrop" id="dv-drawer-dveos-backdrop" hidden></div>
       <aside class="dv-drawer" id="dv-drawer-dveos" role="dialog" aria-modal="true"
              aria-labelledby="dv-drawer-dveos-title" hidden>
         <header class="dv-drawer-head">
-          <h2 id="dv-drawer-dveos-title">DV-EOS &mdash; Arbitrage-Optimizer</h2>
+          <h2 id="dv-drawer-dveos-title">EOS &mdash; Planer</h2>
           <div class="dv-drawer-head-actions">
             <button type="button" class="btn sm ghost dv-drawer-close"
                     id="dv-drawer-dveos-close" aria-label="Schlie&szlig;en">&times;</button>
@@ -1223,10 +1222,11 @@
         </header>
         <div class="dv-drawer-body" id="dv-drawer-dveos-body">
           <p class="dv-drawer-intro">
-            <strong>EOS</strong> als Arbitrage-Optimizer &mdash; standardm&auml;&szlig;ig der
-            lokal installierte <strong>DV-EOS-Fork</strong>, per URL auch jede andere
-            EOS-Installation. Die EOS-Engine selbst wird &uuml;ber EOSdash konfiguriert.
+            <strong>EOS</strong> ist der in DVhub eingebaute Planer. Er rechnet direkt in DVhub,
+            ein eigener EOS-Dienst ist nicht n&ouml;tig. Eingestellt wird er unter
+            <a href="/settings.html#eos">Einstellungen &rarr; EOS-Daten</a>.
           </p>
+          <p class="nothalt-hinweis" role="status" data-nothalt-hinweis>Not-Halt aktiv: DVhub steuert gerade nichts. Der EOS-Plan ist nur eine Anzeige.</p>
           <div class="dv-field-validation" id="dveos-status" hidden>&mdash;</div>
           <div class="dv-info-box">
             <div class="dv-info-row">
@@ -1242,22 +1242,9 @@
               <span class="dv-info-value mono" id="dveos-active">&mdash;</span>
             </div>
             <div class="dv-info-row">
-              <span class="dv-info-label">Erreichbar</span>
+              <span class="dv-info-label">Planer bereit</span>
               <span class="dv-info-value mono" id="dveos-reachable">&mdash;</span>
             </div>
-          </div>
-          <label class="dv-field">
-            <span class="field-label">EOS-Endpunkt (URL)</span>
-            <input type="text" class="input mono" id="dveos-url-input"
-                   placeholder="http://127.0.0.1:8503" autocomplete="off" spellcheck="false" maxlength="512">
-            <span class="field-hint">Beliebige EOS-Installation anbindbar (DV-EOS-Fork oder vanilla),
-              z.B. <code>http://192.168.1.50:8503</code>. <code>http://</code> nur zu privaten
-              Adressen (LAN), <code>https://</code> beliebig. Vanilla-EOS ohne DV-Patches:
-              15-min-Slots und Batterie&rarr;Netz-Arbitrage entfallen.</span>
-          </label>
-          <div class="dv-drawer-actions">
-            <button type="button" class="btn sm primary" id="dveos-save">Speichern</button>
-            <a class="btn sm" href="/eosdash/" target="_blank" rel="noopener">EOSdash &ouml;ffnen</a>
           </div>
         </div>
         <div class="dv-drawer-toast" id="dv-drawer-dveos-toast" role="status" aria-live="polite" hidden>&mdash;</div>
@@ -1520,10 +1507,6 @@
                   id="dv-tab-fc-solcast"
                   aria-selected="false" aria-controls="dv-panel-fc-solcast"
                   data-panel="dv-panel-fc-solcast" tabindex="-1">Solcast</button>
-          <button type="button" role="tab" class="dv-tab"
-                  id="dv-tab-fc-eos"
-                  aria-selected="false" aria-controls="dv-panel-fc-eos"
-                  data-panel="dv-panel-fc-eos" tabindex="-1">EOS-Akkudoktor</button>
         </nav>
         <div class="dv-drawer-body">
           <section role="tabpanel" id="dv-panel-fc-pvnode"
@@ -1601,40 +1584,6 @@
             <div class="dv-drawer-actions">
               <button type="button" class="btn sm" id="fc-solcast-probe">&#x25B6; Probe-Anfrage</button>
               <button type="button" class="btn sm primary" id="fc-solcast-save">Speichern</button>
-            </div>
-          </section>
-          <section role="tabpanel" id="dv-panel-fc-eos"
-                   aria-labelledby="dv-tab-fc-eos" class="dv-tabpanel" hidden>
-            <p class="dv-drawer-intro">
-              EOS (Akkudoktor) liefert eine eigene PV-Prognose &uuml;ber den lokal mitlaufenden
-              <code>PVForecastAkkudoktor</code>-Provider. Diese Daten werden &uuml;ber DVhub
-              <strong>nicht</strong> automatisch in den Ensemble einbezogen &mdash; der Button
-              unten l&auml;dt sie nur zum Vergleichen mit Solcast/pvnode.
-            </p>
-            <div class="dv-info-box">
-              <div class="dv-info-row">
-                <span class="dv-info-label">EOS-URL</span>
-                <span class="dv-info-value mono" id="fc-eos-url">&mdash;</span>
-              </div>
-              <div class="dv-info-row">
-                <span class="dv-info-label">EOS-Provider</span>
-                <span class="dv-info-value mono">PVForecastAkkudoktor</span>
-              </div>
-              <p class="dv-info-hint">
-                Konfiguration des Providers in <code>EOSdash</code> selbst
-                (<a href="/eosdash/" target="_blank" rel="noopener">EOSdash &ouml;ffnen</a>).
-              </p>
-            </div>
-            <div class="dv-field-validation" id="fc-eos-banner" hidden></div>
-            <div class="dv-sample-block" id="fc-eos-sample" hidden>
-              <span class="dv-sample-kicker">LETZTE PR&Uuml;FUNG</span>
-              <div class="dv-sample-row">
-                <span class="dv-sample-time mono" id="fc-eos-sample-time"></span>
-                <span class="dv-sample-watts mono" id="fc-eos-sample-watts"></span>
-              </div>
-            </div>
-            <div class="dv-drawer-actions">
-              <button type="button" class="btn sm primary" id="fc-eos-import">&#x21E9; EOS-Forecast jetzt abrufen</button>
             </div>
           </section>
         </div>

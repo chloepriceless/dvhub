@@ -73,13 +73,8 @@ describe('editable EOS endpoint: POST /api/integrations/dveos (static)', () => {
     assert.match(m[0], /dveos_url_saved[\s\S]{0,120}actorContext\(req\)/, 'success log must include actorContext');
   });
 
-  it('frontend: drawer wires #dveos-save to the POST endpoint with an editable input', () => {
-    const js = fs.readFileSync(path.resolve(__dirname, '..', 'public', 'integrations.js'), 'utf8');
-    assert.match(js, /closest\(\s*['"]#dveos-save['"]\s*\)/, 'click delegation for #dveos-save');
-    assert.match(js, /apiFetch\(\s*['"]\/api\/integrations\/dveos['"]\s*,\s*\{\s*[\s\S]{0,80}method:\s*['"]POST['"]/,
-      'save must POST /api/integrations/dveos');
+  it('frontend: kein URL-Feld mehr, der Planer ist eingebaut (#58)', () => {
     const html = fs.readFileSync(path.resolve(__dirname, '..', 'public', 'integrations.html'), 'utf8');
-    assert.match(html, /id="dveos-url-input"/, 'drawer must contain the editable URL input');
-    assert.match(html, /id="dveos-save"/, 'drawer must contain the save button');
+    assert.doesNotMatch(html, /id="dveos-url-input"|id="dveos-save"/);
   });
 });

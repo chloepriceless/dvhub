@@ -59,6 +59,8 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
 - Bleibt die Rücknahme einer PV-Abregelung oder Nulleinspeisung aus, wiederholt DVhub sie nach etwa einer Minute und zeigt es an.
 - Der Sollwert am zweiten Victron-GX wird auch nach vielen Schreibfehlern zurückgenommen. Bei EEBUS-Geräten bleibt die Grenze der
   Wallbox-Steuerung auch bei einer Wiederholung bestehen.
+- Beim EOS-Fahrplan im Leitstand, in den EOS-Einstellungen und auf der EOS-Karte steht bei Not-Halt jetzt, dass DVhub nichts
+  steuert und der Plan nur eine Anzeige ist (#58).
 
 ### Neue Akku-Steuerungen (Beta, ab Werk aus)
 - FoxESS H1, LG ESS Home 8/10 und SMA Sunny Boy Storage. Sie sind noch an keinem echten Gerät erprobt. Zum Einschalten sind zwei Schalter nötig:
@@ -135,6 +137,8 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
   15 Minuten nach. Kommen andere Preise, auch für heute, plant DVhub neu.
 - Auch in Zeitzonen westlich von Deutschland plant DVhub neu, sobald die Preise für morgen da sind.
 - Fällt die monatliche Prüfung der Marktwerte aus, holt DVhub sie am nächsten Tag nach.
+- Reste des früheren EOS-Dienstes sind aus der Oberfläche entfernt: „EOSdash öffnen“, das eingebettete EOSdash-Fenster, das Feld
+  „EOS-Endpunkt (URL)“ und der Reiter „EOS-Akkudoktor“ bei den Prognose-Anbietern. Der Planer ist in DVhub eingebaut (#58).
 
 ### Schwache Geräte
 - Die EOS-Planung rechnet mit niedriger Priorität und mit höchstens so vielen Threads, wie das Gerät Kerne hat. Regelung und Lesen der Geräte gehen

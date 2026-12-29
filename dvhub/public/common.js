@@ -415,6 +415,30 @@
     wireAuroraTopbarNavToggle();
   }
 
+  // Not-Halt: eine Quelle, /api/status.emergencyStop. Die Klasse am <body>
+  // blendet alle Hinweise [data-nothalt-hinweis] ein, auch neu gebaute.
+  let notHalt = false;
+  function setNotHalt(active) {
+    notHalt = !!active;
+    document.body?.classList?.toggle('not-halt-aktiv', notHalt);
+  }
+  function notHaltActive() { return notHalt; }
+
+  // Für Seiten, die den Status nicht ohnehin abfragen (Einstellungen, Integrationen).
+  let notHaltTimer = null;
+  async function readNotHalt() {
+    try {
+      const res = await apiFetch('/api/status');
+      if (!res.ok) return;
+      const body = await res.json();
+      setNotHalt(body?.emergencyStop?.active);
+    } catch { /* letzter Stand bleibt */ }
+  }
+  function watchNotHalt() {
+    if (notHaltTimer === null) notHaltTimer = setInterval(readNotHalt, 5000);
+    return readNotHalt();
+  }
+
   syncTokenFromUrl();
   installGlobalErrorBoundary();
 
@@ -424,6 +448,9 @@
     configTokenAction,
     tokenErrorText,
     ACCESS_DENIED,
+    setNotHalt,         // #58 — Leitstand reicht den Stand aus seinem Status-Poll weiter
+    watchNotHalt,       // #58 — Seiten ohne eigenen Status-Poll
+    notHaltActive,
     onApiResponse,      // T-0423 — build-watch.js: Build-Kennung + Speichern aus jeder Antwort
     buildApiUrl,
     escapeHtml,

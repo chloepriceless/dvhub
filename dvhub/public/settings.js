@@ -6277,15 +6277,14 @@ function renderEosInspector(payload) {
 
   // Phase 19.1-01: available:true + reason:'eos_not_configured' → EOS läuft,
   // aber automatische Optimierung ist in EOS' eigener Config nicht aktiviert.
-  // Surfaced as a yellow .warn banner with actionable text pointing operator
-  // at the EOSdash port. Distinct from 'eos_off' which means the service is
+  // Surfaced as a yellow .warn banner with actionable text. Distinct from 'eos_off' which means the service is
   // not running at all.
   if (payload.reason === 'eos_not_configured') {
     if (banner) {
       banner.classList.remove('u-hidden');
       banner.classList.remove('error');
       banner.classList.add('warn');
-      banner.textContent = 'EOS läuft, aber automatische Optimierung ist in EOS nicht konfiguriert. Bitte EOSdash öffnen (Port 8503) und Optimierung aktivieren.';
+      banner.textContent = 'Die automatische Optimierung ist noch nicht eingerichtet. Bitte unter Einstellungen → EOS-Daten „Mit DVhub-Werten synchronisieren“ drücken.';
     }
   } else if (banner) {
     // available:true — clear banner if it was previously visible.
@@ -6973,6 +6972,9 @@ function initForecastTab() {
 
 })();
 
+// Not-Halt-Hinweis in den EOS-Einstellungen (Quelle: /api/status, common.js).
+if (typeof window !== 'undefined') window.DVhubCommon?.watchNotHalt?.();
+
 // Phase 21 (operator request 2026-05-23) — EOS-Settings-Sync.
 // Hängt sich an den "Mit DVhub-Werten synchronisieren"-Button im neuen
 // Settings → EOS-Tab. Beim Klick: POST /api/eos/sync-from-dvhub, das
@@ -6987,7 +6989,6 @@ function initEosTab() {
   window._eosTabInit = true;
   var btn = document.getElementById('eosSyncBtn');
   var result = document.getElementById('eosSyncResult');
-  var iframe = document.getElementById('eosdashFrame');
   if (!btn || !result) return;
   btn.addEventListener('click', async function () {
     btn.disabled = true;
@@ -7011,10 +7012,6 @@ function initEosTab() {
       }
       result.classList.add(body.ok ? 'ok' : 'warn');
       result.textContent = (body.ok ? 'Sync erfolgreich:' : 'Sync mit Warnungen:') + '\n' + lines.join('\n');
-      // Reload the iframe to surface the new config in EOSdash.
-      // (Re-assigning src via a temp var re-triggers navigation without a
-      // no-self-assign lint violation.)
-      if (iframe) { var reloadSrc = iframe.src; iframe.src = reloadSrc; }
     } catch (e) {
       result.classList.add('error');
       result.textContent = 'Netzwerkfehler beim Sync: ' + (e && e.message ? e.message : e);
