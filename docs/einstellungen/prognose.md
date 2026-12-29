@@ -1,6 +1,6 @@
 # PV-Prognose
 
-Die Einstellungen dieser Seite stehen in den Einstellungen unter **Preise & Daten → Vorhersage & PV**. Die PV-Prognose sagt dem
+Die Einstellungen dieser Seite stehen in den Einstellungen unter **Meine Anlage → PV-Anlage**. Die PV-Prognose sagt dem
 Planer, wie viel Sonnenstrom in den nächsten Tagen zu erwarten ist.
 
 Zurück zur [Übersicht](README.md).

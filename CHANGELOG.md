@@ -13,10 +13,11 @@ verweist hierher.
 ## [1.1.1] - UNVERÖFFENTLICHT
 
 ### Bitte vor dem Update lesen
-- **Neue Lizenz:** Die Pro-Prüfung darf nicht entfernt oder umgangen werden. Text: github.com/chloepriceless/dvhub/blob/v1.1.1/LICENSE.md
+- **Neue Lizenz:** Die Pro-Prüfung darf nicht entfernt oder umgangen werden. Text: LICENSE.md unter github.com/chloepriceless/dvhub
 - **VPN zum Direktvermarkter:** Profile mit eigenen Skripten (`leftupdown`) oder `include` werden abgeschaltet. Bitte vorher ein Profil ohne diese Zeilen hochladen.
 - **Heikle Funktionen** wie Sicherung mit Zugangsdaten oder VPN-Profil hochladen fragen jetzt auch zu Hause nach dem API-Token deiner Box.
-- **Standard-Ladestrom prüfen:** Frühere Versionen haben beim Speichern ungefragt 100 A eingetragen.
+- **Standard-Ladestrom prüfen:** Frühere Versionen trugen ungefragt 100 A ein. Nicht löschen, sondern den Wert eintragen, den dein Akku verträgt.
+- **Zurück auf 1.1.0?** SMA-, FoxESS- oder LG-Steuerung erst ausschalten, dann sma, foxess, lgEss aus der Konfiguration löschen. Sonst speichert 1.1.0 nichts.
 
 ### Sicherheit
 - Das EEBUS-Hilfsprogramm ist mit Go 1.27.5 gebaut. Damit sind vier bekannte Sicherheitslücken in Go geschlossen. Betroffen waren Anlagen, auf denen EEBUS
@@ -32,6 +33,12 @@ verweist hierher.
   Neustart steht bis Mitternacht nur der Rest des Tages da („Rest heute“). Die VRM-Summe erscheint nur noch, wenn auch
   die Prognose selbst aus VRM kommt.
 
+### Anzeige
+- Integrationen: „Online“ steht nur noch bei frischen Werten. Neu ist „Veraltet“: Werte älter als 30 s, und seitdem ist eine Abfrage gescheitert. (#60)
+- Leitstand und Integrationen nennen deinen eingestellten Hersteller statt immer „Victron“. (#60)
+- Sperrt die fehlende Pro-Lizenz den EOS-Plan, sagt der EOS-Fahrplan im Leitstand das jetzt. (#60)
+- Die Familienseite zeigt ohne Pro-Lizenz eine DVhub-Seite mit Hinweis statt Programmtext. (#60)
+
 ### Direktvermarkter (Modbus)
 - Die Meldung „etwas gesendet, das nicht zum Profil passt“ erscheint nicht mehr, wenn ein anderes Gerät im Netz nur
   liest (zum Beispiel bei einer Gerätesuche). Das steht nur noch im Protokoll.
@@ -41,7 +48,7 @@ verweist hierher.
   dem Befehl. Erkennt DVhub den Absender als Direktvermarkter, zum Beispiel kurz nach einem Neustart, entfällt der Hinweis.
 - Eine Gerätesuche, die in Abständen über 20 Minuten wiederkommt (zum Beispiel täglich), gilt nicht mehr als Direktvermarkter. Unpassende
   Werte erscheinen nicht mehr als Netzleistung. Viele offene Verbindungen legen die Schnittstelle nicht mehr lahm.
-- Sie verschwindet 2 Stunden nach dem letzten Vorkommen statt nach 24 Stunden.
+- Die Meldung zum unpassenden Befehl verschwindet 2 Stunden nach dem letzten Vorkommen statt nach 24 Stunden.
 - Kam eine Teilgrenze des Direktvermarkters nicht sicher beim Wechselrichter an, wird sie bei der Freigabe auf 100 % jetzt zurückgestellt. Bisher
   konnte die Anlage begrenzt bleiben.
 
@@ -90,7 +97,7 @@ verweist hierher.
 ### Neue Akku-Steuerungen (Beta, ab Werk aus)
 - FoxESS H1, LG ESS Home 8/10 und SMA Sunny Boy Storage. Sie sind noch an keinem echten Gerät erprobt. Zum Einschalten sind zwei Schalter nötig:
   Steuerung an, und die Bestätigung, dass kein anderes System diesen Akku steuert.
-- Zur Auswahl stehen sie nur im Kanal „dev“. Wer eine davon eingerichtet hat und zu „stable“ wechselt, behält sie samt Schaltern.
+- Sie stehen auf „stable“ und „dev“ zur Wahl, mit „(Beta)“ gekennzeichnet. Wer eine davon eingerichtet hat und den Kanal wechselt, behält sie samt Schaltern.
 - SMA kann das Abschalten nicht bestätigen. Nach einem Not-Halt steht dort: „Abschaltbefehl angenommen, Bestätigung ist bei SMA nicht möglich“. Bitte am
   Gerät oder in der SMA-App nachsehen. Bei LG dauert die Bestätigung etwa 20 Sekunden.
 - Wurde das LG-Gerät getauscht und die Steuerung ausgeschaltet, zeigt der Not-Halt „nicht feststellbar“ statt „zurückgesetzt“.
@@ -120,6 +127,8 @@ verweist hierher.
   einen Hinweis. Bei den MQTT-Profilen fragt er nach der Broker-Adresse (#59).
 - Auch die Einstellungen zeigen auf „stable“ alle Hersteller, mit derselben Kennzeichnung und demselben Hinweis. Wer im Assistenten
   ein Beta-Profil gewählt hat, findet es dort nach einem Wechsel wieder.
+- **Vorsicht bei anderen Beta-Profilen mit Akku-Steuerung:** Sie haben keinen eigenen Schalter und sind an keinem echten Gerät erprobt.
+- Das betrifft AlphaESS, Deye HP3, GoodWe, Growatt, Huawei, Kostal, SOFAR, SolarEdge, SolaX und Solis. Sie steuern, sobald Plan oder Regel anliegt.
 - Auch die Ersteinrichtung auf einer neuen Box bietet alle Hersteller an. Die Anlagenadresse ist nur Pflicht, wenn kein Broker sie
   ersetzt; Broker-Adressen werden geprüft. Profile, die sich nicht laden lassen, stehen nicht mehr zur Wahl.
 
@@ -161,7 +170,7 @@ verweist hierher.
 - Liefert EOS länger keinen Plan, übernimmt die Kleine Börsenautomatik, auch wenn die Uhr verstellt wurde.
 - Neu: Nebelmodus. Ist Nebel gemeldet, senkt DVhub die PV-Prognose für diesen Tag, weil alle Prognosedienste dann zu viel vorhersagen. DVhub lernt
   aus den letzten Nebeltagen deiner Anlage und nimmt die Senkung zurück, wenn doch die Sonne kommt. Ausschalten: Einstellungen →
-  Preise & Daten → Vorhersage & PV → „Nebelmodus“.
+  Meine Anlage → PV-Anlage → „Nebelmodus“.
 - Mit pvnode speichert DVhub jetzt auch das Wetter von dort. Das kostet keinen zusätzlichen Abruf.
 - Fehlen die Preise für morgen, holt DVhub sie am Nachmittag aus einer zweiten Quelle. Unmögliche Preise werden verworfen.
 - DVhub übernimmt Preise für morgen erst, wenn der Preisserver sie bestätigt hat, und fragt bis dahin weiter nach. Ändern sich die Preise für
@@ -249,7 +258,8 @@ verweist hierher.
   Auch ein Import mit Regeln leert den Netz-Standard nicht. Fehlt er in einer Sicherung oder ist er dort leer, kommt sie trotzdem an, zum
   Beispiel beim Geräte-Tausch: Es bleibt der Wert der Box, und DVhub sagt dir das nach dem Import. Auf einer frischen Box gilt die
   Werksvorgabe von -40 W.
-- **Bitte prüfen: Standard-Ladestrom.** Frühere Versionen haben beim Speichern ungefragt 100 A eingetragen.
+- **Bitte prüfen: Standard-Ladestrom.** Frühere Versionen haben beim Speichern ungefragt 100 A eingetragen. Trage den Wert ein, den dein Akku
+  verträgt, statt ihn zu löschen. Leer heißt: DVhub setzt den Ladestrom nach einer Ladestrom-Regel nicht zurück, der letzte Wert bleibt im Gerät.
 - Kann DVhub nicht speichern (Platte voll), steht dabei: „gilt nur bis zum Neustart“. Nach einem Stromausfall bleiben keine leeren Dateien zurück.
 - Abgelaufene Regeln werden beim Speichern nicht wieder eingeschaltet, Änderungen aus einem zweiten Fenster nicht ungefragt überschrieben.
 - Rückfragen erscheinen auf Leitstand, Historie, Integrationen, Explorer und Familienseite wieder als Fenster in der Mitte (etwa „Zeitplan geändert“ oder „API-Token eingeben“). Vorher standen sie ungestaltet am Ende der Seite und waren leicht zu übersehen.

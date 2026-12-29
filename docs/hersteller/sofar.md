@@ -7,8 +7,11 @@ liest die Anlage, regelt für Direktvermarktung und Negativpreis-Schutz ab (Rüc
 0x1023/0x1024 auf 0 %) und setzt den Netz-Sollwert aus EOS, Plan und Handeingabe über den Passiv-Modus des
 Wechselrichters um (0x1110 = 3, Passiv-Block 0x1187–0x118C). Vor jedem ersten Write liest DVhub die Werte am Gerät und
 sichert sie (übersteht Neustarts); die Freigabe schreibt genau diese Werte zurück. Ladestrom, Min-SoC und Entladegrenze
-schreibt DVhub nicht. Das Profil ist `"beta": true` und erscheint nur im Bleeding-Edge-Kanal (`updateChannel: dev`),
-weil es an keinem Gerät getestet ist.
+schreibt DVhub nicht. Es ist `"beta": true`: auf „stable“ und „dev“ wählbar, in
+der Liste mit „(Beta)“ gekennzeichnet und an keinem Gerät getestet.
+
+**Für die Akku-Steuerung gibt es bei diesem Profil keinen eigenen Schalter.** Wer das Profil wählt, erlaubt DVhub, den
+Akku zu steuern, sobald ein Plan, eine Zeitplan-Regel oder eine Handeingabe anliegt.
 
 ## Akku-Steuerung (Beta, am Gerät ungeprüft)
 
@@ -74,7 +77,7 @@ SOFAR nimmt nur FC 16 an; DVhub schreibt jedes Register einzeln mit FC 16. Ob da
 annimmt oder nur als Block, ist ungeprüft — lehnt es ab, meldet DVhub einen Fehler statt „gesperrt“. Die Register sind
 laut Doku Installateur-Einstellungen.
 
-**Feldtest (Bleeding Edge, bitte mit Rückmeldung):**
+**Feldtest (Beta, bitte mit Rückmeldung):**
 
 1. Vorher am Gerät bzw. in der App notieren, was unter Anti-Reflux / Einspeisebegrenzung (Ein/Aus und %) steht.
 2. „Aktive Anlagensteuerung (DV-Schnittstelle)“ muss an sein (Werkseinstellung des Profils). Im Leitstand

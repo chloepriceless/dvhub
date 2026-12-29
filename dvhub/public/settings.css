@@ -1659,7 +1659,8 @@ body:has(.settings-aurora) .location-picker-footer {
 .text-status-warn { color: var(--c-amber-600); }
 
 /* Tools — updates list table + changelog header (Plan 09.1-07 Task 3) */
-.tools-updates-changelog-head { padding: 4px 0; font-size: 12px; color: rgba(232,234,240,0.5); margin: 0; }
+.tools-updates-changelog-head { padding: 4px 0; font-size: 12px; color: var(--sa-text-dim, rgba(232,234,240,0.5)); margin: 0; }
+#updateChangelog .config-row { overflow-wrap: anywhere; } /* lange Adressen umbrechen */
 .tools-updates-table { width: 100%; border-collapse: collapse; font-size: 0.7rem; }
 .tools-updates-table-header { opacity: 0.6; }
 .tools-updates-table-cell { padding: 2px 6px; }

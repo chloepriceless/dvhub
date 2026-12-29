@@ -10,10 +10,10 @@ bei Weitergabe, dass ihr Copyright-Hinweis und Lizenztext mitgeliefert werden.
 **Ergebnis des Lizenz-Audits:** Der gesamte in DVhub *eingebundene* Code
 (npm-, Python- und Frontend-Pakete) steht ausschließlich unter **permissiven**
 Lizenzen (MIT, Apache-2.0, ISC, BSD-3-Clause, 0BSD). Es gibt **kein Copyleft**
-(kein GPL/LGPL/AGPL/MPL) im ausgelieferten Code. Damit ist die kommerzielle
-Weitergabe — auch als Closed-Source-Produkt — zulässig, ohne dass DVhub-eigener
-Quellcode offengelegt werden muss. Einzige Pflicht: diese Attributionsdatei
-mitliefern. Hinweise zu copyleft-lizenzierter *Systemsoftware* (OpenVPN,
+(kein GPL/LGPL/AGPL/MPL) im ausgelieferten Code. Diese Bausteine Dritter dürfen damit auch
+kommerziell und in einem Closed-Source-Produkt weitergegeben werden, ohne dass ihretwegen Quellcode offengelegt werden
+muss; Pflicht ist, diese Attributionsdatei mitzuliefern. Das gilt nur für die Bausteine Dritter. Für DVhub selbst gilt
+die ECL-1.1 ([`LICENSE.md`](LICENSE.md)). Hinweise zu copyleft-lizenzierter *Systemsoftware* (OpenVPN,
 WireGuard, strongSwan) und zur Timescale License siehe Abschnitt 4.
 
 ## Beiträge unter der ECL-1.0 / Contributions under the ECL-1.0

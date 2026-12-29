@@ -65,7 +65,7 @@ pub(crate) fn plant(ctx: &Ctx) -> Value {
 }
 
 /// Hinweis zu Profilen mit `beta: true`, im Assistenten und in den Einstellungen.
-pub(crate) const BETA_HINT: &str = "Beta: noch nicht an echter Hardware getestet. Bitte nach dem Speichern prüfen, ob die Werte stimmen.";
+pub(crate) const BETA_HINT: &str = "Beta: noch nicht an echter Hardware getestet. Manche dieser Profile steuern auch den Akku, sobald ein Plan oder eine Regel gilt. Bitte nach dem Speichern prüfen, ob die Werte stimmen.";
 
 /// `listManufacturerProfiles(ctx)`: `hersteller/*.json` neben der Config. Anders als Node auch auf stable alle Profile (#59);
 /// Beta steht im Namen.
@@ -92,7 +92,11 @@ pub fn list_manufacturer_profiles(ctx: &Ctx) -> Vec<Value> {
                 && let Ok(v) = dvhub_config::load::parse_json_text(&t)
             {
                 if let Some(l) = v.get("label").and_then(Value::as_str).map(dvhub_config::js::trim).filter(|s| !s.is_empty()) {
-                    label = dvhub_config::js::utf16_prefix(l, 64);
+                    // Lange Namen ganz; ein „(Beta)“ aus der Datei hängt unten genau einmal wieder an.
+                    label = dvhub_config::js::utf16_prefix(
+                        l.strip_suffix(" (Beta)").filter(|_| v.get("beta") == Some(&json!(true))).unwrap_or(l),
+                        128,
+                    );
                 }
                 beta = v.get("beta") == Some(&json!(true));
             }

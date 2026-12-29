@@ -110,7 +110,9 @@ const commands = {
     } else if (typeof o.subjects === 'string') {
       list = fs.readFileSync(o.subjects, 'utf8').split('\n').map((l) => l.trim()).filter(Boolean);
     }
-    fs.writeFileSync(o.out, `${JSON.stringify(list.slice(0, 30))}\n`);
+    // Der Dialog zeigt nur 30 Zeilen; passt nicht alles, sagt die letzte, wie viele fehlen.
+    if (list.length > 30) list = [...list.slice(0, 29), `… und ${list.length - 29} weitere, siehe Änderungsliste`];
+    fs.writeFileSync(o.out, `${JSON.stringify(list)}\n`);
   },
 
   // Release-Objekt (release.json) um Kanal-Pfade und Änderungen ergänzen.

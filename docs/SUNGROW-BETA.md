@@ -3,8 +3,8 @@
 Stand: 11.11.2026 · Profil `hersteller/sungrow.json` · Ticket T-0422
 
 Das Sungrow-Profil ist eine **Beta**: Es ist nach der offiziellen Sungrow-Registerdoku gebaut und gegen
-nachgebildete Geräte getestet, aber noch nicht an einer echten Anlage gelaufen. Es erscheint in der Herstellerliste
-nur im Update-Kanal **Bleeding Edge**.
+nachgebildete Geräte getestet, aber noch nicht an einer echten Anlage gelaufen. Das Profil steht auf „stable“ und „dev“ in der
+Herstellerliste; die Feineinstellungen „Sungrow-Akkusteuerung (Beta)“ zeigt DVhub nur im Update-Kanal **Bleeding Edge**.
 
 ## Welche Geräte
 
@@ -35,7 +35,7 @@ nicht unterstützt: DVhub erkennt sie am Typcode und schreibt dann nichts.
 
 ## Kanal wechseln (Release → Bleeding Edge)
 
-1. Einstellungen → Status → Kasten „Software“ → Update-Kanal **„Bleeding Edge (Dev)“** wählen (der Wechsel startet
+1. Einstellungen → System → Karte „Updates“ → Update-Kanal **„Bleeding Edge (Dev)“** wählen (der Wechsel startet
    sofort, nach Rückfrage).
 2. DVhub installiert den neuesten Bleeding-Edge-Stand und startet neu.
    - Native Box mit Paketen (Standard seit 1.0.9): klappt ab DVhub 1.0.10 und nur, wenn ein Bleeding-Edge-Paket
@@ -48,7 +48,7 @@ nicht unterstützt: DVhub erkennt sie am Typcode und schreibt dann nichts.
 
 ## Einrichten
 
-1. Einstellungen → Anlage verbinden → Hersteller **„Sungrow SH Hybrid (Modbus TCP) — Beta“**, Anlagenadresse = IP des
+1. Einstellungen → Meine Anlage → Hersteller **„Sungrow SH Hybrid (Modbus TCP)“**, Anlagenadresse = IP des
    Wechselrichters bzw. des WiNet-S. Speichern, DVhub startet die Abfrage neu.
 2. Im Protokoll muss „Sungrow SH… erkannt (Beta)“ stehen (`inverter_identified`). Steht dort „kein unterstützter
    Hybrid-Wechselrichter“, steuert DVhub nicht.

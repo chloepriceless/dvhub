@@ -3,8 +3,8 @@
 Stand 18.11.2026. Profil `sma-speedwire` (`dvhub/hersteller/sma-speedwire.json`).
 
 **Nur Anzeige, keine Steuerung, am Gerät ungeprüft.** Das Profil trägt `"readOnly": true`: DVhub schreibt nichts an
-das Gerät. Die Abregelung bleibt aus, auch wenn „Aktive Anlagensteuerung“ eingeschaltet ist. Es ist `"beta": true`
-und erscheint nur im Bleeding-Edge-Kanal (`updateChannel: dev`), weil es an keinem Gerät getestet ist.
+das Gerät. Die Abregelung bleibt aus, auch wenn „Aktive Anlagensteuerung“ eingeschaltet ist. Es ist `"beta": true`: auf „stable“ und „dev“ wählbar, in der Liste mit „(Beta)“
+gekennzeichnet und an keinem Gerät getestet.
 
 **Warum keine Abregelung (Stand 04.12.2026):** Speedwire/SMA-Data ist ein Leseprotokoll. Für SMA-Wechselrichter mit Modbus (SunSpec, Modell 123 Wirkleistungsgrenze)
 wäre die Abregelung möglich — das wäre aber ein eigenes Modbus-Profil, nicht dieses Speedwire-Profil.

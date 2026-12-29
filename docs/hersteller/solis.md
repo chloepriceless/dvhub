@@ -5,8 +5,11 @@ Stand 06.12.2026. Herstellerprofil `solis`.
 **Anzeige, Abregelung und Akku-Steuerung, am Gerät ungeprüft.** DVhub liest die Anlage, regelt für Direktvermarktung
 und Negativpreis-Schutz ab und steuert seit 06.12.2026 den Akku über die Solis-Fernsteuerung (Netz-Sollwert, damit
 EOS-Pläne, Netzladen, Halten und Peak Shaving). Ladestrom, Min-SoC und Entladegrenze als eigene Werte schreibt DVhub
-nicht. Es ist `"beta": true` und erscheint nur im Bleeding-Edge-Kanal (`updateChannel: dev`), weil es an keinem Gerät
-getestet ist.
+nicht. Es ist `"beta": true`: auf „stable“ und „dev“ wählbar, in
+der Liste mit „(Beta)“ gekennzeichnet und an keinem Gerät getestet.
+
+**Für die Akku-Steuerung gibt es bei diesem Profil keinen eigenen Schalter.** Wer das Profil wählt, erlaubt DVhub, den
+Akku zu steuern, sobald ein Plan, eine Zeitplan-Regel oder eine Handeingabe anliegt.
 
 ## Akku-Steuerung (Beta, am Gerät ungeprüft)
 
@@ -43,7 +46,7 @@ DVhub regelt den Netzpunkt wie beim Sungrow-EMS: Es liest den Zähler, rechnet d
   Solis-Funktion (43110 Bit 2048) setzt DVhub dann nicht. Während der Fernsteuerung ist das Gerät laut Doku nicht im
   lokalen Betrieb; ob die eingebaute Funktion dabei aussetzt, ist ungeprüft.
 
-**Feldtest (Bleeding Edge, bitte mit Rückmeldung):**
+**Feldtest (Beta, bitte mit Rückmeldung):**
 
 1. In der App notieren, was in „Remote Control“ bzw. Batterie-Modus steht.
 2. Im Leitstand (erweiterte Ansicht) unter „Direkt schreiben“ einen Netz-Sollwert senden, z. B. −1000 W (Entladen ins
@@ -71,7 +74,7 @@ läuft bei diesem Profil nicht über diesen Regler.
 
 Stand der Schalter beim Kunden auf aus, ist die gesicherte Grenze keine Obergrenze: Der Regler darf bis 100 %.
 
-**Feldtest (Bleeding Edge, bitte mit Rückmeldung):**
+**Feldtest (Beta, bitte mit Rückmeldung):**
 
 1. Vorher am Gerät bzw. in der App notieren, was als Wirkleistungsgrenze eingestellt ist.
 2. „Aktive Anlagensteuerung (DV-Schnittstelle)“ muss an sein (Werkseinstellung des Profils). Im Leitstand

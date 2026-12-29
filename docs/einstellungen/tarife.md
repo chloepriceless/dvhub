@@ -1,6 +1,6 @@
 # Tarife und Strompreise
 
-Die Einstellungen dieser Seite stehen in den Einstellungen im Bereich **„Eigener Strompreis“**. DVhub braucht deinen
+Die Einstellungen dieser Seite stehen in den Einstellungen im Bereich **„Strompreise“**. DVhub braucht deinen
 echten Bezugspreis für zwei Dinge:
 
 - Der Planer entscheidet danach, wann der Akku lädt und entlädt.

@@ -5,8 +5,11 @@ Stand 18.11.2026. Profil `solax-g4` (`dvhub/hersteller/solax-g4.json`).
 **Anzeige, Abregelung und Akku-Steuerung — Akku-Steuerung am Gerät ungeprüft (Beta)** (Stand 06.12.2026). DVhub liest
 die Anlage, regelt für Direktvermarktung und Negativpreis-Schutz ab und steuert den Akku über die VPP-Fernsteuerung des
 SolaX-Protokolls (siehe [Akku-Steuerung](#akku-steuerung-beta)): EOS-Pläne, Netzladen, Akku halten und Peak Shaving
-wirken. Ladestrom, Min-SoC und Entladegrenze schreibt DVhub nicht ins Gerät. Es ist `"beta": true`
-und erscheint nur im Bleeding-Edge-Kanal (`updateChannel: dev`), weil es an keinem Gerät getestet ist.
+wirken. Ladestrom, Min-SoC und Entladegrenze schreibt DVhub nicht ins Gerät. Es ist `"beta": true`: auf „stable“ und „dev“ wählbar, in
+der Liste mit „(Beta)“ gekennzeichnet und an keinem Gerät getestet.
+
+**Für die Akku-Steuerung gibt es bei diesem Profil keinen eigenen Schalter.** Wer das Profil wählt, erlaubt DVhub, den
+Akku zu steuern, sobald ein Plan, eine Zeitplan-Regel oder eine Handeingabe anliegt.
 
 ## Abregelung (Beta)
 
@@ -25,7 +28,7 @@ Tages-Schreibbudget; eine Sperre hält das Budget nie auf. Lehnt das Gerät den 
 versucht DVhub es nach drei Absagen nur noch alle 10 Minuten (`dv_lock_refused_hold`). Hat der Installateur das
 Passwort geändert, scheitert die Freischaltung — dann schreibt DVhub nichts und meldet den Fehler.
 
-**Feldtest (Bleeding Edge, bitte mit Rückmeldung):**
+**Feldtest (Beta, bitte mit Rückmeldung):**
 
 1. Vorher am Gerät bzw. in der App notieren, was unter „Export Control“ (User Limit) steht.
 2. „Aktive Anlagensteuerung (DV-Schnittstelle)“ muss an sein (Werkseinstellung des Profils). Im Leitstand
