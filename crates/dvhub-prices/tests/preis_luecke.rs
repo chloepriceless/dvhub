@@ -53,3 +53,14 @@ fn stundenpreise_decken_die_stunde_ab() {
     assert_eq!(epex_now_next(&r, T0 + h + 3 * Q)["current"]["ct_kwh"], json!(-2.0));
     assert_eq!(epex_now_next(&r, T0 + 2 * h)["current"], Value::Null);
 }
+
+#[test]
+fn nach_fehlgeschlagenem_abruf_gelten_die_bekannten_preise() {
+    // Internet weg: `ok` ist false, die Zeilen von heute liegen weiter vor.
+    let mut r = rec(vec![row(T0, 1.0), row(T0 + Q, -2.0), row(T0 + 2 * Q, 3.0)]);
+    r["ok"] = json!(false);
+    assert_eq!(epex_now_next(&r, T0 + Q + 5)["current"]["ct_kwh"], json!(-2.0));
+    assert_eq!(epex_now_next(&r, T0 + 30 * Q)["current"], Value::Null, "Preis von gestern bleibt unbekannt");
+    r["data"] = json!([]);
+    assert_eq!(epex_now_next(&r, T0 + Q + 5), Value::Null);
+}

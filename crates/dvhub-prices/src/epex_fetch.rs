@@ -774,6 +774,10 @@ impl EpexFetcher {
                     let mut s = self.state.lock().unwrap_or_else(PoisonError::into_inner);
                     s["ok"] = json!(false);
                     s["error"] = Value::from(e.clone());
+                    // Die gehaltenen Preise gelten weiter, aber nur für dasselbe Preisgebiet.
+                    if s.get("bzn").filter(|v| truthy(Some(v))).is_some_and(|v| js::to_js_string(Some(v)) != bzn) {
+                        s["data"] = json!([]);
+                    }
                     // updatedAt bleibt der letzte Erfolg.
                     s["lastAttemptAt"] = json!((self.now)());
                 }
@@ -821,10 +825,10 @@ impl EpexFetcher {
     }
 }
 
-/// `epexNowNext()` (rein): `null` ohne gültige Daten.
+/// `epexNowNext()` (rein): `null` ohne Preiszeilen. Nach einem gescheiterten Abruf gelten die gehaltenen Zeilen weiter.
 pub fn epex_now_next(rec: &Value, now_ms: i64) -> Value {
     let data = rec.get("data").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
-    if !truthy(rec.get("ok")) || data.is_empty() {
+    if data.is_empty() {
         return Value::Null;
     }
     let now = now_ms as f64;
@@ -867,9 +871,6 @@ pub fn epex_now_next(rec: &Value, now_ms: i64) -> Value {
 
 /// Preise je Viertelstunde für den Port `PriceSource` (Ende = nächster Beginn bzw. Takt).
 pub fn price_slots(rec: &Value, from_ms: i64, to_ms: i64) -> Vec<dvhub_core::ports::PriceSlot> {
-    if rec.get("ok") == Some(&Value::Bool(false)) {
-        return Vec::new();
-    }
     let data = rec.get("data").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
     let src = rec.get("activeSource").and_then(Value::as_str).unwrap_or("dvhub").to_string();
     let by_day = rec.get("sourceByDay");

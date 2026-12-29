@@ -18,10 +18,10 @@ pub fn is_day_ahead_price(eur_mwh: f64) -> bool {
 /// Aktuelle Zeile eines sortierten EPEX-Stands. Der letzte Wert überbrückt
 /// kurze Lücken, gilt aber höchstens eine Stunde. Auch die Tageskosten
 /// verwenden diese Regel mit dem Messzeitpunkt statt der aktuellen Systemzeit.
+///
+/// `ok` zählt hier bewusst nicht: Es sagt nur, ob der letzte Abruf gelang. Ein Day-Ahead-Preis ändert sich nicht, weil das
+/// Internet ausfällt; ohne ihn endete der Negativpreis-Schutz mitten in der negativen Stunde.
 pub fn market_row_at(state: &Value, at: i64) -> Option<&Value> {
-    if !state.get("ok")?.as_bool()? {
-        return None;
-    }
     let rows = state.get("data")?.as_array()?;
     let end = rows.partition_point(|r| r.get("ts").and_then(Value::as_f64).is_some_and(|t| t <= at as f64));
     let row = rows.get(end.checked_sub(1)?)?;

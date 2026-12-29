@@ -271,7 +271,7 @@ async fn test_ereignisse_tragen_akteur_mit_ip_und_ua() {
 /// Befund V-PREIS1 (P0): Lücke in der Preisreihe. Der Regeltakt braucht denselben aktuellen Preis wie Node
 /// (`epexNowNext().current`: letzter Wert vor „jetzt“), sonst fällt der Negativpreisschutz weg.
 #[tokio::test]
-async fn aktueller_preis_fuer_den_regeltakt_haelt_bei_luecke_und_faellt_bei_fehler_weg() {
+async fn aktueller_preis_fuer_den_regeltakt_haelt_bei_luecke_und_bei_fehlgeschlagenem_abruf() {
     use dvhub_core::ports::PriceSource;
     let c = ctx(
         json!({ "epex": { "enabled": true, "bzn": "DE-LU", "timezone": "Europe/Berlin" }, "schedule": { "timezone": "Europe/Berlin" } }),
@@ -296,11 +296,48 @@ async fn aktueller_preis_fuer_den_regeltakt_haelt_bei_luecke_und_faellt_bei_fehl
     assert_eq!(rt.epex.state()["ok"], true);
     let src = dvhub_prices::runtime::RuntimePriceSource(Arc::downgrade(&rt));
     assert_eq!(src.current_price(now), Some(-3.0), "Lücke: der letzte Wert gilt weiter, wie Node");
-    // Fehlgeschlagener Abruf: kein aktueller Preis (Node: `epexNowNext()` ist null bei ok=false).
+    // Fehlgeschlagener Abruf (Internet weg): Der bekannte Preis gilt weiter, sonst endet der Negativpreis-Schutz mitten in
+    // der negativen Stunde und der Planer steht ohne Preise da. Node: `epexNowNext()` war bei ok=false null.
+    let slots = src.slots(now - 900_000, now + 7_200_000).len();
+    assert!(slots >= 2);
     fail.store(true, std::sync::atomic::Ordering::SeqCst);
+    rt.epex.fetch_epex_day().await;
+    assert_eq!(rt.epex.state()["ok"], false, "der Fehler bleibt sichtbar");
+    assert_eq!(src.current_price(now), Some(-3.0));
+    assert_eq!(src.slots(now - 900_000, now + 7_200_000).len(), slots);
+    // Ein alter Preis gilt trotzdem nicht: 1 h nach Beginn der letzten Zeile ist er unbekannt.
+    assert_eq!(src.current_price(now + 3_600_000 + 3_600_000), None);
+}
+
+/// Anderes Preisgebiet eingestellt und der Abruf scheitert: Die Preise des alten Gebiets dürfen nicht weitergelten.
+#[tokio::test]
+async fn preise_des_alten_gebiets_gelten_nach_dem_wechsel_nicht_weiter() {
+    use dvhub_core::ports::PriceSource;
+    let cfg = |bzn: &str| json!({ "epex": { "enabled": true, "bzn": bzn, "timezone": "Europe/Berlin" }, "schedule": { "timezone": "Europe/Berlin" } });
+    let c = ctx(cfg("DE-LU"));
+    let now = date_parse(T0).unwrap();
+    let unix = vec![now / 1000 - 900, now / 1000];
+    let fail = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let fail2 = fail.clone();
+    let f = Arc::new(ScriptedFetch::new(move |req, _| {
+        if fail2.load(std::sync::atomic::Ordering::SeqCst) || req.url.starts_with("https://dvhub.online/api/prices?") {
+            return Ok(Response::new(500, "kaputt"));
+        }
+        Ok(Response::json(200, &json!({ "unix_seconds": unix, "price": [50.0, -30.0] })))
+    }));
+    let rt = Arc::new(PricesRuntime::new(&c, f, None));
+    install(&c, rt.clone());
+    rt.epex.fetch_epex_day().await;
+    let src = dvhub_prices::runtime::RuntimePriceSource(Arc::downgrade(&rt));
+    assert_eq!(src.current_price(now), Some(-3.0));
+    fail.store(true, std::sync::atomic::Ordering::SeqCst);
+    let mut at = dvhub_core::empty_config(c.paths.config.clone());
+    at.effective_config = cfg("AT");
+    c.config.publish(at);
     rt.epex.fetch_epex_day().await;
     assert_eq!(rt.epex.state()["ok"], false);
     assert_eq!(src.current_price(now), None);
+    assert!(src.slots(now - 900_000, now + 900_000).is_empty());
 }
 
 /// Befund V-PREIS3 (P1, ARMv7): ein ZIP mit Offsets nahe 0xFFFFFFFF darf nie in Panik geraten (panic = abort).

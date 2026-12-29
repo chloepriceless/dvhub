@@ -331,7 +331,7 @@ impl PriceSource for RuntimePriceSource {
     fn slots(&self, from_ms: i64, to_ms: i64) -> Vec<PriceSlot> {
         self.0.upgrade().map(|rt| price_slots(&rt.epex.state(), from_ms, to_ms)).unwrap_or_default()
     }
-    /// Wie Node `epexNowNext().current`: bei einer Lücke gilt der letzte vorhandene Wert, bei `ok=false` gibt es keinen.
+    /// Wie Node `epexNowNext().current`: bei einer Lücke gilt der letzte vorhandene Wert, auch nach einem gescheiterten Abruf.
     fn current_price(&self, now_ms: i64) -> Option<f64> {
         let rt = self.0.upgrade()?;
         dvhub_core::ports::market::market_row_at(&rt.epex.state(), now_ms)?.get("ct_kwh")?.as_f64()
