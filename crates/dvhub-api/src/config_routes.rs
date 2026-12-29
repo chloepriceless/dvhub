@@ -65,7 +65,7 @@ pub(crate) fn plant(ctx: &Ctx) -> Value {
 }
 
 /// Hinweis zu Profilen mit `beta: true`, im Assistenten und in den Einstellungen.
-pub(crate) const BETA_HINT: &str = "Beta: noch nicht an echter Hardware getestet. Bitte nach dem Speichern prüfen, ob die Werte stimmen.";
+pub(crate) const BETA_HINT: &str = "Beta: noch nicht an echter Hardware getestet. Manche dieser Profile steuern auch den Akku, sobald ein Plan oder eine Regel gilt. Bitte nach dem Speichern prüfen, ob die Werte stimmen.";
 
 /// `listManufacturerProfiles(ctx)`: `hersteller/*.json` neben der Config. Anders als Node auch auf stable alle Profile (#59);
 /// Beta steht im Namen.
