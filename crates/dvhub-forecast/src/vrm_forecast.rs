@@ -268,12 +268,11 @@ impl VrmForecast {
     }
 
     /// `readDailyTotals()` → `{today, tomorrow}` mit kWh und Slot-Zahl für PV und Last.
-    pub async fn read_daily_totals(&self) -> Option<Value> {
+    /// Zeitpunkt und Zone gibt der Aufrufer vor, damit seine übrigen Tageswerte zum selben Tag gehören.
+    pub async fn read_daily_totals(&self, now: i64, zone: &str) -> Option<Value> {
         let db = (self.db)()?;
-        // Abfrage und Zuordnung müssen dieselbe Uhr und dieselbe Anlagenzone verwenden.
-        let zone = dvhub_config::system_timezone::effective_time_zone(&self.env.cfg());
-        let start = tz::set_local_hms(self.env.now(), &zone, 0, 0, 0, 0);
-        let end = tz::add_local_days(start, &zone, 2);
+        let start = tz::set_local_hms(now, zone, 0, 0, 0, 0);
+        let end = tz::add_local_days(start, zone, 2);
         let args = [json!(zone), json!(js::iso(start)), json!(js::iso(end))];
         let r = match db.query(DAILY_TOTALS_SQL, &args).await {
             Ok(r) => r,
@@ -282,10 +281,10 @@ impl VrmForecast {
                 return None;
             }
         };
-        let today = tz::local_date(start, &zone);
+        let today = tz::local_date(start, zone);
         // Folgetag als Kalendertag: +24 h trifft am 25.10. den gleichen, am Abend vor der
         // Frühjahrsumstellung den übernächsten Tag. Node (vrm-forecast.js:203–218) rechnet +24 h.
-        let tomorrow = tz::local_date(tz::add_local_days(start, &zone, 1), &zone);
+        let tomorrow = tz::local_date(tz::add_local_days(start, zone, 1), zone);
         let blank = || json!({ "pvKwh": 0, "loadKwh": 0, "pvSlots": 0, "loadSlots": 0 });
         let mut out = json!({ "today": blank(), "tomorrow": blank() });
         for row in &r.rows {

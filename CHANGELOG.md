@@ -20,7 +20,7 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
 - Die Kachel „Erwarteter Verbrauch“ und „ganzer Tag“ in der Bilanz zeigen die eigene Verbrauchsprognose von DVhub,
   nicht mehr die Tagessumme von VRM (die deutlich abweichen konnte, zum Beispiel durch altes Autoladen). Nach einem
   Neustart steht bis Mitternacht nur der Rest des Tages da („Rest heute“). Die VRM-Summe erscheint nur noch, wenn auch
-  die Prognose selbst aus VRM kommt. Achse, „Rest heute“ und „Morgen“ folgen der Zeitzone der Anlage.
+  die Prognose selbst aus VRM kommt.
 
 ### Direktvermarkter (Modbus)
 - Die Meldung „etwas gesendet, das nicht zum Profil passt“ erscheint nicht mehr, wenn ein anderes Gerät im Netz nur

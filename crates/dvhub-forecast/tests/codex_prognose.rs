@@ -213,7 +213,7 @@ async fn vrm_morgen_ist_ein_kalendertag_auch_bei_zeitumstellung() {
     let sql = RecordSql::with(vec![("FROM vrm_forecasts", rows)]);
     let fetch = Arc::new(ScriptedFetch::new(|_, _| panic!("kein Abruf")));
     let vrm = vrm_with(vrm_cfg(None), now, sql, fetch).await;
-    let t = vrm.read_daily_totals().await.unwrap();
+    let t = vrm.read_daily_totals(now, "Europe/Berlin").await.unwrap();
     assert_eq!(t["today"]["pvKwh"], json!(3));
     assert_eq!(t["tomorrow"]["pvKwh"], json!(5), "{t}");
 }
@@ -556,7 +556,7 @@ async fn vrm_tagessummen_in_der_anlagenzone() {
     )]);
     let fetch = Arc::new(ScriptedFetch::new(|_, _| panic!("kein Abruf")));
     let vrm = vrm_with(vrm_cfg(Some("Europe/Helsinki")), now, sql.clone(), fetch).await;
-    let totals = vrm.read_daily_totals().await.unwrap();
+    let totals = vrm.read_daily_totals(now, "Europe/Helsinki").await.unwrap();
     assert_eq!(totals["today"]["pvKwh"], 3);
     assert_eq!(totals["tomorrow"]["pvKwh"], 5);
     assert_eq!(

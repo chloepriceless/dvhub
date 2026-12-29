@@ -5,7 +5,7 @@
 mod support;
 use axum::body::to_bytes;
 use dvhub_core::{Ctx, FakeClock, Paths};
-use dvhub_forecast::env::{Env, lock};
+use dvhub_forecast::env::{Env, SharedState, lock};
 use dvhub_forecast::fetch::{FetchError, Response as FResponse, ScriptedFetch};
 use dvhub_forecast::forecast::{ForecastRuntime, Hooks, cap_kwp, install, past_forecast};
 use dvhub_forecast::routes::{ProviderRateLimit, backfill_date, nowcast_days, parse_int};
@@ -687,13 +687,30 @@ fn protokoll_stufe_aus_dem_namen_wie_node() {
 struct Anlage {
     sql: FnSql,
     fail: Arc<AtomicBool>,
+    /// Was während der Nachtkorrektur als Lastreihe veröffentlicht ist.
+    spy: Spy,
+    uhr: Arc<AtomicI64>,
+    /// Die Uhr springt während der Abfrage der VRM-Tagessummen hierher (0 = nicht).
+    sprung: Arc<AtomicI64>,
 }
+
+type Spy = Arc<Mutex<(Option<SharedState>, Vec<Value>)>>;
 
 #[async_trait::async_trait]
 impl Sql for Anlage {
     async fn query(&self, sql: &str, p: &[Value]) -> DbResult<Rows> {
         if self.fail.load(Ordering::SeqCst) && sql.contains("day_of_week") {
             return Err(DbError::msg("weg"));
+        }
+        if sql.contains("night_date") {
+            let mut spy = self.spy.lock().unwrap();
+            if let Some(state) = spy.0.clone() {
+                spy.1.push(lock(&state)["load"]["data"].clone());
+            }
+        }
+        let t = self.sprung.load(Ordering::SeqCst);
+        if t != 0 && sql.contains("GROUP BY") && sql.contains("vrm_forecasts") {
+            self.uhr.store(t, Ordering::SeqCst);
         }
         self.sql.query(sql, p).await
     }
@@ -706,6 +723,8 @@ struct Lauf {
     rt: Arc<ForecastRuntime>,
     uhr: Arc<AtomicI64>,
     fail: Arc<AtomicBool>,
+    spy: Spy,
+    sprung: Arc<AtomicI64>,
 }
 
 impl Lauf {
@@ -749,8 +768,15 @@ impl Lauf {
             }
             Vec::new()
         };
-        let db: Arc<dyn Sql> = Arc::new(Anlage { sql: FnSql { f: Box::new(f), calls: Mutex::new(Vec::new()) }, fail: fail.clone() });
         let uhr = Arc::new(AtomicI64::new(NOW));
+        let (spy, sprung): (Spy, _) = (Spy::default(), Arc::new(AtomicI64::new(0)));
+        let db: Arc<dyn Sql> = Arc::new(Anlage {
+            sql: FnSql { f: Box::new(f), calls: Mutex::new(Vec::new()) },
+            fail: fail.clone(),
+            spy: spy.clone(),
+            uhr: uhr.clone(),
+            sprung: sprung.clone(),
+        });
         let (mut env, _) = test_env(cfg, NOW);
         let u = uhr.clone();
         env.now = Arc::new(move || u.load(Ordering::SeqCst));
@@ -764,7 +790,7 @@ impl Lauf {
             Hooks::default(),
         );
         rt.store.ensure_schema(db).await.unwrap();
-        Self { rt, uhr, fail }
+        Self { rt, uhr, fail, spy, sprung }
     }
 
     async fn um(&self, t: i64) {
@@ -841,4 +867,22 @@ async fn tageslast_enthaelt_die_nachtkorrektur() {
     a.um(VOR_MITTERNACHT).await;
     let kwh = a.verbrauch().await[0].0.unwrap();
     assert!(kwh > GANZER_TAG + 1.0, "{kwh}");
+}
+
+#[tokio::test]
+async fn reihe_und_tagessumme_erscheinen_erst_nach_der_nachtkorrektur() {
+    let a = Lauf::neu(mock_cfg(), true, false, Some(1600.0)).await;
+    a.spy.lock().unwrap().0 = Some(a.rt.state.clone());
+    a.um(VOR_MITTERNACHT).await;
+    let spy = a.spy.lock().unwrap();
+    assert_eq!(spy.1.len(), 1);
+    assert!(spy.1[0].as_array().is_none_or(Vec::is_empty), "unkorrigierte Reihe schon sichtbar");
+}
+
+#[tokio::test]
+async fn pv_und_verbrauch_gelten_fuer_denselben_tag_auch_ueber_mitternacht() {
+    let a = Lauf::neu(ohne_nachtkorrektur(), true, false, None).await;
+    a.um(VOR_MITTERNACHT).await;
+    a.sprung.store(NOW + 86_400_000, Ordering::SeqCst);
+    assert_eq!(a.verbrauch().await[1], (Some(GANZER_TAG), json!("dvhub")));
 }

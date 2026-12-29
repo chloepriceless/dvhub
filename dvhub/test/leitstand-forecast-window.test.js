@@ -140,6 +140,8 @@ test('„alles“ endet spätestens nach 7 Tagen, auch bei einem Zeitstempel wei
   const r = await runLeitstand({ now: NOW, responses: res, stored: { 'dvhub.leitstand.forecastHorizon': 'all' } });
   assert.equal(spanH(r.chart.options.scales.x), 168);
   assert.ok(dataset(r.chart, 'Last-Prognose').data.length <= (12 + 168) * 4 + 2);
+  // Der Ausreißer erfindet keine Werte: die Verbrauchslinie endet, wo ihre Reihe endet.
+  assert.equal(lastValueH(dataset(r.chart, 'Last-Prognose')), 72);
 });
 
 test('keine PV-Daten mehr: Kurven, Legende und Tageszeile sind leer', async () => {
@@ -175,18 +177,40 @@ test('hineingezoomt: Ticks auch je Stunde', async () => {
   assert.equal(axis.ticks.map((t) => x.ticks.callback.call(axis, t.value)).join(), '10:00,11:00');
 });
 
-test('Zeitzone der Anlage (status.timeZone) für Achse, „Rest heute“ und „Morgen“', async () => {
+test('andere status.timeZone (halbe Stunde) hängt nichts auf: Anzeige bleibt Berliner Zeit', async () => {
   const res = responses();
-  res['/api/status'] = { timeZone: 'Europe/London' };
-  // 23:30 Uhr in London, in Berlin schon der nächste Tag.
-  const now = Date.parse('2026-12-29T23:30:00Z');
-  const slots = Array.from({ length: 48 }, (_, i) => ({ start: new Date(Date.parse('2026-12-29T23:00:00Z') + i * H).toISOString(), powerW: i % 2 ? 2100 : 1900 }));
-  res['/api/forecast'] = { ok: true, meta: {}, pv: { slots: [] }, load: { resolution: '1h', slots } };
-  res['/api/forecast'].rawPv = { slots: [{ start: new Date(now).toISOString(), powerW: 0 }] };
-  const r = await runLeitstand({ now, responses: res });
-  assert.match(r.el('load-daily-detail').innerHTML, /Rest heute: (0\.9|1\.0) kWh · Morgen: 48\.0 kWh/);
+  res['/api/status'] = { timeZone: 'Asia/Kolkata' };
+  const r = await runLeitstand({ now: NOW, responses: res });
   const x = r.chart.options.scales.x;
-  assert.equal(x.ticks.callback.call({ min: now - 12 * H, max: now + 24 * H }, Date.parse('2026-12-30T00:00:00Z')), '00:00');
+  assert.equal(x.ticks.callback.call({ min: NOW - 12 * H, max: NOW + 24 * H }, NOW), '11:00');
+  assert.equal(r.lib.berlinMidnightAfter(NOW), Date.parse('2026-12-29T23:00:00Z'));
+});
+
+test('Tageszeile unter dem Diagramm rechnet in Berliner Tagen, nicht in der Zeit des Browsers', async () => {
+  const zone = process.env.TZ;
+  process.env.TZ = 'America/New_York';
+  try {
+    const res = responses();
+    // In Berlin schon der 30.12., in New York noch der 29.
+    const now = Date.parse('2026-12-29T23:30:00Z');
+    res['/api/forecast'].pv = { resolution: '1h', slots: [{ start: '2026-12-30T11:00:00Z', powerW: 5000 }] };
+    const r = await runLeitstand({ now, responses: res });
+    assert.equal(r.el('forecastDaySummary').textContent, 'Heute: 5.0 kWh');
+  } finally {
+    if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone;
+  }
+});
+
+test('gescheiterte Anbieter-Abfrage: alte Anbieterkurven verschwinden aus dem Diagramm', async () => {
+  const res = responses();
+  const full = res['/api/forecast/inspector/pv-providers'];
+  let calls = 0;
+  res['/api/forecast/inspector/pv-providers'] = () => (calls++ ? { ok: false, error: 'query_failed' } : full);
+  const r = await runLeitstand({ now: NOW, responses: res, stored: { 'dvhub.leitstand.forecastHorizon': 'all' } });
+  assert.equal(lastValueH(dataset(r.chart, 'Solcast')), 100);
+  await r.refresh();
+  assert.equal(lastValueH(dataset(r.chart, 'Solcast')), null);
+  assert.equal(spanH(r.chart.options.scales.x), 100); // die PV-Prognose selbst reicht 100 h
 });
 
 test('Auswahlwechsel setzt den Zoom ohne Animation zurück (sonst bleiben alte Linien auf der Zeichenfläche)', async () => {
