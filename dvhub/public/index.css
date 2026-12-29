@@ -1009,6 +1009,13 @@ details[open] > .sma-details-summary::before { transform:rotate(90deg); }
   display:flex; align-items:center; justify-content:space-between;
   gap:8px;
 }
+/* Vorschau-Auswahl am Forecast-Vergleich (Issue #54) */
+.forecast-horizon {
+  display:inline-flex; align-items:center; justify-content:flex-end; flex-wrap:wrap; gap:6px;
+  font-family:var(--f-mono); font-size:10px; color:var(--text-dim);
+}
+.forecast-horizon select { width:auto; min-height:28px; padding:2px 6px; font-size:11px; }
+.forecast-horizon .card-sub { margin-top:0; }
 .chart-skeleton {
   position:absolute; inset:10px; z-index:1;
   background:var(--glass-2); border-radius:var(--r-sm);
