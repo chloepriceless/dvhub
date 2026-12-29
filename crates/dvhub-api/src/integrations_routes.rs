@@ -342,6 +342,7 @@ fn eebus_view(st: Option<Value>) -> Value {
 /// Node-Nutzlast von `GET /api/integrations/status`.
 pub fn integrations_status_payload(ctx: &Ctx) -> Value {
     let cfg = ctx.config.effective();
+    let plant = crate::config_routes::plant(ctx);
     let hooks = services();
     let mqtt = cfg.get("mqtt").filter(|v| truthy(Some(v))).cloned().unwrap_or(json!({}));
     let health = tracker().snapshot(ctx.clock.now_ms());
@@ -409,7 +410,8 @@ pub fn integrations_status_payload(ctx: &Ctx) -> Value {
             "config": { "name": or(tc.get("name"), json!("Tesla")), "teslamateCarId": nn(tc.get("teslamateCarId"), json!(1)), "snapshotIntervalSec": nn(tc.get("snapshotIntervalSec"), json!(300)), "topicPrefix": or(tc.get("topicPrefix"), json!("teslamate/cars")) }
         },
         "homeAssistant": { "haDiscovery": nn(g(&mqtt, &["haDiscovery", "enabled"]), json!(false)), "topicsPublished": topic_count },
-        "victron": { "host": or(g(&cfg, &["victron", "host"]), Value::Null), "modelId": or(g(&cfg, &["victron", "modelId"]), Value::Null), "firmware": fw("victron") },
+        "victron": { "host": or(g(&cfg, &["victron", "host"]), Value::Null), "modelId": or(g(&cfg, &["victron", "modelId"]), Value::Null), "firmware": fw("victron"),
+            "manufacturer": plant["manufacturer"], "label": plant["label"], "transport": or(g(&cfg, &["victron", "transport"]), json!("modbus")) },
         "mid": {
             "serial": or(g(&cfg, &["mid", "serial"]), or(g(&cfg, &["mid", "serialNumber"]), Value::Null)),
             "host": or(meter.get("host"), Value::Null), "port": nn(meter.get("port"), Value::Null), "unitId": nn(meter.get("unitId"), Value::Null),

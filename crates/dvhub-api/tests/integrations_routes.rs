@@ -101,6 +101,29 @@ fn disk(dir: &Path) -> Value {
     serde_json::from_str(&std::fs::read_to_string(dir.join("config.json")).expect("lesen")).expect("json")
 }
 
+/// Issue #60: `/api/status` (`setup.plant`) und die Wechselrichter-Karte nennen den eingestellten Hersteller.
+#[tokio::test]
+async fn hersteller_in_status_und_integrationen() {
+    let dir = tmp("hersteller60");
+    let her = dir.join("hersteller");
+    std::fs::create_dir_all(&her).expect("dir");
+    let src = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/hersteller/fronius.json");
+    std::fs::copy(src, her.join("fronius.json")).expect("fronius.json");
+    let (_ctx, app) = setup(&dir, json!({ "apiToken": TOKEN, "manufacturer": "fronius" }));
+    let bearer = format!("Bearer {TOKEN}");
+    let auth: &[(&str, &str)] = &[("authorization", &bearer)];
+    let label =
+        serde_json::from_str::<Value>(&std::fs::read_to_string(her.join("fronius.json")).expect("lesen")).expect("json")["label"].clone();
+    assert!(label.is_string());
+    let (_, st) = cj(&app, Method::GET, "/api/status", None, auth).await;
+    assert_eq!(st["setup"]["plant"], json!({ "manufacturer": "fronius", "label": label }));
+    let (_, st) = cj(&app, Method::GET, "/api/integrations/status", None, auth).await;
+    assert_eq!(st["victron"]["manufacturer"], "fronius");
+    assert_eq!(st["victron"]["label"], label);
+    assert_eq!(st["victron"]["transport"], "modbus");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[tokio::test]
 async fn integrationen_eingang_discovery_wie_node() {
     let fake = Arc::new(Fake::default());

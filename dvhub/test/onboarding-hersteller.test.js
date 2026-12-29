@@ -119,3 +119,12 @@ test('#59: fertige Box ohne Profil — Fehler sichtbar, nach dem Speichern nicht
   assert.equal(b.byId('obFinish').disabled, false);
   assert.equal(b.byId('obDoneSub').textContent, '');
 });
+
+test('#60: venus.local steht nur bei Victron im Adressfeld', async () => {
+  const b = await box();
+  assert.match(b.byId('obHost').placeholder, /venus\.local/);
+  b.set('obVendor', 'sofar');
+  assert.doesNotMatch(b.byId('obHost').placeholder, /venus/);
+  b.set('obVendor', 'victron');
+  assert.match(b.byId('obHost').placeholder, /venus\.local/);
+});

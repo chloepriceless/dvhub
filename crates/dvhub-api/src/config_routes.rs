@@ -57,6 +57,13 @@ pub fn config_meta_payload(ctx: &Ctx) -> Value {
     })
 }
 
+/// Issue #60: eingestellter Hersteller samt Name aus seinem Profil (`null`, wenn es fehlt oder nicht lädt).
+pub(crate) fn plant(ctx: &Ctx) -> Value {
+    let c = ctx.config.current();
+    let label = c.manufacturer_profile.as_ref().and_then(|p| p.get("label")).filter(|l| l.is_string());
+    json!({ "manufacturer": c.manufacturer, "label": label })
+}
+
 /// Hinweis zu Profilen mit `beta: true`, im Assistenten und in den Einstellungen.
 pub(crate) const BETA_HINT: &str = "Beta: noch nicht an echter Hardware getestet. Bitte nach dem Speichern prüfen, ob die Werte stimmen.";
 

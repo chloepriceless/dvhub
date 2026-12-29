@@ -146,6 +146,20 @@
     }
   ];
 
+  // Issue #60: die Wechselrichter-Karte (Schlüssel „victron“, für jeden
+  // Hersteller) trägt den eingestellten Hersteller und Übertragungsweg.
+  function systemLook(sys, data) {
+    if (sys.key !== 'victron') return sys;
+    var common = window.DVhubCommon;
+    var name = (common && common.vendorName) ? common.vendorName(data) : 'Victron';
+    return {
+      key: sys.key, accent: sys.accent,
+      label: /^Universal/.test(name) ? name : name + ' Wechselrichter',
+      category: (data && data.transport === 'mqtt') ? 'Wechselrichter · lokal (MQTT)' : sys.category,
+      logo: name.charAt(0)
+    };
+  }
+
   var lastData = null;
   var currentFilter = 'all';
 
@@ -699,6 +713,7 @@
     return '—';
   }
   if (typeof window !== 'undefined') window.DVhubPriceOutlookLabel = priceOutlookLabel;
+  if (typeof window !== 'undefined') window.DVhubIntegrations = { buildCard: buildCard };
 
   function statusLabel(status, data) {
     // A 'warn' caused by an error WAVE (statusReason='errors') maps to 'stale'
@@ -999,6 +1014,7 @@
   }
 
   function buildCard(sys, data, status) {
+    sys = systemLook(sys, data);
     var stats = buildStats(sys.key, data);
     var identity = buildIdentityLine(sys.key, data);
     var dotClass = statusDotClass(status);
@@ -3595,6 +3611,11 @@
           manSel.appendChild(opt);
         });
         manSel.value = d.manufacturer || 'victron';
+      }
+      var chosen = (d.manufacturers || []).filter(function (o) { return o.value === d.manufacturer; })[0];
+      var title = el('dv-drawer-victron-title');
+      if (title) {
+        title.textContent = systemLook(SYSTEMS[0], { manufacturer: d.manufacturer, label: chosen && chosen.label }).label + ' — Anlage';
       }
       if (el('victron-host')) el('victron-host').value = d.host || '';
       // Universal HA/Loxone (dvhub-mqtt) hat keine Geräteverbindung — die

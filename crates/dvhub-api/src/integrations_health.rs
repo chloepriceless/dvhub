@@ -22,6 +22,8 @@ struct SystemState {
     latency_ms: VecDeque<f64>,
     errors24h: VecDeque<i64>,
     last_sample_at: Option<i64>,
+    /// Letzte gelungene Probe (nicht gesichert: nach dem Neustart füllt sie der erste Poll).
+    last_ok_at: Option<i64>,
     uptime_started_at: i64,
     firmware: Option<String>,
     hist: VecDeque<i64>,
@@ -51,6 +53,16 @@ fn derive_status(system: &str, s: &SystemState, now: i64) -> (&'static str, &'st
             () if s.errors24h.back() == Some(&last) => ("warn", "errors"),
             () => ("ok", "ok"),
         };
+    }
+    // #60: die Anlage gilt nur mit frischen Werten als online; Fehlproben halten sie nicht am Leben.
+    if system == "victron" {
+        let age = s.last_ok_at.map_or(i64::MAX, |ok| now - ok);
+        if age > 5 * 60 * 1000 {
+            return ("err", "stale");
+        }
+        if age > 30 * 1000 {
+            return ("warn", "stale");
+        }
     }
     if s.errors24h.len() > 10
         && let Some(e) = s.errors24h.back()
@@ -98,6 +110,9 @@ impl HealthTracker {
                 }
             }
             s.last_sample_at = Some(now);
+            if opts.success != Some(false) {
+                s.last_ok_at = Some(now);
+            }
             if let Some(l) = opts.latency_ms.filter(|l| l.is_finite() && *l >= 0.0) {
                 s.latency_ms.push_back(l);
                 while s.latency_ms.len() > LATENCY_RING_CAP {
@@ -190,6 +205,7 @@ impl HealthTracker {
                     uptime_started_at: now,
                     firmware: snap.get("firmware").and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_string),
                     hist: hist[hist.len().saturating_sub(HIST_RING_CAP)..].iter().copied().collect(),
+                    last_ok_at: None,
                 };
                 match st.iter_mut().find(|(k, _)| k == system) {
                     Some(e) => e.1 = s,
@@ -293,6 +309,33 @@ pub async fn load_snapshot(ctx: &dvhub_core::Ctx) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Issue #60: „Online“ nur mit frischen Werten. Fehlproben zählen nicht als Lebenszeichen der Anlage.
+    #[test]
+    fn anlage_ohne_frische_werte_ist_nicht_online() {
+        let t = HealthTracker::new();
+        let t0 = 1_765_195_200_000;
+        let probe = |ok: bool, at: i64| t.record_sample("victron", &Sample { success: Some(ok), ..Sample::default() }, at);
+        let zustand = |at: i64| {
+            let s = t.snapshot(at);
+            (
+                s["victron"]["status"].as_str().unwrap_or_default().to_string(),
+                s["victron"]["statusReason"].as_str().unwrap_or_default().to_string(),
+            )
+        };
+        probe(false, t0);
+        assert_eq!(zustand(t0 + 1000), ("err".into(), "stale".into()), "nie ein Wert gekommen");
+        probe(true, t0 + 5000);
+        assert_eq!(zustand(t0 + 6000).0, "ok");
+        for i in 1..=8 {
+            probe(false, t0 + 5000 + i * 5000);
+        }
+        assert_eq!(zustand(t0 + 46_000), ("warn".into(), "stale".into()));
+        probe(false, t0 + 5000 + 400_000);
+        assert_eq!(zustand(t0 + 5000 + 401_000), ("err".into(), "stale".into()));
+        probe(true, t0 + 500_000);
+        assert_eq!(zustand(t0 + 501_000).0, "ok");
+    }
 
     #[test]
     fn proben_und_zustand_wie_node() {

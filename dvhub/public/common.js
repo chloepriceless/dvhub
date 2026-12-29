@@ -485,8 +485,20 @@
     return { text, linkLabel: 'Zur Lizenz' };
   }
 
+  // Issue #60: Kurzname des eingestellten Herstellers ({manufacturer, label} vom
+  // Server, label = Name aus dem Herstellerprofil ohne den Zusatz „— …“).
+  function vendorName(plant) {
+    const id = plant && plant.manufacturer;
+    if (!id || id === 'victron') return 'Victron';
+    let name = String(plant.label || '').split(' — ')[0].trim();
+    if (!name) return id.charAt(0).toUpperCase() + id.slice(1);
+    if (!/^Universal/.test(name)) name = name.replace(/\s*\([^)]*\)$/, '');
+    return name;
+  }
+
   window.DVhubCommon = {
     apiFetch,
+    vendorName,
     proDeniedText,
     tokenFetch,         // 1.1.1 — Aufrufe mit Tokenpflicht: fragt einmal nach dem API-Token
     configTokenAction,

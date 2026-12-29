@@ -420,7 +420,10 @@ pub fn build_api_status(ctx: &Ctx, now_ms: i64) -> Value {
     m.insert("now".into(), dvhub_config::js::num(now_ms as f64));
     m.insert("timeZone".into(), tz);
     m.insert("runtime".into(), runtime_route_meta());
-    m.insert("setup".into(), crate::config_routes::config_meta_payload(ctx));
+    // #60: `setup.plant` = eingestellter Hersteller (Leitstand-Akkukarte).
+    let mut setup = crate::config_routes::config_meta_payload(ctx);
+    setup["plant"] = crate::config_routes::plant(ctx);
+    m.insert("setup".into(), setup);
     // Node routes-api.js:2772: das Feld wird je Anfrage berechnet (`ctx.supportTunnel?.liteStatus?.()`);
     // Haken `None` = kein Tunnel-Dienst → der Wert der Scheibe bleibt stehen.
     if let Some(v) = services().support_tunnel_lite_status() {

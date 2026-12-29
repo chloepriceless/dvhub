@@ -107,6 +107,8 @@
   function showVendorFields() {
     const m = vendor();
     byId('obHostField').hidden = !connection.visible(m, 'victron.host');
+    // venus.local ist der Name des Victron-GX (#60).
+    byId('obHost').placeholder = 'z.\u00a0B. 192.168.1.20' + (m === 'victron' ? ' oder venus.local' : '');
     byId('obBrokerField').hidden = !connection.visible(m, 'victron.mqtt.broker');
     byId('obTopicField').hidden = !connection.visible(m, 'victron.mqtt.topicPrefix');
     // Die Netzwerksuche gibt es nur für Victron.

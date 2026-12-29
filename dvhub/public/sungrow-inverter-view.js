@@ -410,7 +410,9 @@
     // Punkt 6 + Kann-3 (Feld 16.11.): bei zwei Sungrow-WR heißt der Akku „Sungrow" (einzeilig), die Rollen
     // „Master + Slave" stehen als Untertitel darunter — bei 300 px Spaltenbreite brach der lange Name sonst dreizeilig um.
     const nameEl = d && d.getElementById('batSourceName');
-    if (nameEl) nameEl.textContent = vw.hidden ? 'Victron' : 'Sungrow';
+    // #60: ohne zweiten Sungrow-WR steht der eingestellte Hersteller da (status.setup.plant).
+    const common = typeof window !== 'undefined' ? window.DVhubCommon : null;
+    if (nameEl) nameEl.textContent = vw.hidden ? (common?.vendorName?.(status?.setup?.plant) || 'Victron') : 'Sungrow';
     const subEl = d && d.getElementById('batSourceSub');
     if (subEl) { subEl.textContent = 'Master + Slave'; subEl.hidden = vw.hidden; }
     if (vw.hidden) return;
