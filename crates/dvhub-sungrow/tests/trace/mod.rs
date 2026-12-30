@@ -711,6 +711,10 @@ impl Run {
     fn files_now(&self, i: usize) -> (Option<String>, Option<String>) {
         let Some(p) = &self.inst[i].state_path else { return (None, None) };
         let wd = p.with_file_name("sungrow_ems_writeday.json");
+        // Im Not-Halt wartet das Ablegen nur `HALT_WAIT` und läuft dann im Hintergrund weiter: verglichen wird der fertige Stand.
+        for f in [p, &wd] {
+            let _ = dvhub_core::durable::outcome(f, std::time::Duration::from_secs(60));
+        }
         (std::fs::read_to_string(p).ok(), std::fs::read_to_string(wd).ok())
     }
 

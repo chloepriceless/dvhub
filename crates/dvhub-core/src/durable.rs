@@ -581,8 +581,11 @@ mod tests {
         let tmp = d.join("a.json.tmp");
         assert!(std::process::Command::new("mkfifo").arg(&tmp).status().unwrap().success());
         (d.join("a.json"), move || {
-            // Beide Enden öffnen: der Schreiber kommt durch (und scheitert am fsync der FIFO), der nächste Versuch gelingt.
-            std::mem::forget(std::fs::OpenOptions::new().read(true).write(true).open(&tmp).unwrap());
+            // Beide Enden öffnen: der Schreiber kommt durch (und scheitert am fsync der FIFO), der nächste Versuch gelingt. Erst löschen,
+            // wenn etwas ankam: Sein Faden läuft auf einem vollen Rechner womöglich noch gar nicht und fände sonst keine FIFO mehr vor.
+            let mut fifo = std::fs::OpenOptions::new().read(true).write(true).open(&tmp).unwrap();
+            assert!(std::io::Read::read(&mut fifo, &mut [0; 1]).unwrap() > 0);
+            std::mem::forget(fifo);
             std::fs::remove_file(&tmp).unwrap();
         })
     }
