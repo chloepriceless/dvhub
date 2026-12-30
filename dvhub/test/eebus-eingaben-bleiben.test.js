@@ -48,7 +48,7 @@ function page() {
   const apiFetch = async (url) => ({ ok: net.ok && url === '/api/eebus/status', status: net.ok ? 200 : 503, json: async () => (net.ok ? status : {}) });
   const window = { DVhubCommon: { apiFetch } };
   vm.runInNewContext(src, { window, document, console, Date, Math, JSON, String, Number, setTimeout() {}, clearTimeout() {}, navigator: {} });
-  const field = (key) => box.querySelectorAll().find((n) => n.id === key || n.name === key);
+  const field = (key) => reg.get(key) || box.querySelectorAll().find((n) => n.name === key);
   const text = () => box.html + box.nodes.map((n) => n.html || '').join('');
   return { document, field, status, net, text, load: () => window.DVhubEebus.load() };
 }
@@ -92,8 +92,19 @@ test('eine gescheiterte Abfrage zeigt den Fehler, keinen alten Zustand, und lös
   await p.load();
   assert.match(p.text(), /EEBUS-Status nicht abrufbar/);
   assert.doesNotMatch(p.text(), /4,2 kW/);
+  assert.equal(p.field('eebus-part-pair').hidden, true, 'nichts Veraltetes zum Drücken');
   p.net.ok = true;
+  p.status.status = 'restarting';
   await p.load();
+  assert.equal(p.field('eebus-part-pair').hidden, true);
+  p.status.status = 'running';
+  await p.load();
+  assert.equal(p.field('eebus-part-pair').hidden, false);
   assert.doesNotMatch(p.text(), /nicht abrufbar/);
   assert.deepEqual(values(p), ['grid', 'device', 'abcd', 'Keller']);
+});
+
+test('der Knopf für Kopplungsanfragen tut, was auf ihm steht, auch wenn die Zeit beim Tippen abläuft', () => {
+  assert.match(src, /id="eebus-pairing" data-on="' \+ \(p\.on \? 'false' : 'true'\)/);
+  assert.match(src, /post\('\/api\/eebus\/pairing', \{ on: pairing\.getAttribute\('data-on'\) === 'true' \}\)/);
 });

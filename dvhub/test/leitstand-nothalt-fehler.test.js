@@ -87,6 +87,24 @@ test('Fortsetzen scheitert: Meldung im Banner und unter dem Knopf, der Not-Halt 
   assert.equal(b.els.emergencyStopError.hidden, true);
 });
 
+test('Erneuter Not-Halt scheitert, während jemand fortsetzt: Meldung bleibt, bis der Not-Halt wirklich gilt', async () => {
+  const b = board(() => { b.poll(false); return offline(); });
+  b.poll(true);
+  await b.sandbox.handleEmergencyStop();
+  assert.equal(b.els.emergencyStopError.hidden, false);
+  assert.match(b.els.emergencyStopError.textContent, /Not-Halt nicht bestätigt/);
+  b.poll(false);
+  assert.equal(b.els.emergencyStopError.hidden, false);
+  b.poll(true);
+  assert.equal(b.els.emergencyStopError.hidden, true);
+
+  const c = board(offline);
+  c.poll(true);
+  await c.sandbox.handleEmergencyStop();
+  c.poll(false);
+  assert.equal(c.els.emergencyStopError.hidden, false, 'fortgesetzt heißt nicht, dass der Not-Halt ankam');
+});
+
 test('Die Warnung zu einem nicht zurückgesetzten Gerät bleibt neben der Meldung stehen', async () => {
   const b = board(offline);
   b.poll(true);

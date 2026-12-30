@@ -6,7 +6,6 @@
   'use strict';
 
   let pollTimer = null;
-  let last = null;
 
   const STATUS = {
     disabled: 'aus — in den Einstellungen (System → EEBUS) aktivieren',
@@ -87,7 +86,6 @@
   }
 
   function render(st) {
-    last = st;
     const box = el('eebus-content');
     if (!box) return;
     const parts = eebusParts(box);
@@ -115,7 +113,7 @@
       html += '<section class="eebus-sec"><h3>Kopplung</h3>'
         + '<p class="muted eebus-small">Gegenstelle in DVhub vertrauen <em>und</em> DVhubs SKI in der Gegenstelle eintragen'
         + ' (Steuerbox: über den Netzbetreiber bzw. Messstellenbetreiber). Erst dann verbinden sich beide.</p>'
-        + '<button type="button" class="btn sm" id="eebus-pairing">'
+        + '<button type="button" class="btn sm" id="eebus-pairing" data-on="' + (p.on ? 'false' : 'true') + '">'
         + (p.on ? 'Kopplungsanfragen annehmen: an (' + rest + ' min) — ausschalten' : 'Kopplungsanfragen 10 min annehmen') + '</button>';
 
       const incoming = (st.waiting || []).map(function (w) {
@@ -193,9 +191,12 @@
     return { head: el('eebus-part-head'), pair: el('eebus-part-pair'), rest: el('eebus-part-rest') };
   }
   // Alle 5 s: Gewählte Rolle, getippte SKI und Name überstehen das Neuzeichnen; steht der Cursor in einem Feld, wartet es.
+  // Ohne html (Dienst startet, Abfrage gescheitert) ist der Teil nur ausgeblendet, die Eingaben bleiben.
   function drawPairing(box, html) {
+    box.hidden = !html;
+    if (!html) return;
     const active = document.activeElement;
-    if (html && active && box.contains(active) && /INPUT|SELECT/.test(active.tagName)) return;
+    if (active && box.contains(active) && /INPUT|SELECT/.test(active.tagName)) return;
     const kept = fields(box).filter(function (n) { return n.value !== standard(n); })
       .map(function (n) { return [fieldKey(n), n.value]; });
     box.innerHTML = html;
@@ -263,6 +264,7 @@
       if (box) {
         const parts = eebusParts(box);
         parts.head.innerHTML = '<p class="eebus-error">EEBUS-Status nicht abrufbar: ' + esc(e.message) + '</p>';
+        drawPairing(parts.pair, '');
         parts.rest.innerHTML = '';
       }
     }
@@ -308,8 +310,9 @@
       try { await navigator.clipboard.writeText(copy.getAttribute('data-copy')); toast('SKI kopiert.'); } catch (_) { toast('Kopieren nicht möglich.'); }
       return;
     }
-    if (e.target.closest('#eebus-pairing')) {
-      try { await post('/api/eebus/pairing', { on: !(last && last.pairing && last.pairing.on) }); } catch (err) { toast(err.message); }
+    const pairing = e.target.closest('#eebus-pairing');
+    if (pairing) {
+      try { await post('/api/eebus/pairing', { on: pairing.getAttribute('data-on') === 'true' }); } catch (err) { toast(err.message); }
       load();
       return;
     }

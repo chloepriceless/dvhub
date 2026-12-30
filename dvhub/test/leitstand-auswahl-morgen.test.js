@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
 
+process.env.TZ = 'Europe/Berlin';
 const H = 3600000;
 const at = (day, h, m = 0) => new Date(2026, 11, day, h, m).getTime();
 
@@ -60,9 +61,19 @@ test('erlaubt: heute, und morgen, wenn die Uhrzeit heute vorbei ist', () => {
   assert.deepEqual(chart(at(30, 0, 30)).pick(at(30, 23), at(31, 0)), [], 'über Mitternacht, liefe jetzt schon');
 });
 
-test('Zeitumstellung im Herbst: 02:45–02:00 gibt es als Regel nicht', { skip: new Date(2026, 9, 25, 12).getTimezoneOffset() === new Date(2026, 9, 24, 12).getTimezoneOffset() }, () => {
+test('Zeitumstellung im Herbst: 02:45–02:00 gibt es als Regel nicht', () => {
   const first = new Date(2026, 9, 24, 0).getTime();
   const c = chart(new Date(2026, 9, 24, 15).getTime(), H / 4, first, first + 49 * H);
   const quarter = new Date(2026, 9, 25, 1, 45).getTime() + H;
   assert.deepEqual(c.pick(quarter), []);
+});
+
+test('mehr als ein Tag passt in keine Regel: 16 Uhr bis morgen 17 Uhr würde nur eine Stunde laufen', () => {
+  const span = (from, to) => { const list = []; for (let ts = from; ts < to; ts += H) list.push(ts); return list; };
+  for (const end of [at(31, 16), at(31, 17)]) {
+    const c = chart(at(30, 15));
+    assert.deepEqual(c.pick(...span(at(30, 16), end)), []);
+    assert.match(c.els.controlMsg.textContent, /weniger als 24 Stunden/);
+  }
+  assert.deepEqual(chart(at(30, 15)).pick(...span(at(30, 16), at(31, 15))), ['16:00-15:00']);
 });

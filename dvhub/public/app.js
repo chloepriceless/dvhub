@@ -656,11 +656,13 @@ function buildScheduleWindowsFromSelection(data, indices) {
 
 /**
  * Grund, warum aus dieser Auswahl keine Regel werden darf, sonst ''. Regeln kennen nur die Uhrzeit: Für morgen angelegt, liefe
- * sie schon heute, wenn die Uhrzeit heute noch kommt oder gerade läuft.
+ * sie schon heute, wenn die Uhrzeit heute noch kommt oder gerade läuft. Mehr als ein Tag passt gar nicht hinein.
  */
 function chartSelectionTooEarly(data, indices, now = Date.now()) {
   const minutes = (ts) => { const d = new Date(ts); return d.getHours() * 60 + d.getMinutes(); };
-  const early = selectionSpans(data, indices).some(({ startTs, endTs }) => {
+  const spans = selectionSpans(data, indices);
+  if (spans.some(({ startTs, endTs }) => endTs - startTs >= 86400000)) return 'Eine Zeitplan-Regel gilt täglich: Bitte weniger als 24 Stunden markieren.';
+  const early = spans.some(({ startTs, endTs }) => {
     if (startTs <= now) return false;
     const [start, end, at] = [minutes(startTs), minutes(endTs), minutes(now)];
     // Wie schedule_match auf der Box, auch über Mitternacht.
@@ -2399,16 +2401,18 @@ function renderSupportTunnelBanner(st) {
 // Gescheiterter Druck auf Not-Halt oder Fortsetzen: steht direkt unter dem Knopf und im Banner, neben den Hinweisen zum Not-Halt
 // selbst; controlMsg allein ist in der Ansicht „Einfach“ ausgeblendet (30.12.2026).
 let emergencyActive = false;
+let emergencyWanted = null;
 function showEmergencyError(text) {
   for (const id of ['emergencyStopError', 'emergencyStopBannerError']) {
     const el = document.getElementById(id);
     if (el) { el.textContent = text; el.hidden = !text; }
   }
 }
-// before: Stand der Box beim Druck. Hat er sich seither geändert, kam der Druck an oder ist überholt.
+// before: Stand der Box beim Druck. Hat die Abfrage den gewünschten Stand inzwischen bestätigt, kam der Druck an.
 function emergencyFailed(what, before, reason, then) {
+  emergencyWanted = what === 'Not-Halt';
+  if (before !== emergencyWanted && emergencyActive === emergencyWanted) return;
   setControlMsg(`${what} fehlgeschlagen: ${reason}`, true);
-  if (emergencyActive !== before) return;
   showEmergencyError(`${what} nicht bestätigt (${new Date().toLocaleTimeString('de-DE')}): ${String(reason).replace(/\.$/, '')}. ${then}`);
 }
 // fetch meldet fehlendes Netz als TypeError, der Wortlaut hängt vom Browser ab.
@@ -2422,7 +2426,7 @@ const RESUME_AGAIN = 'Bitte noch einmal drücken.';
 // aktualisiert nur den Text-Span (kein Listener-Verlust durch re-render).
 function renderEmergencyStop(es, eebus) {
   const active = !!(es && es.active);
-  if (active !== emergencyActive) showEmergencyError('');
+  if (active !== emergencyActive && active === emergencyWanted) showEmergencyError('');
   emergencyActive = active;
   window.DVhubCommon?.setNotHalt?.(es);
   // Fable R2 P2-6 (Christin 10.11.2026: so gewollt, „als ob aus“): DVhubs
