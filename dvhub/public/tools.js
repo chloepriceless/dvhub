@@ -1579,8 +1579,8 @@ async function disconnectPortal() {
   try {
     const res = await apiFetch('/api/installer/client/disconnect', { method: 'POST' });
     const body = await res.json().catch(() => ({}));
-    if (res.ok && body.ok !== false) return 'Portal-Kopplung getrennt.';
-    return `Trennen nicht bestätigt (${body.detail || body.error || `HTTP ${res.status}`}): Das Portal hat vielleicht noch Zugriff. Bitte noch einmal versuchen.`;
+    if (res.ok && body?.ok === true) return 'Portal-Kopplung getrennt.';
+    return `Trennen nicht bestätigt (${body?.detail || body?.error || `HTTP ${res.status}`}): Das Portal hat vielleicht noch Zugriff. Bitte noch einmal versuchen.`;
   } catch (e) {
     return `Trennen nicht bestätigt (${e.name === 'TypeError' ? 'keine Antwort von der DVhub-Box' : e.message}): Das Portal hat vielleicht noch Zugriff. Bitte noch einmal versuchen.`;
   }

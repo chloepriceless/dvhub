@@ -20,7 +20,7 @@ test('bestätigt: getrennt', async () => {
 
 test('Fehler der Box, fehlendes Token oder kein Netz: nie „getrennt.“, sondern der Grund', async () => {
   for (const [fetch, why] of [
-    [answer(500, { ok: false }), /HTTP 500/], [answer(401, { ok: false, error: 'token_required' }), /token_required/],
+    [answer(500, { ok: false }), /HTTP 500/], [answer(200, {}), /HTTP 200/], [answer(200, null), /HTTP 200/], [answer(401, { ok: false, error: 'token_required' }), /token_required/],
     [async () => { throw new TypeError('Failed to fetch'); }, /keine Antwort von der DVhub-Box/],
   ]) {
     const text = await run(fetch);

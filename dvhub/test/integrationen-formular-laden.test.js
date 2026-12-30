@@ -8,10 +8,10 @@ import fs from 'node:fs';
 import vm from 'node:vm';
 
 const src = fs.readFileSync(new URL('../public/integrations.js', import.meta.url), 'utf8');
-const from = src.indexOf('  function openDrawerForSystem(key) {');
+const from = src.indexOf('  function openDrawerForSystem(key, keepFields) {');
 const body = src.slice(from, src.indexOf('\n  }\n', from) + 4);
 
-function opened(key) {
+function opened(key, keepFields) {
   const calls = [];
   const loaders = [...body.matchAll(/setTimeout\((load[A-Za-z]+), 0\)/g)].map((m) => m[1]);
   const sandbox = {
@@ -22,7 +22,7 @@ function opened(key) {
   };
   for (const name of loaders) sandbox[name] = () => calls.push(name);
   vm.runInNewContext(`${body}\nthis.run = openDrawerForSystem;`, sandbox);
-  assert.equal(sandbox.run(key), true, key);
+  assert.equal(sandbox.run(key, keepFields), true, key);
   return calls;
 }
 
@@ -30,6 +30,13 @@ test('VRM, Benachrichtigungen und Prognose-Anbieter laden beim Öffnen, genau ei
   assert.deepEqual(opened('vrm'), ['open', 'loadVrmDrawer']);
   assert.deepEqual(opened('notifications'), ['open', 'loadNotificationsDrawer']);
   assert.deepEqual(opened('forecast-providers'), ['open', 'loadForecastTabs']);
+});
+
+test('Fenster verbreitert, Tablet gedreht oder Protokoll geschlossen: Eingaben bleiben stehen', () => {
+  for (const key of ['vrm', 'notifications', 'forecast-providers']) assert.deepEqual(opened(key, true), ['open'], key);
+  assert.match(src, /selectSystem\(key \|\| SYSTEMS\[0\]\.key, !!key\)/);
+  assert.match(src, /openDrawerForSystem\(intgSelectedKey, true\)/);
+  assert.match(src, /var opened = openDrawerForSystem\(key, keepFields\)/);
 });
 
 test('Der Klick auf die Karte lädt nicht noch einmal', () => {

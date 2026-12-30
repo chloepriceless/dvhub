@@ -90,6 +90,7 @@
     last = st;
     const box = el('eebus-content');
     if (!box) return;
+    const parts = eebusParts(box);
     let html = '';
 
     html += '<section class="eebus-sec"><h3>Dienst</h3>'
@@ -104,6 +105,8 @@
       }
     }
     html += '</section>';
+    parts.head.innerHTML = html;
+    html = '';
 
     if (st.status === 'running') {
       // Kopplung
@@ -137,6 +140,8 @@
         + '<button type="button" class="btn sm" id="eebus-manual-add">Vertrauen</button></div>'
         + '</section>';
     }
+    drawPairing(parts.pair, html);
+    html = '';
 
     // Gekoppelte Gegenstellen
     const trusted = st.trusted || [];
@@ -180,7 +185,17 @@
       html += '<p class="muted eebus-small">Zählerstände für die Steuerbox (seit Aktivierung): Bezug '
         + esc(fmtW(st.energy.importWh).replace('W', 'Wh')) + ' · Einspeisung ' + esc(fmtW(st.energy.exportWh).replace('W', 'Wh')) + '</p>';
     }
-    // Gewählte Rolle, getippte SKI und Name überstehen das Neuzeichnen alle 5 s.
+    parts.rest.innerHTML = html;
+  }
+  // Drei Teile, damit die Kopplung mit den Eingaben für sich neu gezeichnet wird.
+  function eebusParts(box) {
+    if (!el('eebus-part-head')) box.innerHTML = '<div id="eebus-part-head"></div><div id="eebus-part-pair"></div><div id="eebus-part-rest"></div>';
+    return { head: el('eebus-part-head'), pair: el('eebus-part-pair'), rest: el('eebus-part-rest') };
+  }
+  // Alle 5 s: Gewählte Rolle, getippte SKI und Name überstehen das Neuzeichnen; steht der Cursor in einem Feld, wartet es.
+  function drawPairing(box, html) {
+    const active = document.activeElement;
+    if (html && active && box.contains(active) && /INPUT|SELECT/.test(active.tagName)) return;
     const kept = fields(box).filter(function (n) { return n.value !== standard(n); })
       .map(function (n) { return [fieldKey(n), n.value]; });
     box.innerHTML = html;
@@ -242,14 +257,14 @@
       const res = await apiFetch('/api/eebus/status');
       const st = await json(res);
       if (!res.ok) throw new Error(st.error || ('HTTP ' + res.status));
-      // Beim Tippen und bei offener Auswahl nicht neu zeichnen (wie p14a-drawer.js).
-      const active = document.activeElement;
-      const box = el('eebus-content');
-      const typing = active && box && box.contains(active) && /INPUT|SELECT/.test(active.tagName);
-      if (!typing) render(st);
+      render(st);
     } catch (e) {
       const box = el('eebus-content');
-      if (box) box.innerHTML = '<p class="eebus-error">EEBUS-Status nicht abrufbar: ' + esc(e.message) + '</p>';
+      if (box) {
+        const parts = eebusParts(box);
+        parts.head.innerHTML = '<p class="eebus-error">EEBUS-Status nicht abrufbar: ' + esc(e.message) + '</p>';
+        parts.rest.innerHTML = '';
+      }
     }
     clearTimeout(pollTimer);
     const drawer = el('dv-drawer-eebus');

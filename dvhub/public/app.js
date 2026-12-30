@@ -612,7 +612,8 @@ function getChartSlotEndTimestamp(data, index, slotMs = inferChartSlotMs(data)) 
   return currentTs + slotMs;
 }
 
-function buildScheduleWindowsFromSelection(data, indices) {
+// Zusammenhängende Fenster der Auswahl mit echten Zeiten ({ startTs, endTs }).
+function selectionSpans(data, indices) {
   const normalized = normalizeChartSelectionIndices(data, indices);
   if (!normalized.length) return [];
 
@@ -632,8 +633,8 @@ function buildScheduleWindowsFromSelection(data, indices) {
 
     if (!isContinuous) {
       windows.push({
-        start: fmtHm(data[groupStart].ts),
-        end: fmtHm(getChartSlotEndTimestamp(data, previousIndex, slotMs))
+        startTs: Number(data[groupStart].ts),
+        endTs: getChartSlotEndTimestamp(data, previousIndex, slotMs)
       });
       groupStart = currentIndex;
     }
@@ -642,30 +643,34 @@ function buildScheduleWindowsFromSelection(data, indices) {
   }
 
   windows.push({
-    start: fmtHm(data[groupStart].ts),
-    end: fmtHm(getChartSlotEndTimestamp(data, previousIndex, slotMs))
+    startTs: Number(data[groupStart].ts),
+    endTs: getChartSlotEndTimestamp(data, previousIndex, slotMs)
   });
 
   return windows;
 }
 
+function buildScheduleWindowsFromSelection(data, indices) {
+  return selectionSpans(data, indices).map(({ startTs, endTs }) => ({ start: fmtHm(startTs), end: fmtHm(endTs) }));
+}
+
 /**
- * Grund, warum aus dieser Auswahl keine Regel werden darf, sonst ''. Regeln kennen nur die Uhrzeit: Für morgen
- * angelegt, liefe sie schon heute, wenn die Uhrzeit heute noch kommt oder gerade läuft.
+ * Grund, warum aus dieser Auswahl keine Regel werden darf, sonst ''. Regeln kennen nur die Uhrzeit: Für morgen angelegt, liefe
+ * sie schon heute, wenn die Uhrzeit heute noch kommt oder gerade läuft.
  */
 function chartSelectionTooEarly(data, indices, now = Date.now()) {
-  const slotMs = inferChartSlotMs(data);
-  const sameTimeToday = (ts) => {
-    const at = new Date(ts);
-    return new Date(now).setHours(at.getHours(), at.getMinutes(), 0, 0);
-  };
-  const early = normalizeChartSelectionIndices(data, indices).some((index) => {
-    const ts = Number(data[index].ts);
-    const today = sameTimeToday(ts);
-    return ts > today && today + getChartSlotEndTimestamp(data, index, slotMs) - ts > now;
+  const minutes = (ts) => { const d = new Date(ts); return d.getHours() * 60 + d.getMinutes(); };
+  const early = selectionSpans(data, indices).some(({ startTs, endTs }) => {
+    if (startTs <= now) return false;
+    const [start, end, at] = [minutes(startTs), minutes(endTs), minutes(now)];
+    // Wie schedule_match auf der Box, auch über Mitternacht.
+    const runsNow = start <= end ? at >= start && at < end : at >= start || at < end;
+    const next = new Date(now);
+    if (at >= start) next.setDate(next.getDate() + 1);
+    return runsNow || next.setHours(0, start, 0, 0) < startTs;
   });
   return early
-    ? 'Zeitplan-Regeln kennen nur die Uhrzeit, keinen Tag: Diese Auswahl würde schon heute laufen. Bitte anlegen, wenn die Uhrzeit heute vorbei ist.'
+    ? 'Zeitplan-Regeln kennen nur die Uhrzeit, keinen Tag: Diese Auswahl würde schon früher laufen als markiert. Bitte anlegen, wenn die Uhrzeit heute vorbei ist.'
     : '';
 }
 
@@ -2391,27 +2396,23 @@ function renderSupportTunnelBanner(st) {
     + ttlText + '.' + changeText + ' Alle Aktionen und Schließen: Einstellungen → Fern-Support.';
 }
 
-// Gescheiterter Druck auf Not-Halt oder Fortsetzen: { text, active: Stand der Box dabei }. Steht direkt unter dem
-// Knopf und im Banner; controlMsg allein ist in der Ansicht „Einfach“ ausgeblendet (30.12.2026).
-let emergencyError = null;
+// Gescheiterter Druck auf Not-Halt oder Fortsetzen: steht direkt unter dem Knopf und im Banner, neben den Hinweisen zum Not-Halt
+// selbst; controlMsg allein ist in der Ansicht „Einfach“ ausgeblendet (30.12.2026).
 let emergencyActive = false;
-function emergencyFailed(what, reason, then) {
-  const at = new Date().toLocaleTimeString('de-DE');
-  setControlMsg(`${what} fehlgeschlagen: ${reason}`, true);
-  emergencyError = { active: emergencyActive, text: `${what} nicht bestätigt (${at}): ${reason}. ${then}` };
-  const text = emergencyError.text;
-  for (const id of ['emergencyStopMeta', 'emergencyStopBannerText']) {
+function showEmergencyError(text) {
+  for (const id of ['emergencyStopError', 'emergencyStopBannerError']) {
     const el = document.getElementById(id);
-    if (el) { el.textContent = text; el.hidden = false; }
+    if (el) { el.textContent = text; el.hidden = !text; }
   }
+}
+// before: Stand der Box beim Druck. Hat er sich seither geändert, kam der Druck an oder ist überholt.
+function emergencyFailed(what, before, reason, then) {
+  setControlMsg(`${what} fehlgeschlagen: ${reason}`, true);
+  if (emergencyActive !== before) return;
+  showEmergencyError(`${what} nicht bestätigt (${new Date().toLocaleTimeString('de-DE')}): ${String(reason).replace(/\.$/, '')}. ${then}`);
 }
 // fetch meldet fehlendes Netz als TypeError, der Wortlaut hängt vom Browser ab.
 function noAnswerText(e) { return e.name === 'TypeError' ? 'keine Antwort von der DVhub-Box' : e.message; }
-function clearEmergencyError() {
-  const meta = document.getElementById('emergencyStopMeta');
-  if (emergencyError && !emergencyActive && meta) meta.hidden = true;
-  emergencyError = null;
-}
 const STOP_AGAIN = 'DVhub steuert vielleicht weiter. Bitte noch einmal drücken.';
 const RESUME_AGAIN = 'Bitte noch einmal drücken.';
 
@@ -2421,10 +2422,8 @@ const RESUME_AGAIN = 'Bitte noch einmal drücken.';
 // aktualisiert nur den Text-Span (kein Listener-Verlust durch re-render).
 function renderEmergencyStop(es, eebus) {
   const active = !!(es && es.active);
-  // Hat sich der Stand der Box seither geändert, ist die Meldung zum letzten Druck überholt.
-  if (emergencyError && emergencyError.active !== active) emergencyError = null;
+  if (active !== emergencyActive) showEmergencyError('');
   emergencyActive = active;
-  const failed = emergencyError ? `${emergencyError.text} ` : '';
   window.DVhubCommon?.setNotHalt?.(es);
   // Fable R2 P2-6 (Christin 10.11.2026: so gewollt, „als ob aus“): DVhubs
   // Herzschlag zu den EEBUS-Geräten endet im Not-Halt — sie gehen nach kurzer
@@ -2438,9 +2437,8 @@ function renderEmergencyStop(es, eebus) {
   if (stopBtn) stopBtn.hidden = active;
   if (resumeBtn) resumeBtn.hidden = !active;
   if (meta) {
-    meta.hidden = !active && !failed;
-    if (!active) meta.textContent = failed.trim();
-    else meta.textContent = failed + 'Not-Halt aktiv' + (es.pausedAt ? ` seit ${fmtTs(es.pausedAt)}` : '') + ' — DVhub steuert nichts (als wäre es aus). Ausgesetzt: '
+    meta.hidden = !active;
+    if (active) meta.textContent = 'Not-Halt aktiv' + (es.pausedAt ? ` seit ${fmtTs(es.pausedAt)}` : '') + ' — DVhub steuert nichts (als wäre es aus). Ausgesetzt: '
       + (Array.isArray(es.suspended) && es.suspended.length ? es.suspended.join(' · ') : 'alle Steuerungen') + '.' + eebusNote;
   }
   let banner = document.getElementById('emergencyStopBanner');
@@ -2456,7 +2454,10 @@ function renderEmergencyStop(es, eebus) {
     btn.className = 'btn sm nothalt-banner-resume';
     btn.textContent = 'Fortsetzen';
     btn.addEventListener('click', handleEmergencyResume);
-    banner.append(text, btn);
+    const error = document.createElement('strong');
+    error.id = 'emergencyStopBannerError';
+    error.hidden = true;
+    banner.append(error, text, btn);
     document.body.prepend(banner);
   }
   const textEl = document.getElementById('emergencyStopBannerText');
@@ -2468,7 +2469,7 @@ function renderEmergencyStop(es, eebus) {
     const why = es.reason === 'control_state_unreadable'
       ? ' — beim Start gesetzt, weil der gespeicherte Not-Halt-Zustand unlesbar war. Bitte prüfen und bewusst fortsetzen.'
       : '';
-    textEl.textContent = failed + '\u{1F6D1} NOT-HALT aktiv' + (es.pausedAt ? ` seit ${fmtTs(es.pausedAt)}` : '') + why
+    textEl.textContent = '\u{1F6D1} NOT-HALT aktiv' + (es.pausedAt ? ` seit ${fmtTs(es.pausedAt)}` : '') + why
       + ' DVhub steuert nichts, nur Messwerte und Protokoll laufen. Ausgesetzt: '
       + (Array.isArray(es.suspended) && es.suspended.length ? es.suspended.join(' · ') : 'alle Steuerungen')
       + ' — du bist für die Anlage selbst verantwortlich.' + eebusNote;
@@ -2614,36 +2615,42 @@ async function handleEmergencyStop() {
     ? window.confirm('NOT-HALT aktivieren?\n\nDVhub steuert dann nichts mehr — als wäre es aus —, bis du fortsetzt: keine Markt-, Optimizer- oder Hand-Steuerbefehle, auch §51-Abregelung, Direktvermarkter-Abregelung, §14a und der SoC-Boden-Schutz sind ausgesetzt. Von DVhub gesetzte Abregelungen und Gerätevorgaben werden einmal zurückgenommen.\n\nDen Netz-Sollwert schreibt DVhub nicht: es bleibt, was in der Anlage steht (wie bei ausgeschaltetem DVhub). Messwerte und Protokoll laufen weiter.')
     : true;
   if (!go) return;
-  clearEmergencyError();
+  const before = emergencyActive;
+  showEmergencyError('');
   try {
     const res = await apiFetch('/api/control/stop', { method: 'POST' });
     const payload = await res.json();
     if (!res.ok || !payload.ok) {
-      emergencyFailed('Not-Halt', payload.error || res.status, STOP_AGAIN);
+      emergencyFailed('Not-Halt', before, payload.text || payload.error || res.status, STOP_AGAIN);
       return;
     }
     // Seit 10.11.2026 kein Sollwert-Write beim Eintritt (neutralize.reason
     // 'setpoint_unchanged'); Fehlschläge einzelner Rücknahmen stehen im Protokoll.
     setControlMsg('NOT-HALT aktiv — Steuerung pausiert, Netz-Sollwert unverändert (was in der Anlage steht, bleibt).');
   } catch (e) {
-    emergencyFailed('Not-Halt', noAnswerText(e), STOP_AGAIN);
+    emergencyFailed('Not-Halt', before, noAnswerText(e), STOP_AGAIN);
     return;
   }
   await requestDashboardRefresh();
 }
 
 async function handleEmergencyResume() {
-  clearEmergencyError();
+  const before = emergencyActive;
+  showEmergencyError('');
   try {
     const res = await apiFetch('/api/control/resume', { method: 'POST' });
     const payload = await res.json();
     if (!res.ok || !payload.ok) {
-      emergencyFailed('Fortsetzen', payload.error || res.status, RESUME_AGAIN);
+      if (payload.error === 'newer_emergency_stop') {
+        emergencyFailed('Fortsetzen', before, 'inzwischen hat jemand erneut Not-Halt gedrückt', 'Bitte erst klären, warum.');
+      } else {
+        emergencyFailed('Fortsetzen', before, payload.text || payload.error || res.status, payload.text ? '' : RESUME_AGAIN);
+      }
       return;
     }
     setControlMsg('Steuerung fortgesetzt — Zeitplan übernimmt beim nächsten Takt (~15 s).');
   } catch (e) {
-    emergencyFailed('Fortsetzen', noAnswerText(e), RESUME_AGAIN);
+    emergencyFailed('Fortsetzen', before, noAnswerText(e), RESUME_AGAIN);
     return;
   }
   await requestDashboardRefresh();

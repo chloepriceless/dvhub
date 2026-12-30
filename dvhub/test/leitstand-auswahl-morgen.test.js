@@ -9,7 +9,7 @@ import vm from 'node:vm';
 const H = 3600000;
 const at = (day, h, m = 0) => new Date(2026, 11, day, h, m).getTime();
 
-function chart(now) {
+function chart(now, step = H, first = at(30, 0), last = at(32, 0)) {
   const el = () => ({ hidden: false, disabled: false, textContent: '', classList: { add() {}, remove() {}, toggle() {}, contains: () => false } });
   const els = { chartScheduleCallout: el(), chartSelectionSummary: el(), chartSelectionDetail: el(), createSelectionScheduleBtn: el(), controlMsg: el() };
   class FixedDate extends Date {
@@ -27,7 +27,7 @@ function chart(now) {
   const rows = [];
   sandbox.addScheduleRow = (r) => rows.push(`${r.start}-${r.end}`);
   const data = [];
-  for (let ts = at(30, 0); ts < at(32, 0); ts += H) data.push({ ts, ct_kwh: 10 });
+  for (let ts = first; ts < last; ts += step) data.push({ ts, ct_kwh: 10 });
   const pick = (...ts) => {
     sandbox.setChartSelection(data, ts.map((t) => data.findIndex((r) => r.ts === t)));
     sandbox.createScheduleRowsFromChartSelection();
@@ -39,8 +39,8 @@ function chart(now) {
 test('morgen 19 Uhr, heute 15 Uhr: keine Regel, der Grund steht neben dem Knopf', () => {
   const c = chart(at(30, 15));
   assert.deepEqual(c.pick(at(31, 19)), []);
-  assert.match(c.els.chartSelectionDetail.textContent, /würde schon heute laufen/);
-  assert.match(c.els.controlMsg.textContent, /würde schon heute laufen/);
+  assert.match(c.els.chartSelectionDetail.textContent, /würde schon früher laufen/);
+  assert.match(c.els.controlMsg.textContent, /würde schon früher laufen/);
   assert.equal(c.els.createSelectionScheduleBtn.disabled, true);
 });
 
@@ -56,4 +56,13 @@ test('erlaubt: heute, und morgen, wenn die Uhrzeit heute vorbei ist', () => {
   assert.equal(c.els.createSelectionScheduleBtn.disabled, true, 'nach dem Anlegen ist nichts mehr markiert');
   assert.deepEqual(chart(at(30, 20)).pick(at(31, 19)), ['19:00-20:00'], 'Ende genau jetzt');
   assert.deepEqual(chart(at(30, 23, 30)).pick(at(31, 0)), ['00:00-01:00']);
+  assert.deepEqual(chart(at(30, 15)).pick(at(30, 23), at(31, 0)), ['23:00-01:00'], 'über Mitternacht');
+  assert.deepEqual(chart(at(30, 0, 30)).pick(at(30, 23), at(31, 0)), [], 'über Mitternacht, liefe jetzt schon');
+});
+
+test('Zeitumstellung im Herbst: 02:45–02:00 gibt es als Regel nicht', { skip: new Date(2026, 9, 25, 12).getTimezoneOffset() === new Date(2026, 9, 24, 12).getTimezoneOffset() }, () => {
+  const first = new Date(2026, 9, 24, 0).getTime();
+  const c = chart(new Date(2026, 9, 24, 15).getTime(), H / 4, first, first + 49 * H);
+  const quarter = new Date(2026, 9, 25, 1, 45).getTime() + H;
+  assert.deepEqual(c.pick(quarter), []);
 });
