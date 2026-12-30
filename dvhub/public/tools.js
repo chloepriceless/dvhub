@@ -1574,6 +1574,18 @@ async function installerPortalPost(path, body, okText) {
   }
 }
 
+/** Portal-Kopplung trennen; liefert den Satz für die Seite. „Getrennt“ nur, wenn die Box es bestätigt. */
+async function disconnectPortal() {
+  try {
+    const res = await apiFetch('/api/installer/client/disconnect', { method: 'POST' });
+    const body = await res.json().catch(() => ({}));
+    if (res.ok && body.ok !== false) return 'Portal-Kopplung getrennt.';
+    return `Trennen nicht bestätigt (${body.detail || body.error || `HTTP ${res.status}`}): Das Portal hat vielleicht noch Zugriff. Bitte noch einmal versuchen.`;
+  } catch (e) {
+    return `Trennen nicht bestätigt (${e.name === 'TypeError' ? 'keine Antwort von der DVhub-Box' : e.message}): Das Portal hat vielleicht noch Zugriff. Bitte noch einmal versuchen.`;
+  }
+}
+
 function wireInstallerPortal() {
   if (!installerPortalEl('installerPortalEnabled')) return;
   installerPortalEl('installerPortalEnabled')?.addEventListener('change', async (e) => {
@@ -1603,8 +1615,7 @@ function wireInstallerPortal() {
   installerPortalEl('installerPortalPairBtn')?.addEventListener('click', () => startPortalPairing());
   installerPortalEl('installerPortalDisconnectBtn')?.addEventListener('click', async () => {
     if (!window.confirm('Portal-Kopplung wirklich trennen? Das Portal verliert den Zugriff auf diese Anlage.')) return;
-    try { await apiFetch('/api/installer/client/disconnect', { method: 'POST' }); } catch { /* egal */ }
-    setText('installerPortalResult', 'Portal-Kopplung getrennt.');
+    setText('installerPortalResult', await disconnectPortal());
     refreshPortalClientState();
   });
   refreshInstallerPortal();

@@ -180,8 +180,18 @@
       html += '<p class="muted eebus-small">Zählerstände für die Steuerbox (seit Aktivierung): Bezug '
         + esc(fmtW(st.energy.importWh).replace('W', 'Wh')) + ' · Einspeisung ' + esc(fmtW(st.energy.exportWh).replace('W', 'Wh')) + '</p>';
     }
+    // Gewählte Rolle, getippte SKI und Name überstehen das Neuzeichnen alle 5 s.
+    const kept = fields(box).filter(function (n) { return n.value !== standard(n); })
+      .map(function (n) { return [fieldKey(n), n.value]; });
     box.innerHTML = html;
+    fields(box).forEach(function (n) {
+      const old = kept.find(function (k) { return k[0] === fieldKey(n); });
+      if (old) n.value = old[1];
+    });
   }
+  function fields(box) { return Array.from(box.querySelectorAll('select.eebus-role, #eebus-manual-ski, #eebus-manual-name')); }
+  function fieldKey(n) { return n.id || n.getAttribute('data-name'); }
+  function standard(n) { return n.tagName === 'SELECT' ? n.querySelector('option[selected]').value : ''; }
 
   let victronToken = null;
   function fmtKwh(v) { return v == null ? '' : String(Math.round(v * 10) / 10).replace('.', ',') + ' kWh'; }
@@ -232,7 +242,11 @@
       const res = await apiFetch('/api/eebus/status');
       const st = await json(res);
       if (!res.ok) throw new Error(st.error || ('HTTP ' + res.status));
-      render(st);
+      // Beim Tippen und bei offener Auswahl nicht neu zeichnen (wie p14a-drawer.js).
+      const active = document.activeElement;
+      const box = el('eebus-content');
+      const typing = active && box && box.contains(active) && /INPUT|SELECT/.test(active.tagName);
+      if (!typing) render(st);
     } catch (e) {
       const box = el('eebus-content');
       if (box) box.innerHTML = '<p class="eebus-error">EEBUS-Status nicht abrufbar: ' + esc(e.message) + '</p>';
@@ -254,13 +268,16 @@
   }
 
   async function trust(ski, name, role) {
+    let ok = false;
     try {
       await post('/api/eebus/trust', { ski: ski, name: name, role: role });
       toast(role === 'grid' ? 'Steuerbox gekoppelt — DVhubs SKI muss auch in der Steuerbox eingetragen sein.' : 'Gerät gekoppelt.');
+      ok = true;
     } catch (e) {
       toast(e.message === 'grid_peer_exists' ? 'Es ist schon eine Steuerbox gekoppelt.' : 'Koppeln fehlgeschlagen: ' + e.message);
     }
     load();
+    return ok;
   }
 
   document.addEventListener('click', async function (e) {
@@ -292,7 +309,10 @@
       const ski = String(el('eebus-manual-ski').value || '').toLowerCase().replace(/[\s:]/g, '');
       if (!/^[0-9a-f]{40}$/.test(ski)) { toast('Die SKI hat 40 Hex-Zeichen.'); return; }
       const sel = document.querySelector('#dv-drawer-eebus .eebus-role[data-name="manual"]');
-      trust(ski, el('eebus-manual-name').value || '', sel ? sel.value : 'grid');
+      const name = el('eebus-manual-name').value || '';
+      if (await trust(ski, name, sel ? sel.value : 'grid')) {
+        ['eebus-manual-ski', 'eebus-manual-name'].forEach(function (id) { if (el(id)) el(id).value = ''; });
+      }
       return;
     }
     const un = e.target.closest('[data-untrust]');

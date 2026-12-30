@@ -1919,8 +1919,8 @@
       if (inst) { inst.open(); setTimeout(loadHaDrawer, 0); }
       return true;
     }
-    if (key === 'notifications') { inst = getOrCreateDrawer('notifications'); if (inst) inst.open(); return true; }
-    if (key === 'vrm') { inst = getOrCreateDrawer('vrm'); if (inst) inst.open(); return true; }
+    if (key === 'notifications') { inst = getOrCreateDrawer('notifications'); if (inst) { inst.open(); setTimeout(loadNotificationsDrawer, 0); } return true; }
+    if (key === 'vrm') { inst = getOrCreateDrawer('vrm'); if (inst) { inst.open(); setTimeout(loadVrmDrawer, 0); } return true; }
     if (key === 'p14a') {
       inst = getOrCreateDrawer('p14a');
       if (inst) { inst.open(); if (window.DVhubP14a) setTimeout(window.DVhubP14a.load, 0); }
@@ -1941,7 +1941,7 @@
       if (inst) { inst.open(); if (window.DVhubPvStrings) setTimeout(window.DVhubPvStrings.load, 0); }
       return true;
     }
-    if (key === 'forecast-providers') { inst = getOrCreateDrawer('forecast'); if (inst) inst.open(); return true; }
+    if (key === 'forecast-providers') { inst = getOrCreateDrawer('forecast'); if (inst) { inst.open(); setTimeout(loadForecastTabs, 0); } return true; }
     if (key === 'evcc') {
       inst = getOrCreateDrawer('evcc');
       if (inst) { inst.open(); setTimeout(loadEvccDrawer, 0); }
@@ -2140,15 +2140,13 @@
   // setTimeout(loadXxxTab) on the card-open — they only handle save/test
   // button clicks. This collapses 4 simultaneous GETs into a single
   // coordinated load and 3 redundant pushLog entries per drawer open.
+  function loadNotificationsDrawer() {
+    loadPushoverTab();   // default-active tab — load first
+    loadNtfyTab();
+    loadTelegramTab();
+    loadKumaTab();
+  }
   document.addEventListener('click', function (e) {
-    if (e.target.closest('.conn-card[data-system="notifications"]')) {
-      setTimeout(function () {
-        loadPushoverTab();   // default-active tab — load first
-        loadNtfyTab();
-        loadTelegramTab();
-        loadKumaTab();
-      }, 0);
-    }
     var saveBtn = e.target.closest('#notif-ntfy-save');
     if (saveBtn) { saveNtfyTab(saveBtn); return; }
     var testBtn = e.target.closest('#notif-ntfy-test');
@@ -2593,9 +2591,6 @@
     }
   }
   document.addEventListener('click', function (e) {
-    if (e.target.closest('.conn-card[data-system="vrm"]')) {
-      setTimeout(loadVrmDrawer, 0);
-    }
     var saveBtn = e.target.closest('#vrm-save');
     if (saveBtn) { saveVrmDrawer(saveBtn); return; }
     var rmBtn = e.target.closest('#vrm-remove');
@@ -4203,10 +4198,6 @@
     }
   }
   document.addEventListener('click', function (e) {
-    // Open-on-card-click — load both tabs (one /probe, two /providers GET).
-    if (e.target.closest('.conn-card[data-system="forecast-providers"]')) {
-      setTimeout(loadForecastTabs, 0);
-    }
     // Empty-State CTA — explicit stopPropagation so the card-click delegation
     // above (which routes to openDvDrawer + setTimeout(loadForecastTabs)) does
     // NOT double-fire (T-20-06-08 Pitfall). preventDefault for good measure.

@@ -649,6 +649,26 @@ function buildScheduleWindowsFromSelection(data, indices) {
   return windows;
 }
 
+/**
+ * Grund, warum aus dieser Auswahl keine Regel werden darf, sonst ''. Regeln kennen nur die Uhrzeit: Für morgen
+ * angelegt, liefe sie schon heute, wenn die Uhrzeit heute noch kommt oder gerade läuft.
+ */
+function chartSelectionTooEarly(data, indices, now = Date.now()) {
+  const slotMs = inferChartSlotMs(data);
+  const sameTimeToday = (ts) => {
+    const at = new Date(ts);
+    return new Date(now).setHours(at.getHours(), at.getMinutes(), 0, 0);
+  };
+  const early = normalizeChartSelectionIndices(data, indices).some((index) => {
+    const ts = Number(data[index].ts);
+    const today = sameTimeToday(ts);
+    return ts > today && today + getChartSlotEndTimestamp(data, index, slotMs) - ts > now;
+  });
+  return early
+    ? 'Zeitplan-Regeln kennen nur die Uhrzeit, keinen Tag: Diese Auswahl würde schon heute laufen. Bitte anlegen, wenn die Uhrzeit heute vorbei ist.'
+    : '';
+}
+
 function getSelectedChartIndices(data = chartSelectionState.data) {
   return normalizeChartSelectionIndices(
     data,
@@ -695,6 +715,11 @@ function updateChartSelectionCallout() {
     summary.textContent = `${selectedIndices.length} Balken markiert`;
   }
   detail.textContent = windows.map((window) => `${window.start} - ${window.end}`).join(' | ');
+  const tooEarly = chartSelectionTooEarly(chartSelectionState.data, selectedIndices);
+  if (tooEarly) {
+    detail.textContent += ` · ${tooEarly}`;
+    button.disabled = true;
+  }
 }
 
 function setChartSelection(data, indices) {
@@ -773,6 +798,12 @@ function appendScheduleRowsFromChartSelection(data, indices) {
 }
 
 function createScheduleRowsFromChartSelection(indices = getSelectedChartIndices()) {
+  const tooEarly = chartSelectionTooEarly(chartSelectionState.data, indices);
+  if (tooEarly) {
+    setControlMsg(tooEarly, true);
+    updateChartSelectionCallout();
+    return [];
+  }
   const windows = appendScheduleRowsFromChartSelection(chartSelectionState.data, indices);
   if (!windows.length) return [];
 
@@ -2360,12 +2391,40 @@ function renderSupportTunnelBanner(st) {
     + ttlText + '.' + changeText + ' Alle Aktionen und Schließen: Einstellungen → Fern-Support.';
 }
 
+// Gescheiterter Druck auf Not-Halt oder Fortsetzen: { text, active: Stand der Box dabei }. Steht direkt unter dem
+// Knopf und im Banner; controlMsg allein ist in der Ansicht „Einfach“ ausgeblendet (30.12.2026).
+let emergencyError = null;
+let emergencyActive = false;
+function emergencyFailed(what, reason, then) {
+  const at = new Date().toLocaleTimeString('de-DE');
+  setControlMsg(`${what} fehlgeschlagen: ${reason}`, true);
+  emergencyError = { active: emergencyActive, text: `${what} nicht bestätigt (${at}): ${reason}. ${then}` };
+  const text = emergencyError.text;
+  for (const id of ['emergencyStopMeta', 'emergencyStopBannerText']) {
+    const el = document.getElementById(id);
+    if (el) { el.textContent = text; el.hidden = false; }
+  }
+}
+// fetch meldet fehlendes Netz als TypeError, der Wortlaut hängt vom Browser ab.
+function noAnswerText(e) { return e.name === 'TypeError' ? 'keine Antwort von der DVhub-Box' : e.message; }
+function clearEmergencyError() {
+  const meta = document.getElementById('emergencyStopMeta');
+  if (emergencyError && !emergencyActive && meta) meta.hidden = true;
+  emergencyError = null;
+}
+const STOP_AGAIN = 'DVhub steuert vielleicht weiter. Bitte noch einmal drücken.';
+const RESUME_AGAIN = 'Bitte noch einmal drücken.';
+
 // T-0099 NOT-HALT: sticky Banner solange der Not-Halt aktiv ist (Quelle:
 // /api/status.emergencyStop, 3s-Poll) + Button-Zustand in der Steuerung-Karte.
 // Der Banner bekommt seinen Resume-Button einmalig beim Erstellen — der Poll
 // aktualisiert nur den Text-Span (kein Listener-Verlust durch re-render).
 function renderEmergencyStop(es, eebus) {
   const active = !!(es && es.active);
+  // Hat sich der Stand der Box seither geändert, ist die Meldung zum letzten Druck überholt.
+  if (emergencyError && emergencyError.active !== active) emergencyError = null;
+  emergencyActive = active;
+  const failed = emergencyError ? `${emergencyError.text} ` : '';
   window.DVhubCommon?.setNotHalt?.(es);
   // Fable R2 P2-6 (Christin 10.11.2026: so gewollt, „als ob aus“): DVhubs
   // Herzschlag zu den EEBUS-Geräten endet im Not-Halt — sie gehen nach kurzer
@@ -2379,8 +2438,9 @@ function renderEmergencyStop(es, eebus) {
   if (stopBtn) stopBtn.hidden = active;
   if (resumeBtn) resumeBtn.hidden = !active;
   if (meta) {
-    meta.hidden = !active;
-    if (active) meta.textContent = 'Not-Halt aktiv' + (es.pausedAt ? ` seit ${fmtTs(es.pausedAt)}` : '') + ' — DVhub steuert nichts (als wäre es aus). Ausgesetzt: '
+    meta.hidden = !active && !failed;
+    if (!active) meta.textContent = failed.trim();
+    else meta.textContent = failed + 'Not-Halt aktiv' + (es.pausedAt ? ` seit ${fmtTs(es.pausedAt)}` : '') + ' — DVhub steuert nichts (als wäre es aus). Ausgesetzt: '
       + (Array.isArray(es.suspended) && es.suspended.length ? es.suspended.join(' · ') : 'alle Steuerungen') + '.' + eebusNote;
   }
   let banner = document.getElementById('emergencyStopBanner');
@@ -2408,7 +2468,7 @@ function renderEmergencyStop(es, eebus) {
     const why = es.reason === 'control_state_unreadable'
       ? ' — beim Start gesetzt, weil der gespeicherte Not-Halt-Zustand unlesbar war. Bitte prüfen und bewusst fortsetzen.'
       : '';
-    textEl.textContent = '\u{1F6D1} NOT-HALT aktiv' + (es.pausedAt ? ` seit ${fmtTs(es.pausedAt)}` : '') + why
+    textEl.textContent = failed + '\u{1F6D1} NOT-HALT aktiv' + (es.pausedAt ? ` seit ${fmtTs(es.pausedAt)}` : '') + why
       + ' DVhub steuert nichts, nur Messwerte und Protokoll laufen. Ausgesetzt: '
       + (Array.isArray(es.suspended) && es.suspended.length ? es.suspended.join(' · ') : 'alle Steuerungen')
       + ' — du bist für die Anlage selbst verantwortlich.' + eebusNote;
@@ -2554,34 +2614,36 @@ async function handleEmergencyStop() {
     ? window.confirm('NOT-HALT aktivieren?\n\nDVhub steuert dann nichts mehr — als wäre es aus —, bis du fortsetzt: keine Markt-, Optimizer- oder Hand-Steuerbefehle, auch §51-Abregelung, Direktvermarkter-Abregelung, §14a und der SoC-Boden-Schutz sind ausgesetzt. Von DVhub gesetzte Abregelungen und Gerätevorgaben werden einmal zurückgenommen.\n\nDen Netz-Sollwert schreibt DVhub nicht: es bleibt, was in der Anlage steht (wie bei ausgeschaltetem DVhub). Messwerte und Protokoll laufen weiter.')
     : true;
   if (!go) return;
+  clearEmergencyError();
   try {
     const res = await apiFetch('/api/control/stop', { method: 'POST' });
     const payload = await res.json();
     if (!res.ok || !payload.ok) {
-      setControlMsg(`Not-Halt fehlgeschlagen: ${payload.error || res.status}`, true);
+      emergencyFailed('Not-Halt', payload.error || res.status, STOP_AGAIN);
       return;
     }
     // Seit 10.11.2026 kein Sollwert-Write beim Eintritt (neutralize.reason
     // 'setpoint_unchanged'); Fehlschläge einzelner Rücknahmen stehen im Protokoll.
     setControlMsg('NOT-HALT aktiv — Steuerung pausiert, Netz-Sollwert unverändert (was in der Anlage steht, bleibt).');
   } catch (e) {
-    setControlMsg(`Not-Halt fehlgeschlagen: ${e.message}`, true);
+    emergencyFailed('Not-Halt', noAnswerText(e), STOP_AGAIN);
     return;
   }
   await requestDashboardRefresh();
 }
 
 async function handleEmergencyResume() {
+  clearEmergencyError();
   try {
     const res = await apiFetch('/api/control/resume', { method: 'POST' });
     const payload = await res.json();
     if (!res.ok || !payload.ok) {
-      setControlMsg(`Fortsetzen fehlgeschlagen: ${payload.error || res.status}`, true);
+      emergencyFailed('Fortsetzen', payload.error || res.status, RESUME_AGAIN);
       return;
     }
     setControlMsg('Steuerung fortgesetzt — Zeitplan übernimmt beim nächsten Takt (~15 s).');
   } catch (e) {
-    setControlMsg(`Fortsetzen fehlgeschlagen: ${e.message}`, true);
+    emergencyFailed('Fortsetzen', noAnswerText(e), RESUME_AGAIN);
     return;
   }
   await requestDashboardRefresh();

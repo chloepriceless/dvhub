@@ -25,6 +25,10 @@ verweist hierher.
   eingeschaltet ist (ab Werk aus).
 
 ### Leitstand
+- **Kommt „Not-Halt“ oder „Fortsetzen“ nicht an, steht das jetzt direkt unter dem Knopf** und im roten Balken, mit der Bitte, noch einmal zu
+  drücken. Bisher war die Meldung in der Ansicht „Einfach“ nicht zu sehen.
+- Preiskurve: Aus einer Auswahl für morgen wird keine Regel mehr, die schon heute läuft. Zeitplan-Regeln kennen nur die Uhrzeit. DVhub sagt das
+  jetzt; anlegen kannst du sie, sobald die Uhrzeit heute vorbei ist.
 - „Forecast & Energiebilanz“: Am Diagramm lässt sich die Vorschau wählen: 24 h (Vorgabe), 48 h, 72 h, 120 h oder alles.
   Der Browser merkt sich die Wahl. Jede Linie endet dort, wo ihre Prognose endet; über mehrere Tage steht an
   Mitternacht der Wochentag an der Achse. Endet die Prognose vor dem gewählten Zeitraum, sagt ein Satz unter dem
@@ -142,6 +146,11 @@ verweist hierher.
 - Box ohne Token: Der Hinweis nennt jetzt einen Weg, der bei eingeschränktem Heimnetz geht.
 
 ### Einrichtung
+- VRM, Benachrichtigungen und Prognose-Anbieter zeigen nach dem Neuladen der Seite wieder deine Einstellungen. Bisher waren die Felder dann leer,
+  und „Speichern“ löschte Kennungen und Adressen.
+- EEBUS-Kopplung: Die gewählte Rolle und die getippte SKI bleiben stehen. Bisher setzte die Seite sie alle 5 Sekunden zurück; eine Steuerbox konnte
+  so als normales Gerät gekoppelt werden. Hast du eine Steuerbox gekoppelt, prüfe unter „Gekoppelt“, ob dort „Steuerbox“ steht.
+- „Portal-Kopplung getrennt“ steht nur noch da, wenn die Box das Trennen bestätigt hat.
 - Der Einrichtungs-Assistent bietet alle Hersteller an, nicht mehr nur Victron. Noch nicht an Hardware getestete tragen „(Beta)“ und
   einen Hinweis. Bei den MQTT-Profilen fragt er nach der Broker-Adresse (#59).
 - Auch die Einstellungen zeigen auf „stable“ alle Hersteller, mit derselben Kennzeichnung und demselben Hinweis. Wer im Assistenten
