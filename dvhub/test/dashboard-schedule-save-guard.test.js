@@ -392,3 +392,16 @@ test('„Defaults speichern“ löscht den Ladestrom-Standard nicht, solange ein
     }
   }
 });
+
+test('„Defaults speichern“: Regeln der Box nach gescheitertem Laden unbekannt, der Ladestrom-Standard bleibt', async () => {
+  let ok = true;
+  const p = page({ get: () => (ok ? json(200, { rules: [], config: { defaultChargeCurrentA: 60 } }) : json(503, {})) });
+  p.els.defaultChargeCurrentInput = { value: '' };
+  await p.sandbox.loadScheduleDash();
+  ok = false;
+  await p.sandbox.loadScheduleDash();
+  p.els.defaultChargeCurrentInput.value = '';
+  await p.sandbox.saveScheduleDefaults();
+  assert.deepEqual(p.posts, []);
+  assert.match(p.messages.at(-1), /^Nicht gespeichert.*„Laden“/);
+});

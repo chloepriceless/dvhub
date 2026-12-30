@@ -4638,7 +4638,11 @@ async function saveScheduleDefaults() {
   const { body, error } = changedScheduleDefaults();
   if (error) { setControlMsg(`Nicht gespeichert: ${error}`, true); return; }
   if (!Object.keys(body).length) { setControlMsg('Keine geänderten Standards.'); return; }
-  if (body.defaultChargeCurrentA === null && chargeRuleWithoutDefault(scheduleLoadedRules || [], body)) {
+  if (body.defaultChargeCurrentA === null && scheduleLoadedRules === null) {
+    setControlMsg('Nicht gespeichert: Der Zeitplan der Box ist nicht geladen. Bitte „Laden“ drücken.', true);
+    return;
+  }
+  if (body.defaultChargeCurrentA === null && chargeRuleWithoutDefault(scheduleLoadedRules, body)) {
     setControlMsg(`Nicht gespeichert: ${CHARGE_DEFAULT_MISSING}`, true);
     return;
   }
