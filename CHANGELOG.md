@@ -39,6 +39,9 @@ verweist hierher.
 - Leitstand und Integrationen nennen deinen eingestellten Hersteller statt immer „Victron“. (#60)
 - Sperrt die fehlende Pro-Lizenz den EOS-Plan, sagt der EOS-Fahrplan im Leitstand das jetzt. (#60)
 - Die Familienseite zeigt ohne Pro-Lizenz eine DVhub-Seite mit Hinweis statt Programmtext. (#60)
+- Familienseite: Werte, die es bei deiner Vergütung nicht gibt (zum Beispiel der Marktwert), bleiben leer statt „0,00 ct“.
+- Wallbox mit OCPP: Nach dem Abstecken steht die Ladeleistung wieder auf 0. Bisher blieb der letzte Wert bis zur nächsten Ladung stehen.
+- MQTT und Home Assistant: „DVhub Strompreis“ zeigt jetzt den laufenden Börsenpreis. Bisher war der Wert immer leer.
 
 ### Direktvermarkter (Modbus)
 - Die Meldung „etwas gesendet, das nicht zum Profil passt“ erscheint nicht mehr, wenn ein anderes Gerät im Netz nur

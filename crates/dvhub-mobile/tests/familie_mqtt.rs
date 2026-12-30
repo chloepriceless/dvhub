@@ -333,7 +333,12 @@ fn publisher_wortgleich() {
         };
         let ex = dvhub_mobile::mqtt_publisher::Extras { pickup: None, halted: false, read_only: false, uptime_sec: 1.0 };
         let now = c["now"].as_i64().unwrap();
-        let msgs = dvhub_mobile::mqtt_publisher::publish_once_messages(&c["state"], &c["cfg"], now, &fake, &ex);
+        // Die Aufnahme erfand für die Preise eigene Feldnamen (`startTs`, `price`); echte Zeilen haben `ts` und `ct_kwh`.
+        let mut state = c["state"].clone();
+        for r in state.pointer_mut("/epex/data").and_then(Value::as_array_mut).into_iter().flatten() {
+            *r = json!({ "ts": r["startTs"], "ct_kwh": r["price"] });
+        }
+        let msgs = dvhub_mobile::mqtt_publisher::publish_once_messages(&state, &c["cfg"], now, &fake, &ex);
         let got: Vec<Value> = msgs
             .into_iter()
             .filter(|(t, _)| !t.ends_with("/system/uptime_sec"))
@@ -362,6 +367,30 @@ fn publisher_im_not_halt_ohne_vorgabe() {
     let ex = dvhub_mobile::mqtt_publisher::Extras { pickup: None, halted: false, read_only: false, uptime_sec: 0.0 };
     let msgs = dvhub_mobile::mqtt_publisher::publish_once_messages(&state, &json!({}), 0, &fake, &ex);
     assert!(msgs.iter().any(|(t, p)| t == "dvhub/control/grid_setpoint_w" && p == "-3000"));
+}
+
+/// „DVhub Strompreis“ in Home Assistant: Preis der laufenden Zeile, wie ihn die Preisquelle liefert (`ts`, `ct_kwh`).
+#[test]
+fn publisher_meldet_den_laufenden_boersenpreis() {
+    let ts = 1_798_000_200_000_i64;
+    let state = json!({ "epex": { "data": [{ "ts": ts - 900_000, "ct_kwh": 7.5 }, { "ts": ts, "ct_kwh": -1.25 }, { "ts": ts + 900_000, "ct_kwh": 9.0 }] } });
+    let fake = Fake::default();
+    let preis = |now: i64| {
+        let ex = dvhub_mobile::mqtt_publisher::Extras { pickup: None, halted: false, read_only: false, uptime_sec: 0.0 };
+        let msgs = dvhub_mobile::mqtt_publisher::publish_once_messages(&state, &json!({}), now, &fake, &ex);
+        msgs.into_iter().find(|(t, _)| t == "dvhub/price/epex_current_ct_kwh").map(|(_, p)| p).unwrap()
+    };
+    assert_eq!([preis(ts - 1), preis(ts), preis(ts + 899_999)], ["7.5", "-1.25", "-1.25"]);
+    assert_eq!([preis(ts - 900_001), preis(ts + 2 * 3_600_000)], ["null", "null"], "ohne laufende Zeile leer");
+}
+
+/// Marktwert und DV-Erlös sind bei fester Vergütung absichtlich leer. Leer ist nicht 0 ct.
+#[test]
+fn familie_zeigt_leere_kennzahlen_nicht_als_null_cent() {
+    let k = json!({ "exportKwh": 12.345, "dvRevenueCtKwh": null, "periodMarketValueCtKwh": null, "exportRevenueEur": 0 });
+    let o = dvhub_mobile::family::pick_period_kpis(Some(&k));
+    assert_eq!((&o["exportKwh"], &o["exportRevenueEur"]), (&json!(12.35), &json!(0)));
+    assert_eq!((&o["dvRevenueCtKwh"], &o["periodMarketValueCtKwh"], &o["netEur"]), (&Value::Null, &Value::Null, &Value::Null));
 }
 
 // ── Befehle ───────────────────────────────────────────────────────────────────────────────────────────────────

@@ -205,10 +205,10 @@ pub fn publish_once_messages(state: &Value, cfg: &Value, now: i64, svc: &dyn App
     publ("battery/min_soc_pct", sv(&["victron", "minSocPct"], Value::Null));
     publ("solar/pv_total_w", sv(&["victron", "pvTotalW"], Value::Null));
     publ("solar/pv_dc_w", sv(&["victron", "pvPowerW"], Value::Null));
-    let price = get(state, &["epex", "data"])
-        .and_then(Value::as_array)
-        .and_then(|a| a.iter().find(|s| to_number(s.get("startTs")) <= now as f64 && to_number(s.get("endTs")) > now as f64))
-        .map_or(Value::Null, |s| nn_or(s.get("price"), Value::Null));
+    let price = state
+        .get("epex")
+        .and_then(|e| dvhub_core::ports::market::market_row_at(e, now))
+        .map_or(Value::Null, |r| nn_or(r.get("ct_kwh"), Value::Null));
     publ("price/epex_current_ct_kwh", price);
 
     let opt = state.get("optimizer").filter(|o| truthy(Some(o))).cloned().unwrap_or(json!({}));
