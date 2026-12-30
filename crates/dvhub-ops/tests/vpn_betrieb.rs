@@ -429,9 +429,13 @@ async fn abgebrochene_anfrage_laesst_den_aufbau_zu_ende_laufen() {
     *fake.hold.lock().unwrap() = None;
     fake.ifaces.lock().unwrap().push("wg0".into());
     gate.notify_waiters();
-    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-    m.start().await.unwrap();
-    assert_eq!(st(&m, "status"), json!("connected"), "{}", m.status());
+    for _ in 0..100 {
+        if st(&m, "status") == json!("connected") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!((st(&m, "status"), fake.count("wireguard up")), (json!("connected"), 1), "{}", m.status());
     dvhub_ops::vpn_manager::install_global(None);
     let _ = std::fs::remove_dir_all(&dir);
 }
