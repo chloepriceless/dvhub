@@ -297,6 +297,10 @@ verweist hierher.
 - Abgelaufene Regeln werden beim Speichern nicht wieder eingeschaltet, Änderungen aus einem zweiten Fenster nicht ungefragt überschrieben.
 - Rückfragen erscheinen auf Leitstand, Historie, Integrationen, Explorer und Familienseite wieder als Fenster in der Mitte (etwa „Zeitplan geändert“ oder „API-Token eingeben“). Vorher standen sie ungestaltet am Ende der Seite und waren leicht zu übersehen.
 - Eine Sicherung wird ganz oder gar nicht wiederhergestellt, Gründe stehen im Klartext.
+- Installation direkt auf Linux (ohne Docker): Sicherung herunterladen und zurückspielen geht jetzt auch, wenn die Datenbank unter `127.0.0.1`
+  eingetragen ist. Bisher brach beides mit „no password supplied“ ab. „Jetzt sichern“ und die nächtliche Sicherung waren nicht betroffen.
+- Fällt beim Zurückspielen einer vollständigen Sicherung genau beim Umschalten der Strom aus, gilt danach entweder die bisherige oder die
+  zurückgespielte Datenbank. Bisher konnten in diesen wenigen Sekunden beide verloren gehen.
 - Zeitplan: Wer eine Zeile mit Teileinspeisung bearbeitet, behält die Teileinspeisung. Schaltet die Box eine Regel ab, bleiben die anderen
   Regeln der Zeile an; die abgeschaltete ist mit „(aus)“ markiert. Wer eine solche Regel bearbeitet (Wert, Stop-SoC oder Zeitfenster), schaltet
   sie damit wieder ein.

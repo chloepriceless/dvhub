@@ -25,7 +25,7 @@ fn env() -> Option<Env> {
     let bin = std::env::var("DVHUB_TEST_PG_BIN").ok()?;
     let mut p = v.splitn(3, ':');
     let (host, port, pw) = (p.next()?.to_string(), p.next()?.parse().ok()?, p.next()?.to_string());
-    let rt = PgRuntime { direct: true, bin_dir: bin, admin_user: "postgres".into(), admin_password: pw.clone() };
+    let rt = PgRuntime { direct: true, bin_dir: bin, admin_user: "postgres".into(), admin_password: pw.clone(), ..Default::default() };
     Some(Env { host, port, pw, rt })
 }
 
@@ -85,9 +85,19 @@ async fn wiederherstellung_erfolg_und_abgeschnittener_dump() {
     assert_eq!(count(&d).await, 10);
     d.close();
 
-    // 1) Erfolg
-    let r = run_db_restore(&dbj(&e, main), &f, &e.rt, &SysRunner).await;
+    // 1) Erfolg. Währenddessen gibt es die Hauptdatenbank in jedem Augenblick: Fällt der Strom aus, gilt die alte oder die neue. Vorher
+    // fehlte sie zwischen den Umbenennungen, das Startskript legte dann eine leere an.
+    let (ziel, da) = (dbj(&e, main), "SELECT count(*)::text AS n FROM pg_database WHERE datname = 'vdb_rs_main'");
+    let mut lauf = std::pin::pin!(run_db_restore(&ziel, &f, &e.rt, &SysRunner));
+    let (mut geprueft, mut ohne) = (0, 0);
+    let r = loop {
+        tokio::select! {
+            r = &mut lauf => break r,
+            n = text(&admin, da) => { geprueft += 1; ohne += usize::from(n != "1"); }
+        }
+    };
     assert_eq!(r["ok"], json!(true), "{r}");
+    assert_eq!(ohne, 0, "ohne Hauptdatenbank: {ohne} von {geprueft} Blicken");
     let d = db(&e, main);
     assert_eq!(count(&d).await, 100, "Daten aus dem Dump");
     let n = names(&admin).await;
@@ -269,7 +279,13 @@ async fn restore_gegen_postgresql_16_meldet_verstaendlich() {
     };
     let mut p = v.splitn(3, ':');
     let (host, port, pw) = (p.next().unwrap().to_string(), p.next().unwrap().parse().unwrap(), p.next().unwrap().to_string());
-    let rt = PgRuntime { direct: true, bin_dir: e17.rt.bin_dir.clone(), admin_user: "postgres".into(), admin_password: pw.clone() };
+    let rt = PgRuntime {
+        direct: true,
+        bin_dir: e17.rt.bin_dir.clone(),
+        admin_user: "postgres".into(),
+        admin_password: pw.clone(),
+        ..Default::default()
+    };
     let e16 = Env { host, port, pw, rt };
     let name = "vdb_rs_pg16";
     for e in [&e16, &e17] {

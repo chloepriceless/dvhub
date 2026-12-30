@@ -201,6 +201,8 @@ pub struct PgRuntime {
     pub bin_dir: String,
     pub admin_user: String,
     pub admin_password: String,
+    /// Ordner des Datenbank-Sockets; leer = [`PG_SOCKET_DIR`].
+    pub socket_dir: String,
 }
 
 impl PgRuntime {
@@ -215,6 +217,7 @@ impl PgRuntime {
             bin_dir: nz("DVHUB_PG_BIN_DIR", "/usr/bin"),
             admin_user: nz("DVHUB_DB_ADMIN_USER", PG_SUPERUSER),
             admin_password: get("DVHUB_DB_ADMIN_PASSWORD").unwrap_or_default(),
+            socket_dir: String::new(),
         }
     }
     pub fn from_process() -> Self {
@@ -255,6 +258,41 @@ fn conn_parts(database: &Value) -> (String, String, String) {
     let port = s(database.get("port")).unwrap_or_else(|| "5432".into());
     let db = s(database.get("name")).or_else(|| s(database.get("database"))).unwrap_or_else(|| "dvhub".into());
     (host, port, db)
+}
+
+/// Hier legen Debian, Ubuntu und Raspberry Pi OS den Socket von PostgreSQL ab.
+const PG_SOCKET_DIR: &str = "/var/run/postgresql";
+
+/// Zugang des DB-Admins für einen Vorgang: `database`, nativ mit dem Socket als Host, wenn er zum eingetragenen Server gehört.
+///
+/// Nativ laufen die Programme per sudo als `postgres`. Ab Werk lässt PostgreSQL ihn nur über den Socket ohne Passwort herein, nicht über
+/// 127.0.0.1 (so trägt es `packaging/install.sh` ein). Am selben Port können zwei Server laufen, einer nur über den Socket, einer nur über
+/// 127.0.0.1. Deshalb zählt der Socket nur, wenn beide Wege dieselbe Startzeit melden; sonst bleibt es beim eingetragenen Host wie bis
+/// 1.1.0. Einmal je Vorgang aufrufen und das Ergebnis für alle Befehle nehmen.
+pub async fn admin_database(database: &Value, rt: &PgRuntime, run: &dyn Runner) -> Value {
+    let (host, port, db) = conn_parts(database);
+    let dir = if rt.socket_dir.is_empty() { PG_SOCKET_DIR } else { &rt.socket_dir };
+    let here = matches!(host.as_str(), "127.0.0.1" | "localhost" | "::1");
+    if rt.direct || !here || !Path::new(dir).join(format!(".s.PGSQL.{port}")).exists() {
+        return database.clone();
+    }
+    let sql = "SELECT extract(epoch FROM pg_postmaster_start_time())";
+    let mut socket = database.clone();
+    socket["host"] = json!(dir);
+    let (c, a) = rt.wrap(PG_PSQL_BIN, build_psql_args(&socket, sql, rt, Some("postgres")));
+    let admin = run.run(&c, &a, &rt.admin_env(), 8000).await;
+    let user = s(database.get("user")).unwrap_or_else(|| "dvhub".into());
+    let env: Vec<(String, String)> = s(database.get("password")).map(|pw| ("PGPASSWORD".into(), pw)).into_iter().collect();
+    // Die eigene Datenbank kann nach einem Stromausfall fehlen oder gesperrt sein, dann über die Wartungsdatenbank.
+    for name in [db.as_str(), "postgres"] {
+        let args = ["-h", &host, "-p", &port, "-U", &user, "-d", name, "-w", "-Atqc", sql].map(str::to_string);
+        let own = run.run("psql", &args, &env, 8000).await;
+        if own.ok {
+            let same = admin.ok && !own.stdout.trim().is_empty() && own.stdout.trim() == admin.stdout.trim();
+            return if same { socket } else { database.clone() };
+        }
+    }
+    database.clone()
 }
 
 /// Node `buildPgDumpArgs` → `(args, dbName)`.
@@ -429,6 +467,7 @@ pub async fn run_db_restore(database: &Value, in_file: &str, rt: &PgRuntime, run
     if rt.admin_missing() {
         return fail(None, ADMIN_MISSING_HINT.into(), false);
     }
+    let database = &admin_database(database, rt, run).await;
     let env = rt.admin_env();
     let psql = |sql: String, over: Option<&'static str>| {
         let (c, a) = rt.wrap(PG_PSQL_BIN, build_psql_args(database, &sql, rt, over));
@@ -606,9 +645,7 @@ async fn restore_full(
         return fail(create.code, format!("DB konnte nicht neu angelegt werden: {}", create.stderr));
     }
     // Kennzeichen am Datenbank-Objekt (überlebt das Umbenennen): nur so gekennzeichnete Reste räumt der Start auf.
-    let mark = |n: &str| psql(database, format!("COMMENT ON DATABASE \"{n}\" IS '{}'", restore_mark(db_name)), Some("postgres"));
-    let unmark = || psql(database, format!("COMMENT ON DATABASE \"{db_name}\" IS NULL"), Some("postgres"));
-    mark(&new_name).await;
+    psql(database, format!("COMMENT ON DATABASE \"{new_name}\" IS '{}'", restore_mark(db_name)), Some("postgres")).await;
     let ext = psql(&new_db, "CREATE EXTENSION IF NOT EXISTS timescaledb".into(), None).await;
     if !ext.ok {
         drop_new().await;
@@ -650,7 +687,9 @@ async fn restore_full(
             ),
         );
     }
-    // Umschalten: Anwendung aussperren, alte beiseite, neue auf den richtigen Namen.
+    // Umschalten: Anwendung aussperren, dann alte beiseite und neue auf den richtigen Namen in EINEM Befehl. PostgreSQL führt ihn als
+    // eine Transaktion aus: Fällt der Strom aus, gilt danach die alte oder die neue, nie keine von beiden.
+    let mut switch = Vec::new();
     if had_old {
         psql(database, format!("ALTER DATABASE \"{db_name}\" CONNECTION LIMIT 0"), Some("postgres")).await;
         psql(
@@ -659,33 +698,22 @@ async fn restore_full(
             Some("postgres"),
         )
         .await;
-        mark(db_name).await;
-        let mv = psql(database, format!("ALTER DATABASE \"{db_name}\" RENAME TO \"{bak}\""), Some("postgres")).await;
-        if !mv.ok {
-            unmark().await;
-            psql(database, format!("ALTER DATABASE \"{db_name}\" CONNECTION LIMIT -1"), Some("postgres")).await;
-            drop_new().await;
-            return fail(
-                mv.code,
-                format!("alte DB konnte nicht beiseite gelegt werden: {} (die bisherige Datenbank ist unverändert)", mv.stderr),
-            );
-        }
+        switch.push(format!("COMMENT ON DATABASE \"{db_name}\" IS '{}'", restore_mark(db_name)));
+        switch.push(format!("ALTER DATABASE \"{db_name}\" RENAME TO \"{bak}\""));
     }
-    let take = psql(database, format!("ALTER DATABASE \"{new_name}\" RENAME TO \"{db_name}\""), Some("postgres")).await;
+    switch.push(format!("ALTER DATABASE \"{new_name}\" RENAME TO \"{db_name}\""));
+    switch.push(format!("COMMENT ON DATABASE \"{db_name}\" IS NULL"));
+    let take = psql(database, switch.join("; "), Some("postgres")).await;
+    if had_old || take.ok {
+        psql(database, format!("ALTER DATABASE \"{db_name}\" CONNECTION LIMIT -1"), Some("postgres")).await;
+    }
     if !take.ok {
-        if had_old {
-            psql(database, format!("ALTER DATABASE \"{bak}\" RENAME TO \"{db_name}\""), Some("postgres")).await;
-            unmark().await;
-            psql(database, format!("ALTER DATABASE \"{db_name}\" CONNECTION LIMIT -1"), Some("postgres")).await;
-        }
         drop_new().await;
         return fail(
             take.code,
-            format!("neue DB konnte nicht umbenannt werden: {} (die bisherige Datenbank ist unverändert)", take.stderr),
+            format!("Umschalten auf die neue DB fehlgeschlagen: {} (die bisherige Datenbank ist unverändert)", take.stderr),
         );
     }
-    unmark().await;
-    psql(database, format!("ALTER DATABASE \"{db_name}\" CONNECTION LIMIT -1"), Some("postgres")).await;
     if had_old {
         psql(database, format!("DROP DATABASE IF EXISTS \"{bak}\" WITH (FORCE)"), Some("postgres")).await;
     }
@@ -727,6 +755,7 @@ pub async fn cleanup_restore_leftovers(database: &Value, rt: &PgRuntime, run: &d
     if name.is_empty() || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_') {
         return json!({"skipped": "name"});
     }
+    let database = &admin_database(database, rt, run).await;
     let env = rt.admin_env();
     let psql = |sql: String| {
         let (c, a) = rt.wrap(PG_PSQL_BIN, build_psql_args(database, &sql, rt, Some("postgres")));
@@ -910,7 +939,13 @@ pub(crate) mod tests {
     #[test]
     fn bausteine_wie_node() {
         let v: Value = serde_json::from_str(include_str!("../sql/db-backup-vectors.json")).unwrap();
-        let direct = PgRuntime { direct: true, bin_dir: "/opt/pg/bin".into(), admin_user: "dbadmin".into(), admin_password: "x".into() };
+        let direct = PgRuntime {
+            direct: true,
+            bin_dir: "/opt/pg/bin".into(),
+            admin_user: "dbadmin".into(),
+            admin_password: "x".into(),
+            ..Default::default()
+        };
         for c in v["dump"].as_array().unwrap() {
             let rt = if c["direct"] == json!(true) { direct.clone() } else { PgRuntime::default() };
             let got = build_pg_dump_args(c["scope"].as_str().unwrap(), &c["database"], c["superuser"] == json!(true), &rt);
@@ -996,8 +1031,9 @@ pub(crate) mod tests {
         let i_post = at("timescaledb_post_restore");
         let i_park = at("RENAME TO \"dvhub_vor_restore_");
         let i_take = c.iter().position(|x| x.contains("\"dvhub_restore_") && x.contains("RENAME TO \"dvhub\"")).expect("Umbenennen");
+        assert_eq!(i_park, i_take, "beide Umbenennungen in einem Befehl: Fällt der Strom aus, gilt die alte oder die neue, nie keine");
         let i_drop = at("DROP DATABASE IF EXISTS \"dvhub_vor_restore_");
-        assert!(i_create < i_restore && i_restore < i_post && i_post < i_park && i_park < i_take && i_take < i_drop, "{c:?}");
+        assert!(i_create < i_restore && i_restore < i_post && i_post < i_park && i_take < i_drop, "{c:?}");
         assert!(!c.iter().any(|x| x.contains("DROP DATABASE IF EXISTS \"dvhub\" ")), "Hauptdatenbank wird nie direkt gelöscht");
         assert!(!c.iter().any(|x| x.contains("--clean")), "voller Dump: ohne --clean");
     }
@@ -1042,8 +1078,38 @@ pub(crate) mod tests {
         );
     }
 
+    /// Scheitert das Umschalten, bleibt die bisherige Datenbank unter ihrem Namen und wieder erreichbar.
+    #[tokio::test]
+    async fn gescheitertes_umschalten_laesst_die_bisherige_datenbank_in_betrieb() {
+        let nein = CmdOut { ok: false, code: Some(1), stdout: String::new(), stderr: "is being accessed by other users".into() };
+        let r = FakeRunner {
+            answers: vec![
+                ("-l /tmp/x.dump", toc_ok()),
+                ("FROM pg_database", one()),
+                ("FROM pg_extension", one()),
+                ("RENAME TO \"dvhub\"", nein),
+            ],
+            ..Default::default()
+        };
+        let out = run_db_restore(&json!({"name": "dvhub", "user": "dvhub"}), "/tmp/x.dump", &PgRuntime::default(), &r).await;
+        assert_eq!(out["ok"], json!(false), "{out}");
+        assert!(out["stderr"].as_str().unwrap().contains("bisherige Datenbank ist unverändert"), "{out}");
+        let c = calls_of(&r);
+        let nach = c.iter().position(|x| x.contains("RENAME TO \"dvhub\"")).unwrap();
+        let danach = &c[nach + 1..];
+        assert!(danach.iter().any(|x| x.contains("ALTER DATABASE \"dvhub\" CONNECTION LIMIT -1")), "{danach:?}");
+        assert!(danach.iter().any(|x| x.contains("DROP DATABASE IF EXISTS \"dvhub_restore_")), "{danach:?}");
+        assert!(!danach.iter().any(|x| x.contains("RENAME") || x.contains("_vor_restore_")), "nichts zurückzubauen: {danach:?}");
+    }
+
     fn direct() -> PgRuntime {
-        PgRuntime { direct: true, bin_dir: "/usr/bin".into(), admin_user: "postgres".into(), admin_password: "x".into() }
+        PgRuntime {
+            direct: true,
+            bin_dir: "/usr/bin".into(),
+            admin_user: "postgres".into(),
+            admin_password: "x".into(),
+            ..Default::default()
+        }
     }
 
     /// V-DB P1: Reste neben der Hauptdatenbank werden gelöscht.
@@ -1067,6 +1133,71 @@ pub(crate) mod tests {
         let c = calls_of(&r);
         assert!(c.iter().any(|x| x.contains("ALTER DATABASE \"dvhub\" CONNECTION LIMIT -1")));
         assert!(!c.iter().any(|x| x.contains("dvhub_restore_x") || x.contains("andere")));
+    }
+
+    /// Nativ meldet sich DVhub per sudo als `postgres` an. Über 127.0.0.1 (Eintrag von install.sh) verlangt PostgreSQL ein Passwort, über
+    /// den Socket nicht; bis 1.1.0 scheiterte das Zurückspielen deshalb immer. Der Socket zählt nur, wenn er zum eingetragenen Server gehört.
+    #[tokio::test]
+    async fn db_admin_nimmt_den_socket_nur_vom_eingetragenen_server() {
+        let dir = std::env::temp_dir().join(format!("dvhub-pgsock-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(".s.PGSQL.5433"), "").unwrap();
+        let sock = dir.to_string_lossy().to_string();
+        let nativ = PgRuntime { socket_dir: sock.clone(), ..Default::default() };
+        let dbj = |host: &str, port: u16| json!({"host": host, "port": port, "name": "dvhub", "user": "dvhub", "password": "geheim"});
+        let zeit = |t: &str| CmdOut { ok: true, code: Some(0), stdout: format!("{t}\n"), stderr: String::new() };
+        let nein = || CmdOut { ok: false, code: Some(2), stdout: String::new(), stderr: "abgelehnt".into() };
+        // Antworten: Admin über den Socket, eigener Zugang zur eigenen Datenbank, eigener Zugang zur Wartungsdatenbank.
+        let wahl = |d: Value, rt: PgRuntime, admin: CmdOut, eigen: CmdOut, wartung: CmdOut| async move {
+            let r = FakeRunner {
+                answers: vec![("-u postgres", admin), ("-U dvhub -d dvhub", eigen), ("-U dvhub -d postgres", wartung)],
+                ..Default::default()
+            };
+            let host = admin_database(&d, &rt, &r).await["host"].as_str().unwrap().to_string();
+            (host, r.calls.into_inner().unwrap())
+        };
+        let gut = || zeit("1798.5");
+        for host in ["127.0.0.1", "localhost", "::1"] {
+            let (h, calls) = wahl(dbj(host, 5433), nativ.clone(), gut(), gut(), nein()).await;
+            assert_eq!(h, sock, "{host}");
+            let eigen = calls.iter().find(|(c, _, _)| c == "psql").expect("eigener Zugang");
+            assert_eq!(eigen.2, vec![("PGPASSWORD".to_string(), "geheim".to_string())], "Passwort nur über die Umgebung");
+            assert!(!format!("{:?}", eigen.1).contains("geheim"));
+        }
+        let lokal = || dbj("127.0.0.1", 5433);
+        assert_eq!(wahl(lokal(), nativ.clone(), gut(), nein(), gut()).await.0, sock, "eigene Datenbank gesperrt: Wartungsdatenbank");
+        assert_eq!(wahl(lokal(), nativ.clone(), gut(), zeit("1700.1"), gut()).await.0, "127.0.0.1", "zwei Server am selben Port");
+        assert_eq!(wahl(lokal(), nativ.clone(), gut(), nein(), nein()).await.0, "127.0.0.1", "nicht prüfbar: wie bis 1.1.0");
+        assert_eq!(wahl(lokal(), nativ.clone(), nein(), gut(), gut()).await.0, "127.0.0.1", "Socket lässt den Admin nicht herein");
+        for (d, rt, host, warum) in [
+            (dbj("127.0.0.1", 5432), nativ.clone(), "127.0.0.1", "kein Socket zu diesem Port"),
+            (dbj("192.0.2.7", 5433), nativ.clone(), "192.0.2.7", "andere Rechner bleiben"),
+            (lokal(), PgRuntime { socket_dir: sock.clone(), ..direct() }, "127.0.0.1", "Paket: Passwort"),
+        ] {
+            let (h, calls) = wahl(d, rt, gut(), gut(), gut()).await;
+            assert!(h == host && calls.is_empty(), "{warum}: {h} {calls:?}");
+        }
+        // Zurückspielen und Aufräumen legen den Zugang einmal fest: Alles danach geht an denselben Server.
+        for aufraeumen in [false, true] {
+            let r = FakeRunner {
+                answers: vec![
+                    ("-l /tmp/x.dump", toc_ok()),
+                    ("FROM pg_database", one()),
+                    ("FROM pg_extension", one()),
+                    ("start_time", gut()),
+                ],
+                ..Default::default()
+            };
+            let _ = match aufraeumen {
+                true => cleanup_restore_leftovers(&lokal(), &nativ, &r).await,
+                false => run_db_restore(&lokal(), "/tmp/x.dump", &nativ, &r).await,
+            };
+            let c = calls_of(&r);
+            assert_eq!(c.iter().filter(|x| x.contains("start_time")).count(), 2, "{c:?}");
+            let rest: Vec<_> = c.iter().filter(|x| x.contains(" -h ") && !x.contains("start_time")).collect();
+            assert!(!rest.is_empty() && rest.iter().all(|x| x.contains(&format!(" -h {sock} "))), "{rest:?}");
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// V-DB P1: fehlt die Hauptdatenbank, wird die jüngste beiseite gelegte zurückbenannt.
