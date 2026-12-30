@@ -379,3 +379,33 @@ async fn beschaedigte_config_oeffnet_das_heimnetz_nicht() {
         }
     }
 }
+
+/// Meldet ein Zwischenserver einen Aufrufer aus dem Internet, gilt die Anfrage nicht als Heimnetz, auch ohne eingetragene
+/// Zwischenserver. Aufrufer aus dem Heimnetz bleiben ohne Token.
+#[tokio::test]
+async fn zwischenserver_macht_das_internet_nicht_zum_heimnetz() {
+    for cfg in [json!({}), json!({"trustProxy": true}), json!({"trustProxy": true, "trustedProxyIps": ["192.168.1.99"]})] {
+        let mut cfg = cfg;
+        cfg["apiToken"] = json!("s3cret-token-xyz");
+        let c = ctx(cfg.clone());
+        let a = app(&c, false);
+        for peer in [LAN, LO] {
+            for (kopf, wert, frei) in [
+                ("x-forwarded-for", "8.8.8.8", false),
+                ("x-forwarded-for", "192.168.1.7, 8.8.8.8", false),
+                ("x-forwarded-for", "2001:4860:4860::8888", false),
+                ("x-real-ip", "8.8.8.8", false),
+                ("x-forwarded-for", "192.168.1.7", true),
+                ("x-forwarded-for", "unknown", true),
+            ] {
+                let mut call = get("/api/status", peer);
+                call.headers.push((kopf, wert));
+                let want = if frei { StatusCode::OK } else { StatusCode::UNAUTHORIZED };
+                assert_eq!(send(&a, call).await.0, want, "{cfg} {peer} {kopf}: {wert}");
+                let mut call = get("/api/status", peer);
+                call.headers.extend([(kopf, wert), ("authorization", "Bearer s3cret-token-xyz")]);
+                assert_eq!(send(&a, call).await.0, StatusCode::OK, "mit Token");
+            }
+        }
+    }
+}

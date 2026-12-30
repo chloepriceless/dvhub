@@ -78,6 +78,7 @@
 # --- Vertrauensanker und Lizenzen ------------------------------------------------
 + release-keys/allowed_signers
 + LICENSE.md
++ LICENSE-ECL-1.0.md
 + THIRD-PARTY-LICENSES.md
 + COMMERCIAL_LICENSE.md
 + CHANGELOG.md

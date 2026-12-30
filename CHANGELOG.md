@@ -10,10 +10,25 @@ verweist hierher.
 
 ## [Unreleased]
 
-Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den Betrieb gilt die letzte Version unter
-[Releases](https://github.com/chloepriceless/dvhub/releases).
+## [1.1.1] - 2026-12-30
+
+### Bitte vor dem Update lesen
+- **Neue Lizenz:** Die Pro-Prüfung darf nicht entfernt oder umgangen werden. Text: LICENSE.md unter github.com/chloepriceless/dvhub
+- **VPN zum Direktvermarkter:** Profile mit eigenen Skripten (`leftupdown`) oder `include` werden abgeschaltet. Bitte vorher ein Profil ohne diese Zeilen hochladen.
+- **Heikle Funktionen** wie Sicherung mit Zugangsdaten oder VPN-Profil hochladen fragen jetzt auch zu Hause nach dem API-Token deiner Box.
+- **DVhub über einen eigenen Zwischenserver (z. B. nginx) im Internet?** Zugriffe von außen brauchen dort jetzt immer das API-Token deiner Box.
+- **Standard-Ladestrom prüfen:** Frühere Versionen trugen ungefragt 100 A ein. Nicht löschen, sondern den Wert eintragen, den dein Akku verträgt.
+- **Zurück auf 1.1.0?** SMA-, FoxESS- oder LG-Steuerung erst ausschalten, dann sma, foxess, lgEss aus der Konfiguration löschen. Sonst speichert 1.1.0 nichts.
+
+### Sicherheit
+- Das EEBUS-Hilfsprogramm ist mit Go 1.27.5 gebaut. Damit sind vier bekannte Sicherheitslücken in Go geschlossen. Betroffen waren Anlagen, auf denen EEBUS
+  eingeschaltet ist (ab Werk aus).
 
 ### Leitstand
+- **Kommt „Not-Halt“ oder „Fortsetzen“ nicht an, steht das jetzt direkt unter dem Knopf** und im roten Balken, mit der Bitte, noch einmal zu
+  drücken. Bisher war die Meldung in der Ansicht „Einfach“ nicht zu sehen.
+- Preiskurve: Aus einer Auswahl für morgen wird keine Regel mehr, die schon heute läuft. Zeitplan-Regeln kennen nur die Uhrzeit. DVhub sagt das
+  jetzt; anlegen kannst du sie, sobald die Uhrzeit heute vorbei ist.
 - „Forecast & Energiebilanz“: Am Diagramm lässt sich die Vorschau wählen: 24 h (Vorgabe), 48 h, 72 h, 120 h oder alles.
   Der Browser merkt sich die Wahl. Jede Linie endet dort, wo ihre Prognose endet; über mehrere Tage steht an
   Mitternacht der Wochentag an der Achse. Endet die Prognose vor dem gewählten Zeitraum, sagt ein Satz unter dem
@@ -22,6 +37,25 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
   nicht mehr die Tagessumme von VRM (die deutlich abweichen konnte, zum Beispiel durch altes Autoladen). Nach einem
   Neustart steht bis Mitternacht nur der Rest des Tages da („Rest heute“). Die VRM-Summe erscheint nur noch, wenn auch
   die Prognose selbst aus VRM kommt.
+
+### Anzeige
+- Integrationen: „Online“ steht nur noch bei frischen Werten. Neu ist „Veraltet“: Werte älter als 30 s, und seitdem ist eine Abfrage gescheitert. (#60)
+- Leitstand und Integrationen nennen deinen eingestellten Hersteller statt immer „Victron“. (#60)
+- Sperrt die fehlende Pro-Lizenz den EOS-Plan, sagt der EOS-Fahrplan im Leitstand das jetzt. (#60)
+- Die Familienseite zeigt ohne Pro-Lizenz eine DVhub-Seite mit Hinweis statt Programmtext. (#60)
+- Familienseite: Werte, die es bei deiner Vergütung nicht gibt (zum Beispiel der Marktwert), bleiben leer statt „0,00 ct“.
+- Wallbox von evcc auf direkten Anschluss umgestellt: „Modus bei Stopp“ aus evcc-Zeiten verhindert das Stoppen nicht mehr (zum Beispiel openWB, OCPP).
+- Wallbox mit OCPP: Nach dem Abstecken steht die Ladeleistung wieder auf 0. Bisher blieb der letzte Wert bis zur nächsten Ladung stehen.
+- MQTT und Home Assistant: „DVhub Strompreis“ zeigt jetzt den laufenden Börsenpreis. Bisher war der Wert immer leer.
+
+### Meldungen, Datenspende, Lizenz
+- **Meldungen über ntfy, Telegram und Pushover kommen jetzt an.** Bisher klappte nur die Testnachricht, echte Meldungen blieben aus. Ein
+  eingeschalteter Kanal genügt.
+- **Datenspende:** Selbst vergebene Namen von Geräten, MQTT-Kacheln und Ladepunkten bleiben auf deiner Box, das Projekt sieht nur noch „Gerät 1“.
+  Bisher gingen sie beim Anmelden mit, obwohl der Hinweis „keine Namen“ versprach. Schon angemeldete Namen kannst du beim Projekt löschen lassen.
+- Datenspende: Wählst du eine Quelle ab, gehen auch ihre noch wartenden Werte nicht mehr hinaus.
+- Nach dem Wechsel auf eine größere Lizenz gilt Pro sofort. Bisher konnte es bis zu 24 Stunden dauern, wenn zu viel PV-Leistung gemessen war.
+- Hilfe zum anzulegenden Wert: Das Rechenbeispiel nannte einen zu kleinen Wert (7,08 statt 7,56 ct).
 
 ### Direktvermarkter (Modbus)
 - Die Meldung „etwas gesendet, das nicht zum Profil passt“ erscheint nicht mehr, wenn ein anderes Gerät im Netz nur
@@ -32,11 +66,14 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
   dem Befehl. Erkennt DVhub den Absender als Direktvermarkter, zum Beispiel kurz nach einem Neustart, entfällt der Hinweis.
 - Eine Gerätesuche, die in Abständen über 20 Minuten wiederkommt (zum Beispiel täglich), gilt nicht mehr als Direktvermarkter. Unpassende
   Werte erscheinen nicht mehr als Netzleistung. Viele offene Verbindungen legen die Schnittstelle nicht mehr lahm.
-- Sie verschwindet 2 Stunden nach dem letzten Vorkommen statt nach 24 Stunden.
+- Die Meldung zum unpassenden Befehl verschwindet 2 Stunden nach dem letzten Vorkommen statt nach 24 Stunden.
 - Kam eine Teilgrenze des Direktvermarkters nicht sicher beim Wechselrichter an, wird sie bei der Freigabe auf 100 % jetzt zurückgestellt. Bisher
   konnte die Anlage begrenzt bleiben.
 
 ### Strompreis
+- **Direktvermarktung mit Marktprämie im Planer:** Im Januar rechnete DVhub bisher ohne Prämie, bis der amtliche Jahresmarktwert des
+  Vorjahres veröffentlicht war. Jetzt gilt bis dahin der laufende Wert des Vorjahres.
+- Fällt das Internet aus, gelten die schon bekannten Börsenpreise weiter. Bisher endeten dann Negativpreis-Schutz und Planung, bis ein Abruf gelang.
 - Beim eigenen dynamischen Tarif gibt es das Feld „Aufschlag auf den Börsenpreis (%)“, für Tarife wie „Börsenpreis plus 3 %“, auch je
   Preiszeitraum. Ohne Eintrag rechnet DVhub wie bisher.
 - Feste Einspeisevergütung: Der Satz ist jetzt einstellbar („Feste Einspeisevergütung (ct/kWh)“, zum Beispiel 28,74), mit „gilt ab“. Historie und
@@ -81,7 +118,7 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
 ### Neue Akku-Steuerungen (Beta, ab Werk aus)
 - FoxESS H1, LG ESS Home 8/10 und SMA Sunny Boy Storage. Sie sind noch an keinem echten Gerät erprobt. Zum Einschalten sind zwei Schalter nötig:
   Steuerung an, und die Bestätigung, dass kein anderes System diesen Akku steuert.
-- Zur Auswahl stehen sie nur im Kanal „dev“. Wer eine davon eingerichtet hat und zu „stable“ wechselt, behält sie samt Schaltern.
+- Sie stehen auf „stable“ und „dev“ zur Wahl, mit „(Beta)“ gekennzeichnet. Wer eine davon eingerichtet hat und den Kanal wechselt, behält sie samt Schaltern.
 - SMA kann das Abschalten nicht bestätigen. Nach einem Not-Halt steht dort: „Abschaltbefehl angenommen, Bestätigung ist bei SMA nicht möglich“. Bitte am
   Gerät oder in der SMA-App nachsehen. Bei LG dauert die Bestätigung etwa 20 Sekunden.
 - Wurde das LG-Gerät getauscht und die Steuerung ausgeschaltet, zeigt der Not-Halt „nicht feststellbar“ statt „zurückgesetzt“.
@@ -99,6 +136,8 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
 - Für heikle Funktionen brauchst du jetzt das API-Token deiner DVhub-Box, auch zu Hause: Sicherung mit Zugangsdaten, Datenbank herunterladen und
   wiederherstellen, VPN-Profil hochladen, Token ändern, Ziel der automatischen Sicherung, Zugriffsschutz. DVhub fragt einmal je Browser danach.
   Du findest es in dem Browser, mit dem du DVhub eingerichtet hast: Einstellungen → System → Zugang.
+- Erreichst du DVhub über einen eigenen Zwischenserver (z. B. nginx) aus dem Internet, brauchen Zugriffe von außen immer das API-Token, auch wenn die
+  Adresse des Zwischenservers nicht eingetragen ist. Zu Hause und über die Handy-App ändert sich nichts.
 - Token vergessen? Auf der Box nachlesen: `sudo grep '"apiToken"' /etc/dvhub/config.json`, bei Docker
   `docker exec <Name des Containers> grep '"apiToken"' /etc/dvhub/config.json` (Kombi-Container: `/data/config/config.json`),
   beim Debian-Paket (`apt`) `sudo grep '"apiToken"' /var/lib/dvhub/config/config.json`.
@@ -107,15 +146,23 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
 - Box ohne Token: Der Hinweis nennt jetzt einen Weg, der bei eingeschränktem Heimnetz geht.
 
 ### Einrichtung
+- VRM, Benachrichtigungen und Prognose-Anbieter zeigen nach dem Neuladen der Seite wieder deine Einstellungen. Bisher waren die Felder dann leer,
+  und „Speichern“ löschte Kennungen und Adressen.
+- EEBUS-Kopplung: Die gewählte Rolle und die getippte SKI bleiben stehen. Bisher setzte die Seite sie alle 5 Sekunden zurück; eine Steuerbox konnte
+  so als normales Gerät gekoppelt werden. Hast du eine Steuerbox gekoppelt, prüfe unter „Gekoppelt“, ob dort „Steuerbox“ steht.
+- „Portal-Kopplung getrennt“ steht nur noch da, wenn die Box das Trennen bestätigt hat.
 - Der Einrichtungs-Assistent bietet alle Hersteller an, nicht mehr nur Victron. Noch nicht an Hardware getestete tragen „(Beta)“ und
   einen Hinweis. Bei den MQTT-Profilen fragt er nach der Broker-Adresse (#59).
 - Auch die Einstellungen zeigen auf „stable“ alle Hersteller, mit derselben Kennzeichnung und demselben Hinweis. Wer im Assistenten
   ein Beta-Profil gewählt hat, findet es dort nach einem Wechsel wieder.
+- **Vorsicht bei anderen Beta-Profilen mit Akku-Steuerung:** Sie haben keinen eigenen Schalter und sind an keinem echten Gerät erprobt.
+- Das betrifft AlphaESS, Deye HP3, GoodWe, Growatt, Huawei, Kostal, SOFAR, SolarEdge, SolaX und Solis. Sie steuern, sobald Plan oder Regel anliegt.
 - Auch die Ersteinrichtung auf einer neuen Box bietet alle Hersteller an. Die Anlagenadresse ist nur Pflicht, wenn kein Broker sie
   ersetzt; Broker-Adressen werden geprüft. Profile, die sich nicht laden lassen, stehen nicht mehr zur Wahl.
 
 ### Verbindungen
 - Das VPN verbindet sich nach Stromausfall oder voller Platte von selbst wieder.
+- VPN: Wer auf „Reconnect“ tippte und gleich die Seite verließ, konnte den Tunnel bis zum nächsten Neustart verlieren. Jetzt läuft der Aufbau zu Ende.
 - **IPsec-Profile, die eigene Skripte starten (`leftupdown`, `rightupdown`) oder andere Dateien einbinden (`include`), werden beim Update abgeschaltet**, wenn
   DVhub direkt auf dem System installiert ist. Die Verbindung kommt dann nicht mehr zustande. Bitte vorher ein Profil ohne diese Zeilen hochladen. Alle
   anderen Profile laufen weiter.
@@ -152,7 +199,7 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
 - Liefert EOS länger keinen Plan, übernimmt die Kleine Börsenautomatik, auch wenn die Uhr verstellt wurde.
 - Neu: Nebelmodus. Ist Nebel gemeldet, senkt DVhub die PV-Prognose für diesen Tag, weil alle Prognosedienste dann zu viel vorhersagen. DVhub lernt
   aus den letzten Nebeltagen deiner Anlage und nimmt die Senkung zurück, wenn doch die Sonne kommt. Ausschalten: Einstellungen →
-  Preise & Daten → Vorhersage & PV → „Nebelmodus“.
+  Meine Anlage → PV-Anlage → „Nebelmodus“.
 - Mit pvnode speichert DVhub jetzt auch das Wetter von dort. Das kostet keinen zusätzlichen Abruf.
 - Fehlen die Preise für morgen, holt DVhub sie am Nachmittag aus einer zweiten Quelle. Unmögliche Preise werden verworfen.
 - DVhub übernimmt Preise für morgen erst, wenn der Preisserver sie bestätigt hat, und fragt bis dahin weiter nach. Ändern sich die Preise für
@@ -188,6 +235,7 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
   verschoben wird.
 - Installation ohne Container: Wird die Rechenzeit knapp, bekommt DVhub mehr davon als die Datenbank auf demselben Gerät (`CPUWeight`). Das gilt nach
   dem Update von selbst; eigene Vorgaben in systemd bleiben. Beim Debian-Paket und im Kombi-Container ändert sich nichts.
+- Der LUOX-Abgleich über lange Zeiträume braucht viel weniger Speicher.
 
 ### Speicherplatz
 - **Aus Platzmangel löscht DVhub alte Messwerte nur noch, wenn wirklich wenig Platz frei ist.** Bisher reichte eine Hochrechnung: Nach dem Umzug auf eine
@@ -240,11 +288,19 @@ Entwicklungsstand **1.1.1-dev** auf `main`, noch nicht veröffentlicht. Für den
   Auch ein Import mit Regeln leert den Netz-Standard nicht. Fehlt er in einer Sicherung oder ist er dort leer, kommt sie trotzdem an, zum
   Beispiel beim Geräte-Tausch: Es bleibt der Wert der Box, und DVhub sagt dir das nach dem Import. Auf einer frischen Box gilt die
   Werksvorgabe von -40 W.
-- **Bitte prüfen: Standard-Ladestrom.** Frühere Versionen haben beim Speichern ungefragt 100 A eingetragen.
+- Lassen deine Freigaben den Netz-Standard nicht zu (zum Beispiel 50 W ohne erlaubtes Netzladen), geht der Sollwert nach einer Regel auf 0 W. Bisher
+  blieb der Wert der Regel stehen, der Akku speiste dann zum Beispiel weiter ein.
+- **Bitte prüfen: Standard-Ladestrom.** Frühere Versionen haben beim Speichern ungefragt 100 A eingetragen. Trage den Wert ein, den dein Akku
+  verträgt, statt ihn zu löschen. Leer heißt: DVhub setzt den Ladestrom nach einer Ladestrom-Regel nicht zurück, der letzte Wert bleibt im Gerät.
+- Eine Ladestrom-Regel speichert der Leitstand nur noch, wenn unter „Standards“ ein Ladestrom steht, der danach wieder gilt.
 - Kann DVhub nicht speichern (Platte voll), steht dabei: „gilt nur bis zum Neustart“. Nach einem Stromausfall bleiben keine leeren Dateien zurück.
 - Abgelaufene Regeln werden beim Speichern nicht wieder eingeschaltet, Änderungen aus einem zweiten Fenster nicht ungefragt überschrieben.
 - Rückfragen erscheinen auf Leitstand, Historie, Integrationen, Explorer und Familienseite wieder als Fenster in der Mitte (etwa „Zeitplan geändert“ oder „API-Token eingeben“). Vorher standen sie ungestaltet am Ende der Seite und waren leicht zu übersehen.
 - Eine Sicherung wird ganz oder gar nicht wiederhergestellt, Gründe stehen im Klartext.
+- Installation direkt auf Linux (ohne Docker): Sicherung herunterladen und zurückspielen geht jetzt auch, wenn die Datenbank unter `127.0.0.1`
+  eingetragen ist. Bisher brach beides mit „no password supplied“ ab. „Jetzt sichern“ und die nächtliche Sicherung waren nicht betroffen.
+- Fällt beim Zurückspielen einer vollständigen Sicherung genau beim Umschalten der Strom aus, gilt danach entweder die bisherige oder die
+  zurückgespielte Datenbank. Bisher konnten in diesen wenigen Sekunden beide verloren gehen.
 - Zeitplan: Wer eine Zeile mit Teileinspeisung bearbeitet, behält die Teileinspeisung. Schaltet die Box eine Regel ab, bleiben die anderen
   Regeln der Zeile an; die abgeschaltete ist mit „(aus)“ markiert. Wer eine solche Regel bearbeitet (Wert, Stop-SoC oder Zeitfenster), schaltet
   sie damit wieder ein.

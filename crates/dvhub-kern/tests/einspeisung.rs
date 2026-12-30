@@ -473,3 +473,14 @@ async fn feste_einspeisegrenze_im_not_halt_ablauf_zurueck() {
     drop(st);
     assert_eq!(l.spur.take(), vec![("dvFeedInLimitW".into(), 12000.0, Kind::Restore, Action::HaltNeutralize)]);
 }
+
+/// Lassen sich die Kundenwerte nicht speichern, wird die Sperre nicht geschrieben.
+#[tokio::test]
+async fn ohne_gespeicherte_kundenwerte_keine_sperre() {
+    let l = lauf("seq-nospeichern", seq_cfg()).await;
+    l.leser.set(40242, &[8000]);
+    std::fs::create_dir_all(l.dir.join("dv_seq_saved.json/x")).expect("Ordner");
+    let c = dv(&l, false, true, Some("dv_forced_off")).await;
+    assert_eq!(l.spur.take(), vec![]);
+    assert_eq!(c["_dvSeqSaved"], json!({}));
+}

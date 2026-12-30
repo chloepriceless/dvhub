@@ -243,7 +243,7 @@ test('readme references the DVhub assets folder for logo and screenshot gallery'
   assert.match(top, /Free &amp; Pro|Free & Pro/);
   assert.match(top, /https:\/\/dvhub\.de\/#preise/);
   assert.match(top, /https:\/\/dvhub\.de\/lizenzbedingungen\//);
-  assert.match(top, /ECL-1\.0/);
+  assert.match(top, /\(ECL-1\.1\)\]\(LICENSE\.md\)/);
   assert.doesNotMatch(readme, /docs\/dvhub-logo\.png|docs\/dashboard-desktop\.png/);
   assert.doesNotMatch(readme, /cd \/opt\/dvhub\/dv-control-webapp|WorkingDirectory=\/opt\/dvhub\/dv-control-webapp|ExecStart=\/usr\/bin\/node --experimental-sqlite \/opt\/dvhub\/dv-control-webapp\/server\.js/);
 });

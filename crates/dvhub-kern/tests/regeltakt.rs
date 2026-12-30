@@ -2086,6 +2086,49 @@ async fn netzstandard_laesst_sich_nicht_leeren() {
     assert_eq!(l.kern.set_schedule_config(&json!({"defaultGridSetpointW": 0})).await.0, 200);
 }
 
+/// Ein Netz-Standard, den die Freigaben nicht zulassen, beendet eine Regel mit 0 W statt gar nicht.
+#[tokio::test]
+async fn nicht_erlaubter_netz_standard_beendet_die_regel_mit_null_watt() {
+    for (standard, wert, entladen) in [(50, -5000, true), (50, -150, false), (-1500, -150, false)] {
+        let mut cfg = grund_cfg();
+        cfg["schedule"]["defaultGridSetpointW"] = json!(standard);
+        cfg["schedule"]["rules"] = json!([{"id": "hand", "target": "gridSetpointW", "value": wert, "start": "11:30", "end": "12:30"}]);
+        cfg["optimizer"] = json!({"allowGridDischarge": entladen});
+        let l = lauf(&format!("standard-verboten-{standard}-{wert}"), cfg).await;
+        l.kern.evaluate_schedule().await;
+        assert_eq!(netz(&l)[0].0, f64::from(wert));
+        let mut danach = vec![];
+        for min in [31, 32, 60] {
+            l.clock.set(NOON + min * 60_000);
+            l.clock.advance_mono(60_000);
+            l.victron.set(json!({"soc": 60, "fieldUpdatedAt": {"soc": NOON + min * 60_000}}));
+            l.kern.evaluate_schedule().await;
+            danach.extend(netz(&l));
+        }
+        assert!(!danach.is_empty() && danach.iter().all(|w| w.0 == 0.0), "{standard}/{wert}: {danach:?}");
+        assert_eq!(events(&l.kern, "grid_default_not_allowed").len(), 1, "eine Meldung, nicht jeden Takt");
+    }
+}
+
+/// Sungrow deckt mit dem Netz-Standard auch ohne Netzladen die Hauslast. 0 W gilt nur, wenn die Last unbekannt ist.
+#[tokio::test]
+async fn sungrow_netz_standard_deckt_die_last_statt_null() {
+    let frisch = json!({"soc": NOON, "selfConsumptionW": NOON, "pvTotalW": NOON});
+    for (last, soll) in [(json!(3000), 2000), (json!(1300), 1000), (Value::Null, 0)] {
+        let l = lauf(&format!("sungrow-standard-{last}"), sungrow_cfg()).await;
+        let a = Arc::new(SungrowAttrappe::default());
+        *a.antwort.lock().expect("Sperre") = dvhub_core::ports::ActuatorApply { ok: true, ..Default::default() };
+        l.kern.ctx.ports.battery.install(a.clone());
+        l.victron.set(json!({"soc": 60, "selfConsumptionW": last, "pvTotalW": 0, "fieldUpdatedAt": frisch}));
+        {
+            let mut st = l.kern.st.lock().await;
+            l.kern.apply_control_target(&mut st, "gridSetpointW", 2000.0, "default", &Default::default()).await;
+        }
+        let rufe = a.rufe.lock().expect("Sperre").clone();
+        assert_eq!(rufe.iter().map(|r| r[2].as_f64().expect("Zahl")).collect::<Vec<_>>(), vec![f64::from(soll)], "Last {last}: {rufe:?}");
+    }
+}
+
 fn netz(l: &Lauf) -> Vec<(f64, String)> {
     l.spur.take().into_iter().filter(|o| o.0 == "gridSetpointW").map(|o| (o.1, o.2)).collect()
 }
@@ -2426,4 +2469,20 @@ async fn aktor_nimmt_nur_an_und_der_kern_sagt_das() {
     *a.antwort.lock().expect("Sperre") = ActuatorApply { ok: true, ..Default::default() };
     let r = l.kern.apply_control_target(&mut st, "gridSetpointW", 2500.0, "manual", &Default::default()).await;
     assert!(r.get("pending").is_none(), "{r}");
+}
+
+/// Dauer-Vorgabe von Hand: am Boden (10 %) und bei unbekanntem SoC kein Entladen ins Netz.
+#[tokio::test]
+async fn dauervorgabe_haelt_den_boden() {
+    for (name, v) in [("am", json!({"soc": 9, "fieldUpdatedAt": {"soc": NOON + 400_000}})), ("unbekannt", json!({}))] {
+        let l = lauf(&format!("dauer-boden-{name}"), grund_cfg()).await;
+        let (c, r) = l.kern.apply_manual_control_write("gridSetpointW", -500.0, true, false, "api_manual_write", &Default::default()).await;
+        assert_eq!(c, 200, "{r}");
+        l.spur.take();
+        l.clock.advance(400_000);
+        l.victron.set(v);
+        l.kern.evaluate_schedule().await;
+        let w = l.spur.take();
+        assert_eq!(w.last().map(|x| (x.1, x.2.as_str())), Some((0.0, "manual_override_soc_floor")), "{name}: {w:?}");
+    }
 }

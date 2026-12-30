@@ -1,7 +1,7 @@
 //! Routen `/api/db/*` (Node `routes/admin-routes.js` 381–520) und `/api/storage/*` (Node `routes-api.js` 5930–5960)
 //! @84694cce. Auth/LAN-Gruppen wie `schema/routes.json`; die Prüfung macht das Gerüst (`dvhub-api`).
 
-use crate::db_backup::{PgRuntime, SysRunner, pg_dump_command, run_db_restore};
+use crate::db_backup::{PgRuntime, SysRunner, admin_database, pg_dump_command, run_db_restore};
 use crate::dump_stream::{DumpStart, start_dump};
 use crate::service::{StoreRuntime, data_dir, is_container};
 use crate::timescale_maintenance::{read_timescale_status, run_timescale_ext_upgrade};
@@ -212,7 +212,9 @@ async fn backup_scope(scope: String, ctx: &Ctx) -> Response {
     let stamp = crate::db_backup_scheduler::stamp(ctx.clock.now_ms());
     let ev = ctx.events.clone();
     let log: crate::dump_stream::DumpLog = std::sync::Arc::new(move |e: &str, d: Value| ev.push(e, d, Severity::Info));
-    let (cmd, args, env) = match pg_dump_command(&scope, &db, &PgRuntime::from_process()) {
+    let rt = PgRuntime::from_process();
+    let db = admin_database(&db, &rt, &SysRunner).await;
+    let (cmd, args, env) = match pg_dump_command(&scope, &db, &rt) {
         Ok(x) => x,
         Err((c, body)) => return dh::json(code(c), &body),
     };

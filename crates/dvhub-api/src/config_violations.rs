@@ -27,10 +27,13 @@ pub(crate) fn de_number(n: f64) -> String {
     out
 }
 
+/// Klammerzusätze in Beschriftungen, die keine Einheit sind.
+const NOT_UNITS: [&str; 10] = ["0/1", "Anzahl", "Auslöser", "Nr.", "optional", "SHIP", "System", "Uhrzeit", "VE.Bus", "α"];
+
 /// Name und Einheit aus einer Feldbeschriftung `Bezugsgrenze (W)`.
 fn label_unit(label: &str) -> (&str, Option<&str>) {
     match label.strip_suffix(')').and_then(|l| l.rsplit_once(" (")) {
-        Some((name, unit)) if unit.chars().count() <= 12 => (name, Some(unit)),
+        Some((name, unit)) if unit.chars().count() <= 12 && !NOT_UNITS.contains(&unit) => (name, Some(unit)),
         _ => (label, None),
     }
 }
@@ -162,6 +165,7 @@ mod tests {
         assert_eq!(label_unit("Bezugsgrenze (W)"), ("Bezugsgrenze", Some("W")));
         assert_eq!(label_unit("EOS Generationen"), ("EOS Generationen", None));
         assert_eq!(label_unit("Grenze (nur für Anlagen mit Zähler)").1, None);
+        assert_eq!(label_unit("Verkaufs-Viertelstunden (optional)"), ("Verkaufs-Viertelstunden (optional)", None));
     }
 
     #[test]

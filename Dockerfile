@@ -174,7 +174,7 @@ COPY --from=deps /build/node_modules /opt/dvhub/dvhub/node_modules
 COPY dvhub/ /opt/dvhub/dvhub/
 COPY scripts/reconcile-vendor-profiles.mjs /opt/dvhub/scripts/
 # package.json verweist mit "SEE LICENSE IN ../LICENSE.md" hierauf.
-COPY LICENSE.md THIRD-PARTY-LICENSES.md /opt/dvhub/
+COPY LICENSE.md LICENSE-ECL-1.0.md THIRD-PARTY-LICENSES.md /opt/dvhub/
 COPY --chmod=0755 docker/docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 # Ersatzweg Modbus-Port: root-eigen (nicht dvhub), die sudoers-Regel zeigt nur hierauf.
 COPY --chmod=0755 dvhub-modbus-redirect.sh /usr/local/libexec/dvhub-modbus-redirect

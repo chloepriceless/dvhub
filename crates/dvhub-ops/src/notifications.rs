@@ -356,6 +356,11 @@ struct Inner {
     prev_state: Option<Value>,
 }
 
+/// Der Hauptschalter hat keine Bedienung: Fehlt er, zählt der Schalter je Anbieter. Nur ein ausdrückliches `false` schaltet alles ab.
+fn switched_on(notifications: &Value) -> bool {
+    notifications.get("enabled") != Some(&Value::Bool(false))
+}
+
 /// Node `createNotificationService(ctx)`.
 pub struct NotificationService {
     ctx: Ctx,
@@ -385,10 +390,10 @@ impl NotificationService {
         *self.devices.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(f);
     }
 
-    /// Node `start()`: Anbieter aus `notifications.providers` (nur wenn `notifications.enabled`).
+    /// Node `start()`: Anbieter aus `notifications.providers`.
     pub fn start(&self) {
         let cfg = self.ctx.config.effective();
-        let Some(n) = cfg.get("notifications").filter(|n| truthy(n.get("enabled"))) else { return };
+        let Some(n) = cfg.get("notifications").filter(|n| switched_on(n)) else { return };
         let mut list = Vec::new();
         if let Some(Value::Object(ps)) = n.get("providers") {
             for (name, p) in dvhub_config::js::js_key_order(ps) {
@@ -402,7 +407,13 @@ impl NotificationService {
                 }
             }
         }
-        self.lock().providers = list;
+        let mut g = self.lock();
+        // Was ohne Anbieter ausgelöst hat, hat niemand gesehen: Der erste Anbieter bekommt es noch.
+        if g.providers.is_empty() && !list.is_empty() {
+            g.active.clear();
+            g.last_fired.clear();
+        }
+        g.providers = list;
     }
 
     /// Node `close()`.
@@ -418,7 +429,7 @@ impl NotificationService {
     /// Node `evaluate(state, nowMs)` – wirft nie.
     pub async fn evaluate(&self, state: &Value, now_ms: i64) {
         let cfg = self.ctx.config.effective();
-        let Some(n) = cfg.get("notifications").filter(|n| truthy(n.get("enabled"))).cloned() else { return };
+        let Some(n) = cfg.get("notifications").filter(|n| switched_on(n)).cloned() else { return };
         let triggers = n.get("triggers").and_then(Value::as_array).cloned().unwrap_or_default();
         let th = n.get("throttle").cloned().unwrap_or(Value::Null);
         let min_interval = match th.get("minIntervalSec") {
@@ -485,7 +496,7 @@ impl NotificationService {
     /// Node `sendDirect(msg)`: an alle Anbieter, ohne Drosselung/Ruhezeit; `{ sent }`.
     pub async fn send_direct(&self, event: &str, level: &str, title: &str, body: &str) -> usize {
         let cfg = self.ctx.config.effective();
-        if !truthy(cfg.pointer("/notifications/enabled")) {
+        if !cfg.get("notifications").is_some_and(switched_on) {
             return 0;
         }
         let msg = Msg {
@@ -635,6 +646,48 @@ mod tests {
         ctx.state.writer(dvhub_core::Slice::Victron).expect("w").set(json!({ "soc": 10 }));
         let r = tokio::time::timeout(std::time::Duration::from_secs(2), svc.after_poll(&cycle)).await;
         assert!(r.is_ok(), "after_poll wartet auf den hängenden Anbieter");
+    }
+
+    /// Die Oberfläche speichert nur den Schalter je Anbieter. Ein eingeschalteter Anbieter reicht, damit Meldungen hinausgehen.
+    #[tokio::test]
+    async fn eingeschalteter_anbieter_reicht_fuer_meldungen() {
+        let ntfy = |on: bool| json!({ "ntfy": { "enabled": on, "topicUrl": "https://ntfy.sh/t" } });
+        for (cfg, soll) in [
+            (json!({ "notifications": { "providers": ntfy(true) } }), 1),
+            (json!({ "notifications": { "providers": ntfy(false) } }), 0),
+            (json!({ "notifications": { "enabled": false, "providers": ntfy(true) } }), 0),
+            (json!({}), 0),
+        ] {
+            let mut c = dvhub_core::empty_config("/x/config.json");
+            c.effective_config = cfg.clone();
+            let ctx = Ctx::for_tests(c, Arc::new(dvhub_core::FakeClock::new(1_796_731_200_000)), dvhub_core::Paths::for_tests("/x"));
+            let rec = Arc::new(Rec::default());
+            let svc = NotificationService::new(ctx, rec.clone());
+            svc.start();
+            assert_eq!(svc.send_direct("support_tunnel", "info", "Fern-Support", "offen").await, soll, "{cfg}");
+            assert_eq!(rec.0.lock().expect("l").len(), soll, "{cfg}");
+        }
+    }
+
+    #[tokio::test]
+    async fn alarm_ohne_anbieter_kommt_nach_dem_einschalten() {
+        let mut c = dvhub_core::empty_config("/x/config.json");
+        c.effective_config = json!({ "notifications": {
+            "providers": { "ntfy": { "enabled": true, "topicUrl": "https://ntfy.sh/t" } },
+            "triggers": [ { "event": "soc_low", "threshold": 20, "channels": ["ntfy"], "level": "critical" } ] } });
+        let t0 = 1_796_731_200_000_i64;
+        let ctx = Ctx::for_tests(c, Arc::new(dvhub_core::FakeClock::new(t0)), dvhub_core::Paths::for_tests("/x"));
+        let rec = Arc::new(Rec::default());
+        let svc = NotificationService::new(ctx, rec.clone());
+        let low = json!({ "victron": { "soc": 10 } });
+        svc.evaluate(&low, t0).await;
+        assert_eq!(rec.0.lock().expect("l").len(), 0, "noch kein Anbieter");
+        svc.start();
+        svc.evaluate(&low, t0 + 1000).await;
+        assert_eq!(rec.0.lock().expect("l").len(), 1, "erster Anbieter: der Alarm kommt");
+        svc.start();
+        svc.evaluate(&low, t0 + 2000).await;
+        assert_eq!(rec.0.lock().expect("l").len(), 1, "erneutes Speichern wiederholt ihn nicht");
     }
 
     #[tokio::test]

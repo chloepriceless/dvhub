@@ -5,8 +5,11 @@ Stand 06.12.2026. Profil `huawei-sun2000` (`dvhub/hersteller/huawei-sun2000.json
 **Anzeige, Abregelung und Akku-Steuerung — Akku-Steuerung am Gerät ungeprüft (Beta)** (Stand 06.12.2026). DVhub liest
 die Anlage, regelt für Direktvermarktung und Negativpreis-Schutz ab und steuert seit 06.12.2026 den Akku über einen
 nachgebildeten Netz-Sollwert (wie beim Sungrow-EMS): EOS-Pläne, Netzladen, Halten, Entladesperre und Peak Shaving
-wirken über diesen einen Sollwert. Ladestrom, Min-SoC und Entladegrenze schreibt DVhub nicht. Es ist `"beta": true` und
-erscheint nur im Bleeding-Edge-Kanal (`updateChannel: dev`), weil es an keinem Gerät getestet ist.
+wirken über diesen einen Sollwert. Ladestrom, Min-SoC und Entladegrenze schreibt DVhub nicht. Es ist `"beta": true`: auf „stable“ und „dev“ wählbar, in
+der Liste mit „(Beta)“ gekennzeichnet und an keinem Gerät getestet.
+
+**Für die Akku-Steuerung gibt es bei diesem Profil keinen eigenen Schalter.** Wer das Profil wählt, erlaubt DVhub, den
+Akku zu steuern, sobald ein Plan, eine Zeitplan-Regel oder eine Handeingabe anliegt.
 
 ## Abregelung (Beta)
 
@@ -29,7 +32,7 @@ Gerät ab und DVhub meldet den Fehler.
 **Gerätekennung:** Vor dem ersten Write liest DVhub den Modell-String ab 30000. Beginnt er nicht mit „SUN2000“, schreibt
 DVhub nichts (`inverter_not_supported`).
 
-**Feldtest (Bleeding Edge, bitte mit Rückmeldung):**
+**Feldtest (Beta, bitte mit Rückmeldung):**
 
 1. Vorher am Gerät bzw. in der App notieren, was als Wirkleistungsgrenze eingestellt ist.
 2. „Aktive Anlagensteuerung (DV-Schnittstelle)“ muss an sein (Werkseinstellung des Profils). Im Leitstand
@@ -80,8 +83,11 @@ einmal zurück (unten „Freigabe“) und schreibt danach nichts mehr. Besitz un
 Neustart; ohne Sollwert stellt der neue Prozess sie zurück. Regler-Einstellungen stehen im Profil unter
 `controlWrite.gridSetpointW.batteryLoop`.
 
-**Bewusst nicht geschrieben:** 47086 Arbeitsmodus, 47087 Netzladen, 47088 Netzlade-Grenz-SoC, 47242/47244 Netzlade-
-leistung (Kunde/Installateur; ob Zwangsladen ohne 47087 = 1 aus dem Netz lädt, sagt das Dokument nicht), 47075/47077
+**Netzladen (47087):** Hast du Netzladen erlaubt und steht das Register auf 0, setzt DVhub es beim Laden auf 1 und bei der
+Freigabe zurück auf den gesicherten Wert. Ohne Erlaubnis schreibt DVhub es nie.
+
+**Bewusst nicht geschrieben:** 47086 Arbeitsmodus, 47088 Netzlade-Grenz-SoC, 47242/47244 Netzladeleistung
+(Kunde/Installateur), 47075/47077
 (maximale Leistung, nur gelesen), 47081/47082 Lade-/Entlade-Abschaltkapazität = Min-/Max-SoC (Kundenwerte, H-8),
 47084 (I32 „Do not store“: das Dokument sagt nicht, welcher Befehl ihn nutzt). Ladestrom hat kein Register.
 
@@ -172,7 +178,7 @@ Sitzung von DVhub kurz unterbrechen; danach baut DVhub sie neu auf.
 
 Ergebnisse bitte an info@bikinibottom.capital.
 
-### Akku-Steuerung prüfen (Bleeding Edge, bitte mit Rückmeldung)
+### Akku-Steuerung prüfen (Beta, bitte mit Rückmeldung)
 
 1. Vorher notieren, was am Gerät eingestellt ist (Arbeitsmodus, 47246).
 2. Im Leitstand einen Netz-Sollwert von z. B. +2000 W (Netzladen) setzen, falls Netzladen erlaubt ist, sonst −1500 W

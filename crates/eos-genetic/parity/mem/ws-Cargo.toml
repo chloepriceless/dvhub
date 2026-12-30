@@ -7,7 +7,7 @@ members = ["eos-genetic", "membridge"]
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.99"
-license = "LicenseRef-ECL-1.0"
+license = "LicenseRef-ECL-1.1"
 publish = false
 
 [workspace.dependencies]

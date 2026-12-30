@@ -33,6 +33,7 @@ const VORFALL: [(&str, i64); 12] = [
 struct Db {
     log: Mutex<Vec<String>>,
     big_mb: f64,
+    aeltester: Mutex<Option<String>>,
     /// Wie weit die Uhr der Box vorgeht (ms). Die echte Datenbank läuft auf derselben Box mit derselben Uhr.
     vor: AtomicI64,
     /// Seit wann die Box läuft (ms): Beginn der 15-Minuten-Werte und des Protokolls.
@@ -85,6 +86,9 @@ impl Sql for Db {
             let seit = self.seit.load(Ordering::SeqCst);
             let ok = ms(0) <= parse_iso_ms("2026-12-23T12:00:00Z").unwrap() && ms(1) > seit || seit >= ms(0);
             return Ok(Rows { rows: vec![json!({"ok": ok}).as_object().unwrap().clone()], row_count: 1 });
+        }
+        if let (true, Some(t)) = (sql.contains("min(ts_utc) AS t"), self.aeltester.lock().unwrap().clone()) {
+            return Ok(Rows { rows: vec![json!({"t": t}).as_object().unwrap().clone()], row_count: 1 });
         }
         if sql.ends_with("86400 AS d") {
             let d = 400 + self.vor.load(Ordering::SeqCst) / DAY;
@@ -217,6 +221,7 @@ impl Anlage {
             db: Arc::new(Db {
                 log: Mutex::default(),
                 big_mb,
+                aeltester: Mutex::default(),
                 vor: AtomicI64::new(0),
                 seit: AtomicI64::new(parse_iso_ms("2025-11-18T00:00:00Z").unwrap()),
                 job_kaputt: Mutex::default(),
@@ -486,4 +491,13 @@ async fn neuanstoss_nur_mit_platz() {
         a.lauf().await;
         assert_eq!(anstoesse(&a), 1, "{name}: mit Platz");
     }
+}
+
+/// Auch in der Notlage bleiben die letzten 30 Tage Einzelwerte stehen.
+#[tokio::test]
+async fn notbereinigung_laesst_die_letzten_30_tage_stehen() {
+    let a = Anlage::neu("dreissig", &stetig(55_788, 50), "mittel", 59_788.0, 4_000, 5000.0);
+    *a.hooks.db.aeltester.lock().unwrap() = Some("2026-12-10T00:00:00.000Z".into());
+    let r = a.lauf().await;
+    assert_eq!(aktionen(&r, &["emergency_raw"]), [json!({"action": "emergency_raw", "stopped": "keep_30_days"})], "{r}");
 }

@@ -208,6 +208,9 @@
 :is(#areaGrid-plant, #areaGrid-prices, #areaGrid-mode, #areaGrid-devices, #areaGrid-grid, #areaGrid-prognosis, #areaGrid-sys, #areaGrid-shares) .sa-map-row,
 :is(#areaGrid-plant, #areaGrid-prices, #areaGrid-mode, #areaGrid-devices, #areaGrid-grid, #areaGrid-prognosis, #areaGrid-sys, #areaGrid-shares) .sa-discovery-row { margin-top: 12px; display: flex; flex-wrap: wrap; gap: 8px; }
 
+/* Spezial-Editor-Panels ohne Farbpunkt: er lag auf dem ersten Buchstaben der Überschrift. */
+:is(#areaGrid-plant, #areaGrid-prices, #areaGrid-mode, #areaGrid-devices, #areaGrid-grid, #areaGrid-prognosis, #areaGrid-sys, #areaGrid-shares) .config-group[data-accent]::before { display: none; }
+
 /* ── Spezial-Editor-Panels (PV-Anlagen, Preis-Perioden, History-Import) ─────
    Diese nutzen `.config-group` statt `.sa-cfg-card`. Gleicher Karten-Look,
    damit die Preise-Seite nicht alt/neu mischt. ──────────────────────────── */

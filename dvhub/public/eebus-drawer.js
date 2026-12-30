@@ -6,7 +6,6 @@
   'use strict';
 
   let pollTimer = null;
-  let last = null;
 
   const STATUS = {
     disabled: 'aus — in den Einstellungen (System → EEBUS) aktivieren',
@@ -87,9 +86,9 @@
   }
 
   function render(st) {
-    last = st;
     const box = el('eebus-content');
     if (!box) return;
+    const parts = eebusParts(box);
     let html = '';
 
     html += '<section class="eebus-sec"><h3>Dienst</h3>'
@@ -104,6 +103,8 @@
       }
     }
     html += '</section>';
+    parts.head.innerHTML = html;
+    html = '';
 
     if (st.status === 'running') {
       // Kopplung
@@ -112,7 +113,7 @@
       html += '<section class="eebus-sec"><h3>Kopplung</h3>'
         + '<p class="muted eebus-small">Gegenstelle in DVhub vertrauen <em>und</em> DVhubs SKI in der Gegenstelle eintragen'
         + ' (Steuerbox: über den Netzbetreiber bzw. Messstellenbetreiber). Erst dann verbinden sich beide.</p>'
-        + '<button type="button" class="btn sm" id="eebus-pairing">'
+        + '<button type="button" class="btn sm" id="eebus-pairing" data-on="' + (p.on ? 'false' : 'true') + '">'
         + (p.on ? 'Kopplungsanfragen annehmen: an (' + rest + ' min) — ausschalten' : 'Kopplungsanfragen 10 min annehmen') + '</button>';
 
       const incoming = (st.waiting || []).map(function (w) {
@@ -137,6 +138,8 @@
         + '<button type="button" class="btn sm" id="eebus-manual-add">Vertrauen</button></div>'
         + '</section>';
     }
+    drawPairing(parts.pair, html);
+    html = '';
 
     // Gekoppelte Gegenstellen
     const trusted = st.trusted || [];
@@ -180,8 +183,31 @@
       html += '<p class="muted eebus-small">Zählerstände für die Steuerbox (seit Aktivierung): Bezug '
         + esc(fmtW(st.energy.importWh).replace('W', 'Wh')) + ' · Einspeisung ' + esc(fmtW(st.energy.exportWh).replace('W', 'Wh')) + '</p>';
     }
-    box.innerHTML = html;
+    parts.rest.innerHTML = html;
   }
+  // Drei Teile, damit die Kopplung mit den Eingaben für sich neu gezeichnet wird.
+  function eebusParts(box) {
+    if (!el('eebus-part-head')) box.innerHTML = '<div id="eebus-part-head"></div><div id="eebus-part-pair"></div><div id="eebus-part-rest"></div>';
+    return { head: el('eebus-part-head'), pair: el('eebus-part-pair'), rest: el('eebus-part-rest') };
+  }
+  // Alle 5 s: Gewählte Rolle, getippte SKI und Name überstehen das Neuzeichnen; steht der Cursor in einem Feld, wartet es.
+  // Ohne html (Dienst startet, Abfrage gescheitert) ist der Teil nur ausgeblendet, die Eingaben bleiben.
+  function drawPairing(box, html) {
+    box.hidden = !html;
+    if (!html) return;
+    const active = document.activeElement;
+    if (active && box.contains(active) && /INPUT|SELECT/.test(active.tagName)) return;
+    const kept = fields(box).filter(function (n) { return n.value !== standard(n); })
+      .map(function (n) { return [fieldKey(n), n.value]; });
+    box.innerHTML = html;
+    fields(box).forEach(function (n) {
+      const old = kept.find(function (k) { return k[0] === fieldKey(n); });
+      if (old) n.value = old[1];
+    });
+  }
+  function fields(box) { return Array.from(box.querySelectorAll('select.eebus-role, #eebus-manual-ski, #eebus-manual-name')); }
+  function fieldKey(n) { return n.id || n.getAttribute('data-name'); }
+  function standard(n) { return n.tagName === 'SELECT' ? n.querySelector('option[selected]').value : ''; }
 
   let victronToken = null;
   function fmtKwh(v) { return v == null ? '' : String(Math.round(v * 10) / 10).replace('.', ',') + ' kWh'; }
@@ -235,7 +261,12 @@
       render(st);
     } catch (e) {
       const box = el('eebus-content');
-      if (box) box.innerHTML = '<p class="eebus-error">EEBUS-Status nicht abrufbar: ' + esc(e.message) + '</p>';
+      if (box) {
+        const parts = eebusParts(box);
+        parts.head.innerHTML = '<p class="eebus-error">EEBUS-Status nicht abrufbar: ' + esc(e.message) + '</p>';
+        drawPairing(parts.pair, '');
+        parts.rest.innerHTML = '';
+      }
     }
     clearTimeout(pollTimer);
     const drawer = el('dv-drawer-eebus');
@@ -254,13 +285,16 @@
   }
 
   async function trust(ski, name, role) {
+    let ok = false;
     try {
       await post('/api/eebus/trust', { ski: ski, name: name, role: role });
       toast(role === 'grid' ? 'Steuerbox gekoppelt — DVhubs SKI muss auch in der Steuerbox eingetragen sein.' : 'Gerät gekoppelt.');
+      ok = true;
     } catch (e) {
       toast(e.message === 'grid_peer_exists' ? 'Es ist schon eine Steuerbox gekoppelt.' : 'Koppeln fehlgeschlagen: ' + e.message);
     }
     load();
+    return ok;
   }
 
   document.addEventListener('click', async function (e) {
@@ -276,8 +310,9 @@
       try { await navigator.clipboard.writeText(copy.getAttribute('data-copy')); toast('SKI kopiert.'); } catch (_) { toast('Kopieren nicht möglich.'); }
       return;
     }
-    if (e.target.closest('#eebus-pairing')) {
-      try { await post('/api/eebus/pairing', { on: !(last && last.pairing && last.pairing.on) }); } catch (err) { toast(err.message); }
+    const pairing = e.target.closest('#eebus-pairing');
+    if (pairing) {
+      try { await post('/api/eebus/pairing', { on: pairing.getAttribute('data-on') === 'true' }); } catch (err) { toast(err.message); }
       load();
       return;
     }
@@ -292,7 +327,10 @@
       const ski = String(el('eebus-manual-ski').value || '').toLowerCase().replace(/[\s:]/g, '');
       if (!/^[0-9a-f]{40}$/.test(ski)) { toast('Die SKI hat 40 Hex-Zeichen.'); return; }
       const sel = document.querySelector('#dv-drawer-eebus .eebus-role[data-name="manual"]');
-      trust(ski, el('eebus-manual-name').value || '', sel ? sel.value : 'grid');
+      const name = el('eebus-manual-name').value || '';
+      if (await trust(ski, name, sel ? sel.value : 'grid')) {
+        ['eebus-manual-ski', 'eebus-manual-name'].forEach(function (id) { if (el(id)) el(id).value = ''; });
+      }
       return;
     }
     const un = e.target.closest('[data-untrust]');

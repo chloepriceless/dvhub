@@ -159,8 +159,12 @@ pub fn resolve_evcc_bridge_config(cfg: &Value) -> BridgeConfig {
     };
     let amps_from_w = snap_to_whole_amps(max_charge_w / (DEFAULT_VOLTAGE_V * phases));
     let lp = to_number(o("evEvccLoadpoint"));
-    let stop = o("evStopMode").and_then(Value::as_str).filter(|m| STOP_MODES.contains(m)).unwrap_or("off");
     let wb_type = cfg.get("wallbox").and_then(|w| w.get("type")).and_then(Value::as_str);
+    let charger = wb_type.filter(|t| charger_types().any(|c| c == *t)).unwrap_or("evcc");
+    // Nur evcc und go-e haben einen eigenen Modus. Bei allen anderen hieße „freigeben“ weiterladen statt stoppen, und das Feld
+    // ist dort ausgeblendet: Ein Rest aus evcc-Zeiten zählt nicht.
+    let stop =
+        o("evStopMode").and_then(Value::as_str).filter(|m| STOP_MODES.contains(m) && matches!(charger, "evcc" | "goe")).unwrap_or("off");
     BridgeConfig {
         enabled: o("eosOptimizeEv") == Some(&Value::Bool(true)) && o("evEvccControl") == Some(&Value::Bool(true)),
         loadpoint: if lp.is_finite() && lp.fract() == 0.0 && lp >= 1.0 { lp } else { 1.0 },
@@ -172,7 +176,7 @@ pub fn resolve_evcc_bridge_config(cfg: &Value) -> BridgeConfig {
         max_charge_w,
         stop_mode: stop.to_string(),
         phase_switch: phases == 3.0 && o("evPhaseSwitch") != Some(&Value::Bool(false)),
-        charger: wb_type.filter(|t| charger_types().any(|c| c == *t)).unwrap_or("evcc").to_string(),
+        charger: charger.to_string(),
     }
 }
 

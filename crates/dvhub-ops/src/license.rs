@@ -534,6 +534,18 @@ impl LicenseService {
         self.adopt_machine_file_claims(i);
         let cap = combine_caps(i.c.file_max_kwp, finite_cap(i.st.get("online_max_kwp")));
         i.st.insert("max_kwp".into(), opt_num(cap));
+        self.release_plant_lock_if_covered(i);
+    }
+
+    /// Deckt die gültige Lizenz die gemessene Leistung, fällt die Sperre sofort weg und nicht erst bei der nächsten Tagesprüfung.
+    /// Der Fristbeginn bleibt bis dorthin stehen: Reicht die Größe am Ende doch nicht, beginnt keine neue Frist.
+    fn release_plant_lock_if_covered(&self, i: &mut Inner) {
+        let peak = to_number(i.st.get("observed_peak_w"));
+        let covered = peak > 0.0 && !plant_exceeds_license_verdict(peak, Self::max_kwp(i).unwrap_or(f64::NAN));
+        if s(&i.st, "status") == Some("active") && truthy(i.st.get("plant_exceeds_license")) && covered {
+            i.st.insert("plant_exceeds_license".into(), Value::Bool(false));
+            self.log("license_plant_exceeds_cleared", json!({ "observed_peak_w": st_str(&i.st, "observed_peak_w") }));
+        }
     }
 
     fn adopt_machine_file_claims(&self, i: &mut Inner) {
@@ -1530,7 +1542,8 @@ impl LicenseService {
         out.insert("system_kwp".into(), num(sys));
         out.insert("capacity_ok".into(), Value::Bool(self.capacity_ok_of(&i)));
         out.insert("plant_gate_active".into(), Value::Bool(self.plant_gate_active_of(&i)));
-        out.insert("plant_exceeds_grace_until".into(), Self::plant_grace_iso(&i));
+        let exceeds = truthy(i.st.get("plant_exceeds_license"));
+        out.insert("plant_exceeds_grace_until".into(), if exceeds { Self::plant_grace_iso(&i) } else { Value::Null });
         out.insert("support_eligible".into(), Value::Bool(self.license_valid(&i)));
         let peak = to_number(i.st.get("observed_peak_w"));
         out.insert("pv_peak_implausible".into(), Value::Bool(pv_peak_implausible(peak, sys)));

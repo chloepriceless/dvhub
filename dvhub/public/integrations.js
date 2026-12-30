@@ -231,7 +231,7 @@
       // Eine Nebenansicht (z. B. Logs) wurde geschlossen: zurück zu den
       // Einstellungen der gewählten Integration.
       if (intgPrimaryRoot && root !== intgPrimaryRoot && intgSelectedKey && intgSelectedKey !== '__mqttTiles') {
-        openDrawerForSystem(intgSelectedKey);
+        openDrawerForSystem(intgSelectedKey, true);
       }
     }
     return { active: active, mount: mount, unmount: unmount, afterClose: afterClose, hideOthers: hideOthers, mq: mq };
@@ -245,7 +245,7 @@
     if (intgInline.active()) {
       var key = intgSelectedKey;
       intgSelectedKey = null;
-      if (lastData) selectSystem(key || SYSTEMS[0].key);
+      if (lastData) selectSystem(key || SYSTEMS[0].key, !!key);
       return;
     }
     intgInline.hideOthers(null);
@@ -324,7 +324,7 @@
 
   // Integration wählen: Kachel + Einstellungen in die Mitte. Liefert false,
   // wenn das zweispaltige Layout nicht aktiv ist (dann gilt der alte Weg).
-  function selectSystem(key) {
+  function selectSystem(key, keepFields) {
     if (!intgInline.active()) return false;
     intgSelectedKey = key;
     intgPrimaryRoot = null;
@@ -339,7 +339,7 @@
       if (hint) hint.hidden = true;
     } else {
       if (editor && editor.parentNode === body) editor.hidden = true;
-      var opened = openDrawerForSystem(key);
+      var opened = openDrawerForSystem(key, keepFields);
       var marked = document.querySelectorAll('.dv-drawer.is-primary');
       for (var m = 0; m < marked.length; m++) marked[m].classList.remove('is-primary');
       if (opened && intgLastMounted) { intgPrimaryRoot = intgLastMounted; intgPrimaryRoot.classList.add('is-primary'); }
@@ -1906,7 +1906,8 @@
   // AND the "Konfig."-link open the exact same drawer (operator request
   // 2026-06-13). Returns true if a drawer was opened, false if the system has no
   // drawer yet (then the "Konfig."-link falls through to its settings.html href).
-  function openDrawerForSystem(key) {
+  // keepFields: dasselbe Formular kommt nur an einen anderen Platz oder wieder nach vorn, Eingaben bleiben stehen.
+  function openDrawerForSystem(key, keepFields) {
     var inst;
     if (key === 'mqtt') { openMqttDrawer(); return true; }
     if (key === 'victron') {
@@ -1919,8 +1920,8 @@
       if (inst) { inst.open(); setTimeout(loadHaDrawer, 0); }
       return true;
     }
-    if (key === 'notifications') { inst = getOrCreateDrawer('notifications'); if (inst) inst.open(); return true; }
-    if (key === 'vrm') { inst = getOrCreateDrawer('vrm'); if (inst) inst.open(); return true; }
+    if (key === 'notifications') { inst = getOrCreateDrawer('notifications'); if (inst) { inst.open(); if (!keepFields) setTimeout(loadNotificationsDrawer, 0); } return true; }
+    if (key === 'vrm') { inst = getOrCreateDrawer('vrm'); if (inst) { inst.open(); if (!keepFields) setTimeout(loadVrmDrawer, 0); } return true; }
     if (key === 'p14a') {
       inst = getOrCreateDrawer('p14a');
       if (inst) { inst.open(); if (window.DVhubP14a) setTimeout(window.DVhubP14a.load, 0); }
@@ -1941,7 +1942,7 @@
       if (inst) { inst.open(); if (window.DVhubPvStrings) setTimeout(window.DVhubPvStrings.load, 0); }
       return true;
     }
-    if (key === 'forecast-providers') { inst = getOrCreateDrawer('forecast'); if (inst) inst.open(); return true; }
+    if (key === 'forecast-providers') { inst = getOrCreateDrawer('forecast'); if (inst) { inst.open(); if (!keepFields) setTimeout(loadForecastTabs, 0); } return true; }
     if (key === 'evcc') {
       inst = getOrCreateDrawer('evcc');
       if (inst) { inst.open(); setTimeout(loadEvccDrawer, 0); }
@@ -2140,15 +2141,13 @@
   // setTimeout(loadXxxTab) on the card-open — they only handle save/test
   // button clicks. This collapses 4 simultaneous GETs into a single
   // coordinated load and 3 redundant pushLog entries per drawer open.
+  function loadNotificationsDrawer() {
+    loadPushoverTab();   // default-active tab — load first
+    loadNtfyTab();
+    loadTelegramTab();
+    loadKumaTab();
+  }
   document.addEventListener('click', function (e) {
-    if (e.target.closest('.conn-card[data-system="notifications"]')) {
-      setTimeout(function () {
-        loadPushoverTab();   // default-active tab — load first
-        loadNtfyTab();
-        loadTelegramTab();
-        loadKumaTab();
-      }, 0);
-    }
     var saveBtn = e.target.closest('#notif-ntfy-save');
     if (saveBtn) { saveNtfyTab(saveBtn); return; }
     var testBtn = e.target.closest('#notif-ntfy-test');
@@ -2593,9 +2592,6 @@
     }
   }
   document.addEventListener('click', function (e) {
-    if (e.target.closest('.conn-card[data-system="vrm"]')) {
-      setTimeout(loadVrmDrawer, 0);
-    }
     var saveBtn = e.target.closest('#vrm-save');
     if (saveBtn) { saveVrmDrawer(saveBtn); return; }
     var rmBtn = e.target.closest('#vrm-remove');
@@ -4203,10 +4199,6 @@
     }
   }
   document.addEventListener('click', function (e) {
-    // Open-on-card-click — load both tabs (one /probe, two /providers GET).
-    if (e.target.closest('.conn-card[data-system="forecast-providers"]')) {
-      setTimeout(loadForecastTabs, 0);
-    }
     // Empty-State CTA — explicit stopPropagation so the card-click delegation
     // above (which routes to openDvDrawer + setTimeout(loadForecastTabs)) does
     // NOT double-fire (T-20-06-08 Pitfall). preventDefault for good measure.

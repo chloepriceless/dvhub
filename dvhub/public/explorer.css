@@ -353,8 +353,10 @@ main.page-content {
 }
 .chart-big-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
+@media (max-width: 760px) { .chart-big-head { flex-wrap: wrap; } }
 .explorer-chart-wrap {
   position: relative;
   width: 100%;

@@ -23,7 +23,7 @@ allow = [
 ]
 
 [licenses.private]
-# Eigene Crates (publish = false, ECL-1.0 bzw. Apache-2.0 bei eos-genetic) nicht prüfen.
+# Eigene Crates (publish = false, ECL-1.1 bzw. Apache-2.0 bei eos-genetic) nicht prüfen.
 ignore = true
 
 [bans]

@@ -411,6 +411,35 @@ async fn kaputtes_wireguard_profil_wird_nicht_endlos_versucht() {
     }
 }
 
+/// „Neu verbinden“ tippen und die Seite wechseln: Der Webserver verwirft die Anfrage, der Aufbau läuft trotzdem zu Ende.
+/// Sonst galt der Aufbau für immer als laufend, und bis zum Neustart kam kein Tunnel mehr zustande.
+#[tokio::test]
+async fn abgebrochene_anfrage_laesst_den_aufbau_zu_ende_laufen() {
+    let (m, fake, ctx, dir) = setup_ctx("abbruch", "wireguard", 3, false);
+    dvhub_ops::vpn_manager::install_global(Some(m.clone()));
+    let gate = Arc::new(tokio::sync::Notify::new());
+    *fake.hold.lock().unwrap() = Some(("wireguard up".into(), gate.clone()));
+    let routes = dvhub_core::http::RouteTable::new(dvhub_ops::vpn_manager::routes(&ctx)).unwrap();
+    let (def, _) = routes.find(&http::Method::POST, "/api/vpn/restart").unwrap();
+    let mut req = http::Request::new(axum::body::Body::empty());
+    req.extensions_mut().insert(axum::extract::ConnectInfo::<std::net::SocketAddr>("127.0.0.1:5000".parse().unwrap()));
+    let anfrage = def.handler.call(req, ctx.clone());
+    assert!(tokio::time::timeout(std::time::Duration::from_millis(300), anfrage).await.is_err(), "Aufbau hängt noch");
+    assert_eq!(fake.count("wireguard up"), 1);
+    *fake.hold.lock().unwrap() = None;
+    fake.ifaces.lock().unwrap().push("wg0".into());
+    gate.notify_waiters();
+    for _ in 0..100 {
+        if st(&m, "status") == json!("connected") {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert_eq!((st(&m, "status"), fake.count("wireguard up")), (json!("connected"), 1), "{}", m.status());
+    dvhub_ops::vpn_manager::install_global(None);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Der Stopp braucht keine Pro-Lizenz (die übrigen VPN-Routen schon).
 #[test]
 fn stopp_route_ohne_pro_pflicht() {

@@ -612,7 +612,8 @@ function getChartSlotEndTimestamp(data, index, slotMs = inferChartSlotMs(data)) 
   return currentTs + slotMs;
 }
 
-function buildScheduleWindowsFromSelection(data, indices) {
+// Zusammenhängende Fenster der Auswahl mit echten Zeiten ({ startTs, endTs }).
+function selectionSpans(data, indices) {
   const normalized = normalizeChartSelectionIndices(data, indices);
   if (!normalized.length) return [];
 
@@ -632,8 +633,8 @@ function buildScheduleWindowsFromSelection(data, indices) {
 
     if (!isContinuous) {
       windows.push({
-        start: fmtHm(data[groupStart].ts),
-        end: fmtHm(getChartSlotEndTimestamp(data, previousIndex, slotMs))
+        startTs: Number(data[groupStart].ts),
+        endTs: getChartSlotEndTimestamp(data, previousIndex, slotMs)
       });
       groupStart = currentIndex;
     }
@@ -642,11 +643,37 @@ function buildScheduleWindowsFromSelection(data, indices) {
   }
 
   windows.push({
-    start: fmtHm(data[groupStart].ts),
-    end: fmtHm(getChartSlotEndTimestamp(data, previousIndex, slotMs))
+    startTs: Number(data[groupStart].ts),
+    endTs: getChartSlotEndTimestamp(data, previousIndex, slotMs)
   });
 
   return windows;
+}
+
+function buildScheduleWindowsFromSelection(data, indices) {
+  return selectionSpans(data, indices).map(({ startTs, endTs }) => ({ start: fmtHm(startTs), end: fmtHm(endTs) }));
+}
+
+/**
+ * Grund, warum aus dieser Auswahl keine Regel werden darf, sonst ''. Regeln kennen nur die Uhrzeit: Für morgen angelegt, liefe
+ * sie schon heute, wenn die Uhrzeit heute noch kommt oder gerade läuft. Mehr als ein Tag passt gar nicht hinein.
+ */
+function chartSelectionTooEarly(data, indices, now = Date.now()) {
+  const minutes = (ts) => { const d = new Date(ts); return d.getHours() * 60 + d.getMinutes(); };
+  const spans = selectionSpans(data, indices);
+  if (spans.some(({ startTs, endTs }) => endTs - startTs >= 86400000)) return 'Zeitplan-Regeln kennen nur die Uhrzeit, keinen Tag: Bitte weniger als 24 Stunden markieren.';
+  const early = spans.some(({ startTs, endTs }) => {
+    if (startTs <= now) return false;
+    const [start, end, at] = [minutes(startTs), minutes(endTs), minutes(now)];
+    // Wie schedule_match auf der Box, auch über Mitternacht.
+    const runsNow = start <= end ? at >= start && at < end : at >= start || at < end;
+    const next = new Date(now);
+    if (at >= start) next.setDate(next.getDate() + 1);
+    return runsNow || next.setHours(0, start, 0, 0) < startTs;
+  });
+  return early
+    ? 'Zeitplan-Regeln kennen nur die Uhrzeit, keinen Tag: Diese Auswahl würde schon früher laufen als markiert. Bitte anlegen, wenn die Uhrzeit heute vorbei ist.'
+    : '';
 }
 
 function getSelectedChartIndices(data = chartSelectionState.data) {
@@ -695,6 +722,11 @@ function updateChartSelectionCallout() {
     summary.textContent = `${selectedIndices.length} Balken markiert`;
   }
   detail.textContent = windows.map((window) => `${window.start} - ${window.end}`).join(' | ');
+  const tooEarly = chartSelectionTooEarly(chartSelectionState.data, selectedIndices);
+  if (tooEarly) {
+    detail.textContent += ` · ${tooEarly}`;
+    button.disabled = true;
+  }
 }
 
 function setChartSelection(data, indices) {
@@ -773,6 +805,12 @@ function appendScheduleRowsFromChartSelection(data, indices) {
 }
 
 function createScheduleRowsFromChartSelection(indices = getSelectedChartIndices()) {
+  const tooEarly = chartSelectionTooEarly(chartSelectionState.data, indices);
+  if (tooEarly) {
+    setControlMsg(tooEarly, true);
+    updateChartSelectionCallout();
+    return [];
+  }
   const windows = appendScheduleRowsFromChartSelection(chartSelectionState.data, indices);
   if (!windows.length) return [];
 
@@ -2360,12 +2398,37 @@ function renderSupportTunnelBanner(st) {
     + ttlText + '.' + changeText + ' Alle Aktionen und Schließen: Einstellungen → Fern-Support.';
 }
 
+// Gescheiterter Druck auf Not-Halt oder Fortsetzen: steht direkt unter dem Knopf und im Banner, neben den Hinweisen zum Not-Halt
+// selbst; controlMsg allein ist in der Ansicht „Einfach“ ausgeblendet (30.12.2026).
+let emergencyActive = false;
+let emergencyWanted = null;
+function showEmergencyError(text) {
+  for (const id of ['emergencyStopError', 'emergencyStopBannerError']) {
+    const el = document.getElementById(id);
+    if (el) { el.textContent = text; el.hidden = !text; }
+  }
+}
+// before: Stand der Box beim Druck. Hat die Abfrage den gewünschten Stand inzwischen bestätigt, kam der Druck an.
+function emergencyFailed(what, before, reason, then) {
+  const wanted = what === 'Not-Halt';
+  if (before !== wanted && emergencyActive === wanted) return;
+  emergencyWanted = wanted;
+  setControlMsg(`${what} fehlgeschlagen: ${reason}`, true);
+  showEmergencyError(`${what} nicht bestätigt (${new Date().toLocaleTimeString('de-DE')}): ${String(reason).replace(/\.$/, '')}. ${then}`);
+}
+// fetch meldet fehlendes Netz als TypeError, der Wortlaut hängt vom Browser ab.
+function noAnswerText(e) { return e.name === 'TypeError' ? 'keine Antwort von der DVhub-Box' : e.message; }
+const STOP_AGAIN = 'DVhub steuert vielleicht weiter. Bitte noch einmal drücken.';
+const RESUME_AGAIN = 'Bitte noch einmal drücken.';
+
 // T-0099 NOT-HALT: sticky Banner solange der Not-Halt aktiv ist (Quelle:
 // /api/status.emergencyStop, 3s-Poll) + Button-Zustand in der Steuerung-Karte.
 // Der Banner bekommt seinen Resume-Button einmalig beim Erstellen — der Poll
 // aktualisiert nur den Text-Span (kein Listener-Verlust durch re-render).
 function renderEmergencyStop(es, eebus) {
   const active = !!(es && es.active);
+  if (active !== emergencyActive && active === emergencyWanted) showEmergencyError('');
+  emergencyActive = active;
   window.DVhubCommon?.setNotHalt?.(es);
   // Fable R2 P2-6 (Christin 10.11.2026: so gewollt, „als ob aus“): DVhubs
   // Herzschlag zu den EEBUS-Geräten endet im Not-Halt — sie gehen nach kurzer
@@ -2396,7 +2459,10 @@ function renderEmergencyStop(es, eebus) {
     btn.className = 'btn sm nothalt-banner-resume';
     btn.textContent = 'Fortsetzen';
     btn.addEventListener('click', handleEmergencyResume);
-    banner.append(text, btn);
+    const error = document.createElement('strong');
+    error.id = 'emergencyStopBannerError';
+    error.hidden = true;
+    banner.append(error, text, btn);
     document.body.prepend(banner);
   }
   const textEl = document.getElementById('emergencyStopBannerText');
@@ -2554,34 +2620,42 @@ async function handleEmergencyStop() {
     ? window.confirm('NOT-HALT aktivieren?\n\nDVhub steuert dann nichts mehr — als wäre es aus —, bis du fortsetzt: keine Markt-, Optimizer- oder Hand-Steuerbefehle, auch §51-Abregelung, Direktvermarkter-Abregelung, §14a und der SoC-Boden-Schutz sind ausgesetzt. Von DVhub gesetzte Abregelungen und Gerätevorgaben werden einmal zurückgenommen.\n\nDen Netz-Sollwert schreibt DVhub nicht: es bleibt, was in der Anlage steht (wie bei ausgeschaltetem DVhub). Messwerte und Protokoll laufen weiter.')
     : true;
   if (!go) return;
+  const before = emergencyActive;
+  showEmergencyError('');
   try {
     const res = await apiFetch('/api/control/stop', { method: 'POST' });
     const payload = await res.json();
     if (!res.ok || !payload.ok) {
-      setControlMsg(`Not-Halt fehlgeschlagen: ${payload.error || res.status}`, true);
+      emergencyFailed('Not-Halt', before, payload.text || payload.error || res.status, STOP_AGAIN);
       return;
     }
     // Seit 10.11.2026 kein Sollwert-Write beim Eintritt (neutralize.reason
     // 'setpoint_unchanged'); Fehlschläge einzelner Rücknahmen stehen im Protokoll.
     setControlMsg('NOT-HALT aktiv — Steuerung pausiert, Netz-Sollwert unverändert (was in der Anlage steht, bleibt).');
   } catch (e) {
-    setControlMsg(`Not-Halt fehlgeschlagen: ${e.message}`, true);
+    emergencyFailed('Not-Halt', before, noAnswerText(e), STOP_AGAIN);
     return;
   }
   await requestDashboardRefresh();
 }
 
 async function handleEmergencyResume() {
+  const before = emergencyActive;
+  showEmergencyError('');
   try {
     const res = await apiFetch('/api/control/resume', { method: 'POST' });
     const payload = await res.json();
     if (!res.ok || !payload.ok) {
-      setControlMsg(`Fortsetzen fehlgeschlagen: ${payload.error || res.status}`, true);
+      if (payload.error === 'newer_emergency_stop') {
+        emergencyFailed('Fortsetzen', before, 'inzwischen hat jemand erneut Not-Halt gedrückt', 'Bitte erst klären, warum.');
+      } else {
+        emergencyFailed('Fortsetzen', before, payload.text || payload.error || res.status, payload.text ? '' : RESUME_AGAIN);
+      }
       return;
     }
     setControlMsg('Steuerung fortgesetzt — Zeitplan übernimmt beim nächsten Takt (~15 s).');
   } catch (e) {
-    setControlMsg(`Fortsetzen fehlgeschlagen: ${e.message}`, true);
+    emergencyFailed('Fortsetzen', before, noAnswerText(e), RESUME_AGAIN);
     return;
   }
   await requestDashboardRefresh();
@@ -4625,12 +4699,27 @@ async function postSchedule(path, body) {
   return out;
 }
 
+// Endet eine Ladestrom-Regel, schreibt DVhub nur den Standard zurück. Ohne ihn bliebe ihr Wert am Gerät stehen (0 A = lädt nicht mehr).
+const CHARGE_DEFAULT_MISSING = 'Bitte unter „Standards“ bei „Charge (A)“ den Ladestrom eintragen, der nach der Regel wieder gelten soll. Sonst bliebe der Akku auf dem Wert der Regel.';
+function chargeRuleWithoutDefault(rules, body) {
+  const after = 'defaultChargeCurrentA' in body ? body.defaultChargeCurrentA : scheduleDefaultsLoaded?.defaultChargeCurrentA;
+  return after == null && rules.some((r) => r.target === 'chargeCurrentA' && r.enabled !== false);
+}
+
 // Knopf „Defaults speichern“. Die Regeltabelle bleibt, wie sie ist (auch ungespeicherte Zeilen).
 async function saveScheduleDefaults() {
   if (!scheduleDefaultsLoaded) { setControlMsg('Nicht gespeichert: Die Standards sind noch nicht geladen. Bitte „Laden“ drücken.', true); return; }
   const { body, error } = changedScheduleDefaults();
   if (error) { setControlMsg(`Nicht gespeichert: ${error}`, true); return; }
   if (!Object.keys(body).length) { setControlMsg('Keine geänderten Standards.'); return; }
+  if (body.defaultChargeCurrentA === null && scheduleLoadedRules === null) {
+    setControlMsg('Nicht gespeichert: Der Zeitplan der Box ist nicht geladen. Bitte „Laden“ drücken.', true);
+    return;
+  }
+  if (body.defaultChargeCurrentA === null && chargeRuleWithoutDefault(scheduleLoadedRules, body)) {
+    setControlMsg(`Nicht gespeichert: ${CHARGE_DEFAULT_MISSING}`, true);
+    return;
+  }
   try {
     const out = await postSchedule('/api/schedule/config', body);
     showScheduleDefaults(out.config || { ...scheduleDefaultsLoaded, ...body });
@@ -4668,6 +4757,7 @@ async function saveScheduleDash() {
   const rules = collectScheduleRows();
   const defaults = changedScheduleDefaults();
   if (defaults.error) return setControlMsg(`Nicht gespeichert: ${defaults.error}`, true);
+  if (chargeRuleWithoutDefault(rules, defaults.body)) return setControlMsg(`Nicht gespeichert: ${CHARGE_DEFAULT_MISSING}`, true);
 
   // M20: der Leitstand schickt die vollständige DC-Einspeise-Liste — eine
   // gelöschte Zeile löscht ihre DC-Regel (auch die letzte).

@@ -323,6 +323,7 @@
         <div class="nothalt-block">
           <button id="emergencyStopBtn" class="btn nothalt-btn" type="button" title="Not-Halt: DVhub steuert nichts mehr, als w&auml;re es aus, bis du fortsetzt &ndash; auch &sect;51-, Direktvermarkter- und &sect;14a-Abregelung sowie der SoC-Boden-Schutz sind ausgesetzt. Von DVhub gesetzte Sperren und Ger&auml;tevorgaben werden einmal zur&uuml;ckgenommen. Den Netz-Sollwert schreibt DVhub nicht: es bleibt, was in der Anlage steht. Messwerte laufen weiter. &Uuml;berlebt einen Neustart.">&#128721; NOT-HALT &mdash; Steuerung stoppen</button>
           <button id="emergencyResumeBtn" class="btn nothalt-resume-btn" type="button" hidden title="Hebt den Not-Halt auf. Der Zeitplan &uuml;bernimmt beim n&auml;chsten Takt (~15 s) wieder.">&#9654; Steuerung fortsetzen</button>
+          <div class="meta nothalt-meta" id="emergencyStopError" role="alert" hidden></div>
           <div class="meta nothalt-meta" id="emergencyStopMeta" hidden>&mdash;</div>
         </div>
         <div class="rail-row" data-leit="adv"><span class="l">Aktiver Grid Setpoint</span><strong class="v" id="activeGridSetpoint">&mdash;</strong></div>
@@ -339,7 +340,7 @@
           <button id="manualGridBtn" class="btn primary sm" type="button">Senden</button>
         </div>
         <div class="ctrl-row" data-leit="adv">
-          <label class="ctrl-label">Charge (A)<input id="manualChargeValue" class="input mono" type="number" value="100"></label>
+          <label class="ctrl-label">Charge (A)<input id="manualChargeValue" class="input mono" type="number"></label>
           <button id="manualChargeBtn" class="btn primary sm" type="button">Senden</button>
         </div>
         <div class="ctrl-row" data-leit="adv" title="Max AC-Entladeleistung. 0 = Hold (Akku darf nichts raushauen), -1 = unbegrenzt, positiver Wert = Cap in Watt.">
@@ -774,7 +775,7 @@
 <script src="/peak-shaving-view.js?v=20261124"></script>
 <script src="/license-banner.js?v=20261105-lizenz-umzug"></script>
 <script src="/grid-connection-view.js?v=20261110-eos-schwelle"></script>
-<script src="/app.js?v=20261229-issues"></script>
+<script src="/app.js?v=20261230-ladestrom"></script>
 <script src="/leitstand-charts.js?v=20261229-issue60"></script>
 <script src="/ev-weekly-editor.js?v=20261119-m19-badge"></script>
 <script src="/ev-once.js?v=20261119-m19-badge"></script>

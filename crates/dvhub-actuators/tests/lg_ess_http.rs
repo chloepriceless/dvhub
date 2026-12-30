@@ -882,6 +882,81 @@ async fn ohne_ablage_kein_put() {
     std::fs::remove_file(&dir).unwrap();
 }
 
+/// Volle Platte: Die Rückgabe geht trotzdem hinaus, sonst liefe das Netzladen weiter. Ungespeichert höchstens einmal je Stunde.
+#[tokio::test]
+async fn rueckgabe_geht_auch_bei_voller_platte_hinaus() {
+    let (sim, env, host) = setup_stored(SimState::default(), "rueckgabe-voll").await;
+    let own = sim_settings(&sim);
+    grid_charge(&host).await;
+    let dir = env.state_file.lock().unwrap().clone().unwrap().parent().unwrap().to_path_buf();
+    let aside = dir.with_extension("beiseite");
+    std::fs::rename(&dir, &aside).unwrap();
+    std::fs::write(&dir, "kein Ordner").unwrap();
+    env.advance(30_000.0);
+    host.revoke_raw(NAME, "override_cleared", None).await;
+    assert_eq!((sim_settings(&sim), sets(&sim).len()), (own.clone(), 2), "sofort zurückgegeben");
+    let minutes = async |n: usize| {
+        for _ in 0..n * 6 {
+            env.advance(10_000.0);
+            host.tick_all().await;
+        }
+    };
+    minutes(55).await;
+    assert_eq!(sets(&sim).len(), 2, "kein Schreiben im Takt");
+    minutes(10).await;
+    assert_eq!(sets(&sim).len(), 3, "einmal je Stunde");
+    host.release_all_raw("shutdown").await;
+    assert_eq!(sets(&sim).len(), 4, "beim Beenden immer");
+    std::fs::remove_file(&dir).unwrap();
+    std::fs::rename(&aside, &dir).unwrap();
+    minutes(5).await;
+    assert_eq!((sim_settings(&sim), owns(&host)), (own, false), "Platte frei: erledigt");
+    assert!(sets(&sim).len() <= 5, "{:?}", sets(&sim));
+}
+
+/// Volle Platte nach „Rückgabe abgelehnt, danach wieder Netzladen“: Die neue Rückgabe geht hinaus. Die Sperre von einer Stunde
+/// gilt nur für eine Rückgabe, der kein anderer Befehl folgte.
+#[tokio::test]
+async fn neues_netzladen_hebt_die_stundensperre_der_rueckgabe_auf() {
+    let (sim, env, host) = setup_stored(SimState::default(), "rueckgabe-neu").await;
+    let own = sim_settings(&sim);
+    grid_charge(&host).await;
+    env.advance(30_000.0);
+    sim.lock().reject_set = true;
+    host.revoke_raw(NAME, "override_cleared", None).await;
+    sim.lock().reject_set = false;
+    env.advance(400_000.0);
+    grid_charge(&host).await;
+    assert_ne!(sim_settings(&sim), own, "Voraussetzung: lädt wieder aus dem Netz");
+    let dir = env.state_file.lock().unwrap().clone().unwrap().parent().unwrap().to_path_buf();
+    std::fs::remove_dir_all(&dir).unwrap();
+    std::fs::write(&dir, "kein Ordner").unwrap();
+    env.advance(30_000.0);
+    host.revoke_raw(NAME, "override_cleared", None).await;
+    assert_eq!(sim_settings(&sim), own, "{:?}", env.calls());
+    std::fs::remove_file(&dir).unwrap();
+}
+
+/// Ein gewöhnlicher Befehl mit denselben Werten wie die Sicherung (Halten bei 30 % = Backup-SoC 31) zählt nicht als Rückgabe.
+#[tokio::test]
+async fn halten_mit_den_kundenwerten_zaehlt_nicht_als_rueckgabe() {
+    let own = SimState { backup_mode: true, backup_soc: 31, auto_charge: false, ..SimState::default() };
+    let (sim, env, host) = setup_stored(own, "halten-wie-kunde").await;
+    grid_charge(&host).await;
+    env.advance(130_000.0);
+    hold(&host).await;
+    assert_eq!(sets(&sim).len(), 2);
+    let dir = env.state_file.lock().unwrap().clone().unwrap().parent().unwrap().to_path_buf();
+    std::fs::remove_dir_all(&dir).unwrap();
+    std::fs::write(&dir, "kein Ordner").unwrap();
+    env.advance(30_000.0);
+    host.revoke_raw(NAME, "override_cleared", None).await;
+    let sent = sets(&sim);
+    assert_eq!(sent.len(), 3, "die erste Rückgabe geht hinaus: {sent:?}");
+    assert_eq!(sent[1], sent[2], "Voraussetzung des Tests: Halten und Rückgabe sind gleich");
+    std::fs::remove_file(&dir).unwrap();
+}
+
 /// Wird während der ersten Probe ausgeschaltet, meldet der nächste Write die Richtlinie trotzdem ans Tor (Codex Runde 3 P2).
 #[tokio::test]
 async fn richtlinie_nach_abgebrochenem_erstem_write() {

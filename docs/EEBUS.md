@@ -22,7 +22,7 @@ Wallbox. Rollen:
 
 ## Einrichten
 
-1. **Einstellungen → System → EEBUS → „EEBUS aktivieren“**, speichern, DVhub neu starten.
+1. **Einstellungen → Netz & Recht → EEBUS → „EEBUS aktivieren“**, speichern, DVhub neu starten.
    - Nativ (Debian/Raspberry Pi OS): Der Neustart baut dvhub-eebus im Hintergrund
      (`eebus-provision.sh`): Go-Werkzeugkette von go.dev (Prüfsumme fest in
      `dvhub/eebus/go-toolchain.pin`, nur während des Baus unter `/var/tmp`), Avahi, statischer
@@ -47,7 +47,7 @@ Es kann genau **eine Steuerbox** gekoppelt sein, Geräte beliebig viele.
 ## §14a: Aufteilung und Mindestleistung
 
 DVhub ist das Energie-Management-System im Sinne der BNetzA-Festlegung BK6-22-300 (Anlage 1,
-Ziffer 4.4.b „Steuerung mittels EMS“). Einstellungen: **System → §14a**, Geräteliste und Rechenweg:
+Ziffer 4.4.b „Steuerung mittels EMS“). Einstellungen: **Netz & Recht → §14a**, Geräteliste und Rechenweg:
 **Integrationen → §14a**.
 
 - **Quellen:** die EEBUS-Steuerbox schickt einen Wert. Eine FNN-Steuerbox mit **Relais** meldet nur

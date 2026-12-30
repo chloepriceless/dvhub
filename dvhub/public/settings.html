@@ -12,8 +12,8 @@
   <meta name="theme-color" content="#030610">
   <link rel="stylesheet" href="/dvhub-app.css">
   <link rel="stylesheet" href="/pro-modal.css">
-  <link rel="stylesheet" href="/settings.css?v=20261229-issues">
-  <link rel="stylesheet" href="/settings-redesign.css?v=20261229-issues">
+  <link rel="stylesheet" href="/settings.css?v=20261229-rev111">
+  <link rel="stylesheet" href="/settings-redesign.css?v=20261229-rev111">
   <script src="/theme.js"></script>
 </head>
 <body data-screen-label="Einstellungen">
@@ -106,7 +106,7 @@
           <div>
             <div class="sa-page-kicker">Einstellungen</div>
             <h1>Einstellungen</h1>
-            <p class="sa-page-sub">Sieben Bereiche nach Aufgabe. Selten gebrauchte Feineinstellungen liegen jeweils unter &bdquo;Erweitert&ldquo;.</p>
+            <p class="sa-page-sub">Acht Bereiche nach Aufgabe. Selten gebrauchte Feineinstellungen liegen jeweils unter &bdquo;Erweitert&ldquo;.</p>
             <small id="configMeta" class="sa-meta">-</small>
           </div>
           <div class="sa-header-actions">
@@ -562,7 +562,7 @@
                   <span class="config-row-label">Fern-Support erlauben</span>
                   <div class="config-row-stack">
                     <label><input id="installerPortalPairAllowTunnel" type="checkbox" /> Der Support darf bei Bedarf einen Fernzugang &ouml;ffnen.</label>
-                    <small class="config-row-stack-small">Du wirst bei jeder &Ouml;ffnung benachrichtigt und kannst den Zugang jederzeit oben unter &bdquo;Fern-Support&ldquo; schlie&szlig;en. Hinein kommt nur der hinterlegte Support-Schl&uuml;ssel. Jederzeit wieder abschaltbar (&bdquo;Installateur darf Support-Tunnel &ouml;ffnen&ldquo;).</small>
+                    <small class="config-row-stack-small">Hast du ntfy, Telegram oder Pushover eingerichtet, meldet DVhub dir jede &Ouml;ffnung. Schlie&szlig;en kannst du den Zugang jederzeit oben unter &bdquo;Fern-Support&ldquo;. Hinein kommt nur der hinterlegte Support-Schl&uuml;ssel. Jederzeit wieder abschaltbar (&bdquo;Installateur darf Support-Tunnel &ouml;ffnen&ldquo;).</small>
                   </div>
                 </div>
                 <div class="svc-actions-row">
@@ -681,7 +681,7 @@
                   <span class="config-row-label">Bestandsdaten</span>
                   <div class="config-row-stack">
                     <span class="config-row-value api-row-value" id="dsBackfillState">&mdash;</span>
-                    <small class="config-row-stack-small">Sendet die in DVhub gespeicherten älteren Messwerte nach (Viertelstunden aus dem VRM-Import, ab Beginn der Live-Aufzeichnung 5-Sekunden-Werte). Läuft schonend im Hintergrund, auch über Neustarts.</small>
+                    <small class="config-row-stack-small">Sendet die in DVhub gespeicherten älteren Messwerte nach (Viertelstunden aus dem VRM-Import, ab Beginn der Live-Aufzeichnung Minutenwerte). Läuft schonend im Hintergrund, auch über Neustarts.</small>
                     <div class="svc-actions-row">
                       <button id="dsBackfillStartBtn" class="btn btn-primary btn-small" type="button">Bestandsdaten nachsenden</button>
                       <button id="dsBackfillStopBtn" class="btn btn-ghost btn-small" type="button">Nachversand anhalten</button>
@@ -980,7 +980,7 @@
                 <span class="config-row-label">VPN aktiviert</span>
                 <input type="checkbox" data-path="vpn.enabled" data-cfg="vpn.enabled" id="vpnEnabled">
               </div>
-              <p class="svc-meta-tight">Wenn deaktiviert, ist der Tunnel offline und es werden keine Verbindungsversuche unternommen.</p>
+              <p class="svc-meta-tight">Wenn deaktiviert, startet DVhub die Verbindung nicht mehr von selbst. Läuft sie schon oder baut sie sich gerade auf, beende sie mit „Trennen“ oder starte DVhub neu.</p>
 
               <div class="config-row">
                 <span class="config-row-label">Protokoll</span>
@@ -1040,7 +1040,7 @@
   <script src="/build-watch.js?v=20261111-t0423"></script>
   <script src="/dv-modal.js?v=20260629-prompt-inputtype"></script>
   <script src="/pro-modal.js" defer></script>
-  <script src="/settings.js?v=20261229-issues3"></script>
+  <script src="/settings.js?v=20261229-rev111"></script>
   <script src="/tools.js?v=20261223-einstellungen"></script>
   <script src="/mobile-link.js?v=20261222-zugriff"></script>
   <!-- Tab switching is in settings.js (CSP blocks inline scripts) -->

@@ -745,7 +745,13 @@ mod tests {
             assert!(Instant::now() < end, "nicht eingetragen");
             std::thread::sleep(Duration::from_millis(5));
         }
-        assert!(sperre.try_lock().is_ok(), "eingetragen, die Sperre ist wieder frei");
+        // Der Eintrag ist einen Augenblick früher zu sehen, als die Sperre frei wird. Hielte sie das Warten über, wäre sie erst nach
+        // `REPLACE_WAIT` frei.
+        let end = Instant::now() + REPLACE_WAIT / 2;
+        while sperre.try_lock().is_err() {
+            assert!(Instant::now() < end, "eingetragen, aber die Sperre ist nicht frei");
+            std::thread::sleep(Duration::from_millis(1));
+        }
         frei();
         assert!(schreibt.join().unwrap().is_err(), "der erste Versuch scheitert am fsync der FIFO");
         erledigt(&p);

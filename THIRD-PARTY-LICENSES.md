@@ -2,19 +2,30 @@
 
 > Attributionsdatei für DVhub. Stand: 2026-06-19 · DVhub-Version 1.0.0
 
-DVhub selbst steht unter der **Energy Community License (ECL-1.0)** — siehe
-[`LICENSE.md`](LICENSE.md). Diese Datei erfüllt die **Attributionspflicht** der
+DVhub selbst steht ab Version 1.1.1 unter der **Energy Community License (ECL-1.1)** — siehe
+[`LICENSE.md`](LICENSE.md); bis 1.1.0 galt die [ECL-1.0](LICENSE-ECL-1.0.md). Diese Datei erfüllt die **Attributionspflicht** der
 darin verwendeten Software Dritter: jede der unten gelisteten Komponenten verlangt
 bei Weitergabe, dass ihr Copyright-Hinweis und Lizenztext mitgeliefert werden.
 
 **Ergebnis des Lizenz-Audits:** Der gesamte in DVhub *eingebundene* Code
 (npm-, Python- und Frontend-Pakete) steht ausschließlich unter **permissiven**
 Lizenzen (MIT, Apache-2.0, ISC, BSD-3-Clause, 0BSD). Es gibt **kein Copyleft**
-(kein GPL/LGPL/AGPL/MPL) im ausgelieferten Code. Damit ist die kommerzielle
-Weitergabe — auch als Closed-Source-Produkt — zulässig, ohne dass DVhub-eigener
-Quellcode offengelegt werden muss. Einzige Pflicht: diese Attributionsdatei
-mitliefern. Hinweise zu copyleft-lizenzierter *Systemsoftware* (OpenVPN,
+(kein GPL/LGPL/AGPL/MPL) im ausgelieferten Code. Diese Bausteine Dritter dürfen damit auch
+kommerziell und in einem Closed-Source-Produkt weitergegeben werden, ohne dass ihretwegen Quellcode offengelegt werden
+muss; Pflicht ist, diese Attributionsdatei mitzuliefern. Das gilt nur für die Bausteine Dritter. Für DVhub selbst gilt
+die ECL-1.1 ([`LICENSE.md`](LICENSE.md)). Hinweise zu copyleft-lizenzierter *Systemsoftware* (OpenVPN,
 WireGuard, strongSwan) und zur Timescale License siehe Abschnitt 4.
+
+## Beiträge unter der ECL-1.0 / Contributions under the ECL-1.0
+
+Diese Beiträge anderer stehen weiter unter der Energy Community License ECL-1.0 ([`LICENSE-ECL-1.0.md`](LICENSE-ECL-1.0.md)), nicht unter
+der ECL-1.1. Maßgeblich ist, was die genannten Commits eingebracht haben; das gilt auch, soweit es in geänderter oder in Rust übertragener
+Form weiterlebt. Für unsere eigenen Ergänzungen gilt die ECL-1.1.
+
+| Von | Was und wo | Commit |
+|---|---|---|
+| elschman (PR #22) | Beschriftungen aus der Konfigurationsdefinition in `dvhub/public/settings.js` | `be4aebba0` |
+| meintechblog / Hulki (PR #1) | vollständiger VRM-Nachimport in `dvhub/history-import.js`, Tests in `dvhub/test/sqlite/history-import.test.js`, übertragene Logik in `crates/dvhub-history/src/history_import.rs` | `46bf9d85a` |
 
 ## Übersicht — npm-Abhängigkeiten
 

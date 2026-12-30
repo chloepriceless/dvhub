@@ -168,3 +168,50 @@ async fn unbekannte_ladepunkte_sind_begrenzt() {
     tokio::time::sleep(std::time::Duration::from_millis(300)).await;
     assert!(srv.list_view().len() <= max, "Ladepunkte {} > {max}", srv.list_view().len());
 }
+
+/// Messwerte kommen nur während der Ladung. Danach darf die letzte Leistung nicht stehen bleiben: Sie zählte sonst bis zur
+/// nächsten Ladung als laufendes Laden.
+#[tokio::test]
+async fn nach_der_ladung_steht_keine_leistung_mehr() {
+    let (srv, _cfg) = zentrale(json!({"enabled": true, "host": "127.0.0.1", "port": 30841}), 1_700_000_000_000);
+    srv.start().await;
+    let mut box_ = verbinde(srv.local_addr().unwrap().port(), "WB", None).await.unwrap();
+    let status = |s: &str| ("StatusNotification", json!({"connectorId": 1, "status": s, "errorCode": "NoError"}));
+    let messwert = |w: i64, a: i64| {
+        let v = json!([{"measurand": "Power.Active.Import", "value": w.to_string(), "unit": "W"}, {"measurand": "Current.Import", "value": a.to_string()}]);
+        ("MeterValues", json!({"connectorId": 1, "meterValue": [{"timestamp": "x", "sampledValue": v}]}))
+    };
+    let start = ("StartTransaction", json!({"connectorId": 1, "idTag": "karte", "meterStart": 0}));
+    let mut tx = Value::Null;
+    for (nr, ((aktion, p), erwartet)) in [
+        (status("Preparing"), json!([null, null])),
+        (start.clone(), json!([null, null])),
+        (status("Charging"), json!([null, null])),
+        (messwert(11_000, 16), json!([11_000, 16])),
+        (("StopTransaction", json!({"meterStop": 5})), json!([0, 0])),
+        (status("Available"), json!([0, 0])),
+        (start, json!([0, 0])),
+        (status("Charging"), json!([0, 0])),
+        (messwert(7_000, 10), json!([7_000, 10])),
+        (status("SuspendedEV"), json!([0, 0])),
+        // Meldet die Box im Warten selbst eine Leistung, gilt die.
+        (messwert(40, 1), json!([40, 1])),
+        (status("Charging"), json!([40, 1])),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut p = p;
+        if aktion == "StopTransaction" {
+            p["transactionId"] = tx.clone();
+        }
+        box_.send(Message::Text(json!([2, "1", aktion, p]).to_string().into())).await.unwrap();
+        let antwort = tokio::time::timeout(std::time::Duration::from_secs(3), box_.next()).await.unwrap().unwrap().unwrap();
+        let antwort: Value = serde_json::from_str(antwort.to_text().unwrap()).unwrap();
+        if aktion == "StartTransaction" {
+            tx = antwort[2]["transactionId"].clone();
+        }
+        let c = OcppApi::charge_point(&*srv, "WB").unwrap()["connectors"]["1"].clone();
+        assert_eq!(json!([c["powerW"], c["currentA"]]), erwartet, "Schritt {nr}: {aktion}");
+    }
+}

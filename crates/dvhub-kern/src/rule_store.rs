@@ -80,6 +80,8 @@ fn write_rules(file: &Path, rules: Vec<Value>, now_ms: i64, last: &LastSaved, fo
     // Der Aufrufer hält die Kern-Sperre: Hängt die Platte, warten Takt und Not-Halt sonst mit. Den Rest schreibt der Hintergrundfaden, der
     // jüngste Stand gewinnt; ob es gelang, sagt [`dvhub_core::durable::outcome`].
     use dvhub_core::durable::{HALT_WAIT, Saved, outcome, save};
+    // Scheitert es, gilt nichts als gespeichert: Auch der vorige Stand muss dann neu geschrieben werden, der Hintergrundfaden hält diesen.
+    *l = None;
     let r = save(file, Some(dvhub_core::http::json_text(&body).into_bytes()), false, &|| Some(HALT_WAIT)).map_err(|e| e.to_string())?;
     if r == Saved::Later {
         match outcome(file, std::time::Duration::ZERO) {
@@ -118,6 +120,27 @@ mod tests {
         assert_eq!(back, vec![json!({"id": "a", "target": "gridSetpointW", "value": 5})]);
         std::fs::write(&f, "kaputt").expect("schreiben");
         assert!(read(&f).expect("da").is_err());
+    }
+
+    /// Volle Platte: Regel angelegt (nicht gespeichert), wieder gelöscht. Sobald Platz ist, darf nicht die gelöschte Regel in der Datei stehen.
+    #[test]
+    fn geloeschte_regel_kommt_nach_voller_platte_nicht_wieder() {
+        let d = std::env::temp_dir().join(format!("dvhub-kern-rules-voll-{}", std::process::id()));
+        let _ = std::fs::remove_file(&d);
+        std::fs::create_dir_all(&d).expect("Ordner");
+        let f = d.join(SCHEDULE_RULES_FILE);
+        let last = LastSaved::default();
+        let night = [json!({"id": "nacht", "target": "gridSetpointW", "value": 5000})];
+        assert_eq!(save(&f, &[], 0, &last), Ok(true));
+        std::fs::remove_dir_all(&d).expect("weg");
+        std::fs::write(&d, "kein Ordner").expect("schreiben");
+        assert!(save(&f, &night, 0, &last).is_err(), "nicht gespeichert");
+        assert!(save(&f, &[], 0, &last).is_err(), "gelöscht, auch das noch nicht gespeichert");
+        std::fs::remove_file(&d).expect("Platz");
+        assert_eq!(save(&f, &[], 0, &last), Ok(true));
+        assert_eq!(dvhub_core::durable::outcome(&f, std::time::Duration::from_secs(20)), Ok(()));
+        assert_eq!(read(&f), Some(Ok(vec![])));
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     /// Datei und Vergleichsmerker mit Zahlen wie `JSON.stringify` (ganze Doubles ohne `.0`, `1e+21`).

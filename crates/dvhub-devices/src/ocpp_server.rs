@@ -108,6 +108,15 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
+/// Messwerte kommen nur während der Ladung: Endet sie, bliebe die letzte Leistung sonst stehen. Der nächste Messwert gilt wieder.
+fn ohne_ladung(c: &mut Value) {
+    for k in ["powerW", "currentA"] {
+        if !c[k].is_null() {
+            c[k] = json!(0);
+        }
+    }
+}
+
 fn empty_connector() -> Value {
     json!({"status": null, "errorCode": null, "transactionId": null, "powerW": null, "energyWh": null, "currentA": null, "meterAt": null})
 }
@@ -543,6 +552,9 @@ impl OcppServer {
                     && let Some(c) = Self::connector(cp, p.get("connectorId"))
                 {
                     c["status"] = g("status");
+                    if c["status"] != "Charging" {
+                        ohne_ladung(c);
+                    }
                     c["errorCode"] = g("errorCode");
                 }
                 self.reply(cp_id, id, json!({}));
@@ -611,6 +623,7 @@ impl OcppServer {
                     for c in cp.connectors.values_mut() {
                         if want.is_some() && c.get("transactionId") == want && !c["transactionId"].is_null() {
                             c["transactionId"] = Value::Null;
+                            ohne_ladung(c);
                         }
                     }
                 }

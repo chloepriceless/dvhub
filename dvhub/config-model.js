@@ -532,7 +532,7 @@ function buildFieldDefinitions() {
         { value: 'restricted', label: 'Eingeschraenkt — LAN nur fuer freigegebene Bereiche, Rest braucht Token' },
         { value: 'strict', label: 'Strikt — nur 127.0.0.1, alles andere braucht Token' }
       ],
-      help: 'Offen = bisheriges Verhalten (jedes Geraet im Heimnetz darf ohne Token). Eingeschraenkt = nur lesende Dashboard-/Historie-/Prognose-Bereiche sind im LAN tokenfrei, Konfig-/Steuer-/Admin-Schreibzugriffe und die EOSdash-Konfig verlangen ein Bearer-Token. Strikt = ausser dem Geraet selbst (127.0.0.1) braucht jeder Aufruf ein Token. Bei Eingeschraenkt/Strikt: API-Token unter Verbindung setzen, sonst sperrst du dich aus.'
+      help: 'Offen = jedes Geraet im Heimnetz darf ohne Token; nur Sicherungen mit Zugangsdaten, Datenbank holen oder einspielen, Token aendern und VPN-Profil hochladen verlangen es trotzdem. Eingeschraenkt = nur lesende Dashboard-/Historie-/Prognose-Bereiche sind im LAN tokenfrei, Konfig-/Steuer-/Admin-Schreibzugriffe und die EOSdash-Konfig verlangen ein Bearer-Token. Strikt = ausser dem Geraet selbst (127.0.0.1) braucht jeder Aufruf ein Token. Bei Eingeschraenkt/Strikt: API-Token unter Verbindung setzen, sonst sperrst du dich aus.'
     },
     {
       section: 'system',
@@ -616,7 +616,7 @@ function buildFieldDefinitions() {
       path: 'trustedProxyIps',
       label: 'Adressen der Zwischenserver',
       type: 'stringList',
-      help: 'Kommagetrennte Adressen der Zwischenserver, denen die Herkunftsangabe geglaubt wird. Greift nur, wenn „Zwischenserver vertrauen" an ist. DVhub arbeitet die gemeldete Kette von hinten ab und nimmt den ersten Absender, der NICHT in dieser Liste steht, als echten Aufrufer. Leer lassen und gleichzeitig vertrauen einzuschalten, ist widersprüchlich — dann wird gewarnt.'
+      help: 'Kommagetrennte Adressen der Zwischenserver, denen die Herkunftsangabe geglaubt wird. Greift nur, wenn „Zwischenserver vertrauen" an ist. DVhub arbeitet die gemeldete Kette von hinten ab und nimmt den ersten Absender, der NICHT in dieser Liste steht, als echten Aufrufer. Bleibt die Liste leer, wirkt „Zwischenserver vertrauen" für die Absender-Adresse nicht. Meldet ein Zwischenserver einen Aufrufer aus dem Internet, braucht dieser in jedem Fall das API-Token.'
     },
     {
       section: 'system',
@@ -4458,7 +4458,7 @@ function buildFieldDefinitions() {
       step: 0.01,
       min: 0,
       empty: 'null',
-      help: 'Gewichteter anzulegender Wert in ct/kWh. Wird automatisch aus BNetzA-Daten + PV-Anlagen berechnet. Hier manuell \u00fcberschreiben wenn BNetzA-Daten fehlen oder falsch sind. Berechnung f\u00fcr 29.7 kWp (IBN 01/2026): (10\u00d77.78 + 19.7\u00d76.73) / 29.7 = 7.08 ct/kWh. Leer = automatisch.'
+      help: 'Gewichteter anzulegender Wert in ct/kWh. Wird automatisch aus BNetzA-Daten + PV-Anlagen berechnet. Hier manuell \u00fcberschreiben wenn BNetzA-Daten fehlen oder falsch sind. Berechnung f\u00fcr 29.7 kWp (IBN 01/2026): (10\u00d78.26 + 19.7\u00d77.20) / 29.7 = 7.56 ct/kWh. Nicht den Satz der festen Verg\u00fctung nehmen, der liegt 0.4 ct darunter. Leer = automatisch.'
     },
     {
       section: 'pricing',

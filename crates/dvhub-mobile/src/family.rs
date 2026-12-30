@@ -629,8 +629,9 @@ fn derive_weather(rows: &Value, now: i64) -> Value {
 /// `pickPeriodKpis(k)`.
 pub fn pick_period_kpis(k: Option<&Value>) -> Value {
     let Some(k) = k.filter(|k| k.is_object()) else { return Value::Null };
+    // Leer heißt „nicht bekannt“ (Marktwert bei fester Vergütung), nicht 0.
     let r2 = |key: &str| {
-        let n = to_number(k.get(key));
+        let n = k.get(key).filter(|v| !v.is_null()).map_or(f64::NAN, |v| to_number(Some(v)));
         if n.is_finite() { num(js_round(n * 100.0) / 100.0) } else { Value::Null }
     };
     let mut o = Map::new();

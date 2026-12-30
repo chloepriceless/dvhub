@@ -86,3 +86,22 @@ for sid, key in KEYS:
         continue
     p, f, t = src
     print("### 3.%d %s\n\nGenutzt von %d Paket(en), Text aus `%s` %s (`%s`):\n\n```text\n%s\n```\n" % (n, sid, len(users), p["name"], p["version"], os.path.basename(f), t.strip()))
+
+# Mitgelieferte Fremdquellen stehen nicht in Cargo.lock (Quelle None) und fehlten deshalb bis 1.1.0 in dieser Liste.
+HIGHS = "crates/dvhub-highs/vendor/HiGHS"
+print("""## 4. HiGHS (MIT) mit seinen Bausteinen
+
+Der Rechenkern für den Wärmeplan ist **HiGHS 1.12.0** (scipy-Fork 4f96ee8, Quellen in `%s`), fest ins Programm
+`dvhub` eingebaut. Er bringt eigene Bausteine mit. Lizenztexte wörtlich aus den Quellen:
+""" % HIGHS)
+for n, (title, f) in enumerate([("HiGHS", "LICENSE.txt"), ("pdqsort", "extern/pdqsort/license.txt"),
+                                ("filereaderlp", "extern/filereaderlp/LICENSE")], 1):
+    print("### 4.%d %s\n\n```text\n%s\n```\n" % (n, title, rd(os.path.join(HIGHS, f)).strip()))
+print("""## 5. NumPy (BSD-3-Clause)
+
+`crates/eos-genetic/src/numpy.rs` bildet Rechenwege von **NumPy** (Summe, Interpolation, Quantil) bitgleich nach. NumPy
+selbst ist im Programm nicht enthalten. Lizenz (wörtlich aus `numpy-2.4.6.dist-info/licenses/LICENSE.txt`):
+
+```text""")
+print(rd("packaging/licenses/numpy-2.4.6-LICENSE").strip())
+print("```")

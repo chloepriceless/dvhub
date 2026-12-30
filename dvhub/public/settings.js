@@ -844,7 +844,7 @@ function validatePvPlants(plants = []) {
  * 2026-07-02). Gibt einen Hinweistext zurück, wenn die SUMME der konfigurierten
  * PV-kWp den lizenzierten Tarif-Deckel (`license.max_kwp`) übersteigt — sonst
  * null. NICHT-blockierend: der Betreiber darf seine reale Anlage eintragen; die
- * Warnung erklärt nur die Folge (Anzeige/Prognose/EOS auf max_kwp gekappt) und
+ * Warnung erklärt nur die Folge (Pro aus, Anzeige/Prognose mit max_kwp) und
  * nudged zum Upgrade. max_kwp==null (Community/Legacy) → null (kein Cap).
  *
  * @param {Array} plants  Draft-PV-Anlagen ({ kwp } je Eintrag)
@@ -863,8 +863,8 @@ function pvPlantsLicenseCapWarning(plants = [], licenseState = null) {
   if (Math.floor(Math.round(totalKwp * 1e6) / 1e6) <= maxKwp) return null;
   const total = Math.round(totalKwp * 100) / 100;
   return `Ihre Lizenz deckt ${maxKwp} kWp ab, konfiguriert sind ${total} kWp. `
-    + `Die über dem Tarif liegende PV-Leistung wird in Anzeige, Prognose und EOS-Planung `
-    + `auf ${maxKwp} kWp gekappt — für den vollen Wert bitte auf ein größeres Pro-Tarif upgraden.`;
+    + `Solange das so ist, sind die Pro-Funktionen aus, auch die Steuerung durch EOS. Anzeige und Prognose rechnen `
+    + `mit ${maxKwp} kWp. Bitte auf einen größeren Pro-Tarif wechseln.`;
 }
 
 /**
@@ -1506,8 +1506,8 @@ function isFieldVisible(field) {
   if (field.hidden) return false;
 
   // Beta-Gate (29.07.2026): ein Feld mit `beta: true` gehört zu einem Feature,
-  // das noch im Feldtest ist. Es erscheint nur im Bleeding-Edge-Kanal — genau
-  // wie die Beta-Herstellerprofile im Hersteller-Dropdown. Das Verstecken ist
+  // das noch im Feldtest ist. Es erscheint nur im Bleeding-Edge-Kanal (die
+  // Beta-Herstellerprofile stehen dagegen in jedem Kanal zur Wahl, #59). Das Verstecken ist
   // nur die halbe Miete; wirkungslos gemacht werden die Schalter serverseitig
   // in beta-features.js, damit ein Kanalwechsel sie auch wirklich abschaltet.
   if (field.beta === true && getVisibilityValue('updateChannel') !== 'dev') return false;
@@ -5607,10 +5607,11 @@ function initSettingsPage() {
     const banner = document.getElementById('connectionBanner');
     if (!banner) return;
     const ok = status?.victron?.connected;
+    const vendor = window.DVhubCommon?.vendorName(status?.setup?.plant) || 'Anlage';
     banner.className = `config-banner ${ok ? 'success' : 'warn'}`;
     banner.textContent = ok
-      ? `Verbunden mit ${status.victron?.host || 'Victron'}`
-      : 'Keine Verbindung zum Victron-System.';
+      ? `Verbunden mit ${status.victron?.host || vendor}`
+      : `Keine Verbindung zur Anlage (${vendor}).`;
   }).catch(() => {
     const banner = document.getElementById('connectionBanner');
     if (banner) {

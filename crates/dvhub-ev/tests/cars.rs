@@ -185,3 +185,14 @@ fn tagesziel_umrechnung_wie_die_abfahrt() {
         "km mit Verbrauch"
     );
 }
+
+/// „Modus bei Stopp“ gibt es in der Oberfläche nur bei evcc. Ein Rest aus evcc-Zeiten darf eine direkte Box nicht weiterladen lassen.
+#[test]
+fn modus_bei_stopp_nur_wo_es_ihn_gibt() {
+    use dvhub_ev::eos_evcc_bridge::{charger_types, resolve_evcc_bridge_config};
+    for t in charger_types() {
+        let cfg = json!({"optimizer": {"evStopMode": "pv"}, "wallbox": {"type": t}});
+        let soll = if matches!(t, "evcc" | "goe") { "pv" } else { "off" };
+        assert_eq!(resolve_evcc_bridge_config(&cfg).stop_mode, soll, "{t}");
+    }
+}

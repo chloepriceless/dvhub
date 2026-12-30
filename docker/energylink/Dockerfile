@@ -95,7 +95,7 @@ RUN set -eu; \
 COPY --from=node dvhub/public /opt/dvhub/dvhub/public
 COPY --from=node dvhub/hersteller /opt/dvhub/dvhub/hersteller
 COPY --from=node dvhub/config.example.json /opt/dvhub/dvhub/config.example.json
-COPY --from=node LICENSE.md THIRD-PARTY-LICENSES.md THIRD-PARTY-1.1.md /opt/dvhub/
+COPY --from=node LICENSE.md LICENSE-ECL-1.0.md THIRD-PARTY-LICENSES.md THIRD-PARTY-1.1.md /opt/dvhub/
 COPY --from=node --chmod=0755 docker/dvhub-healthcheck.sh /usr/local/bin/dvhub-healthcheck
 
 # Ordner wie 1.0.x: Kombi /data/…, Mehr-Container wie das Node-Image /etc/dvhub und /var/lib/dvhub (build.sh setzt sie).

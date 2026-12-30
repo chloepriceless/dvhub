@@ -361,3 +361,41 @@ async fn langsame_karte_verliert_die_neue_lizenz_nicht() {
     assert!(disk.contains("DVHB-AAAA-BBBB-CCCC"), "Schlüssel fehlt auf der Platte: {disk}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Gemessen war mehr PV, als die alte Lizenz erlaubt. Mit der größeren Lizenz gilt Pro sofort wieder, nicht erst nach der nächsten
+/// Tagesprüfung. Dieselbe kleine Lizenz noch einmal einzutragen hebt die Sperre nicht auf.
+#[tokio::test]
+async fn groessere_lizenz_hebt_die_sperre_sofort_auf() {
+    const KLEIN: &str = r#"{ "meta": { "valid": true, "code": "VALID" },
+        "data": { "id": "lic-1", "attributes": { "metadata": { "maxKwp": 10 } } } }"#;
+    const KLEIN_NACH_DER_FRIST: &str = r#"{ "meta": { "valid": true, "code": "VALID", "ts": "2027-01-20T00:00:00.000Z" },
+        "data": { "id": "lic-1", "attributes": { "metadata": { "maxKwp": 10 } } } }"#;
+    const GROSS: &str = r#"{ "meta": { "valid": true, "code": "VALID", "ts": "2027-01-20T00:01:00.000Z" },
+        "data": { "id": "lic-2", "attributes": { "metadata": { "maxKwp": 30 } } } }"#;
+    const OHNE_GRENZE: &str = r#"{ "meta": { "valid": true, "code": "VALID", "ts": "2027-01-20T00:01:00.000Z" },
+        "data": { "id": "lic-3", "attributes": {} } }"#;
+    for (i, neu) in [GROSS, OHNE_GRENZE].into_iter().enumerate() {
+        let (svc, http, dir) = setup(&format!("groesser{i}"));
+        let antwort = |a: &'static str| *http.answer.lock().unwrap() = Some(Some(a));
+        antwort(KLEIN);
+        assert_eq!(svc.activate_license("DVHB-KLEIN").await["ok"], json!(true));
+        assert_eq!(svc.update_plant_exceeds_license(20_000.0)["plantExceedsLicense"], json!(true));
+        assert!(svc.is_pro_active(), "14 Tage Frist");
+        antwort(KLEIN_NACH_DER_FRIST);
+        svc.revalidate_license().await;
+        assert!(!svc.is_pro_active(), "Frist vorbei");
+        svc.activate_license("DVHB-KLEIN").await;
+        assert!(!svc.is_pro_active(), "dieselbe Lizenz ändert nichts");
+        antwort(neu);
+        assert_eq!(svc.activate_license("DVHB-NEU").await["ok"], json!(true));
+        assert!(svc.is_pro_active(), "Fall {i}");
+        assert_eq!(svc.get_state()["plant_exceeds_grace_until"], json!(null), "Fall {i}");
+        // Reicht die Größe am Ende doch nicht (Lizenzdatei kleiner als die Online-Angabe), beginnt keine neue Frist.
+        svc.update_plant_exceeds_license(60_000.0);
+        assert_eq!(svc.is_pro_active(), i == 1, "Fall {i}: abgelaufene Frist bleibt abgelaufen");
+        svc.update_plant_exceeds_license(5_000.0);
+        svc.update_plant_exceeds_license(60_000.0);
+        assert!(svc.is_pro_active(), "Fall {i}: nach einer Tagesprüfung mit passender Größe zählt die Frist neu");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

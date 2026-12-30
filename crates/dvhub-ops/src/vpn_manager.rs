@@ -2214,7 +2214,13 @@ pub fn routes(_ctx: &Ctx) -> Vec<RouteDef> {
     ]
 }
 
-async fn lifecycle(q: Request, c: Ctx, op: &str) -> Response {
+/// Als eigener Auftrag: Schließt der Kunde die Seite, verwirft der Webserver die Anfrage. Der Aufbau muss trotzdem zu Ende
+/// laufen, sonst bliebe `starting` gesetzt und bis zum Neustart käme kein Tunnel mehr zustande.
+async fn lifecycle(q: Request, c: Ctx, op: &'static str) -> Response {
+    tokio::spawn(lifecycle_run(q, c, op)).await.unwrap_or_else(|e| json_res(500, &json!({ "ok": false, "error": e.to_string() })))
+}
+
+async fn lifecycle_run(q: Request, c: Ctx, op: &str) -> Response {
     let Some(m) = global() else { return unavailable() };
     let (parts, _) = q.into_parts();
     let actor = actor_context(&parts);

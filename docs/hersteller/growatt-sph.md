@@ -6,8 +6,11 @@ Stand 18.11.2026. Profil `growatt-sph` (`dvhub/hersteller/growatt-sph.json`).
 06.12.2026). DVhub liest die Anlage, regelt für Direktvermarktung und Negativpreis-Schutz ab und schaltet für den Akku
 die Betriebsart um (siehe [Akku-Steuerung](#akku-steuerung-eingeschränkt-beta)): Netzladen und Entladen ins Netz nach
 EOS-Plan gehen, eine Regelung auf den Netz-Sollwert und „Akku halten“ nicht. Ladestrom, Min-SoC und Entladegrenze
-schreibt DVhub nicht. Es ist `"beta": true`
-und erscheint nur im Bleeding-Edge-Kanal (`updateChannel: dev`), weil es an keinem Gerät getestet ist.
+schreibt DVhub nicht. Es ist `"beta": true`: auf „stable“ und „dev“ wählbar, in
+der Liste mit „(Beta)“ gekennzeichnet und an keinem Gerät getestet.
+
+**Für die Akku-Steuerung gibt es bei diesem Profil keinen eigenen Schalter.** Wer das Profil wählt, erlaubt DVhub, den
+Akku zu steuern, sobald ein Plan, eine Zeitplan-Regel oder eine Handeingabe anliegt.
 
 ## Abregelung (Beta)
 
@@ -27,7 +30,7 @@ läuft bei diesem Profil nicht über diesen Regler.
 Belegt nur aus Referenzimplementierung und Community. Die ShineWiFi-Cloud kann Werte zurücksetzen; dann regelt DVhub
 im nächsten Takt nach.
 
-**Feldtest (Bleeding Edge, bitte mit Rückmeldung):**
+**Feldtest (Beta, bitte mit Rückmeldung):**
 
 1. Vorher am Gerät bzw. in der App notieren, was als Wirkleistungsgrenze eingestellt ist.
 2. „Aktive Anlagensteuerung (DV-Schnittstelle)“ muss an sein (Werkseinstellung des Profils). Im Leitstand
@@ -117,7 +120,7 @@ Betriebsarten statt einer Regelung auf den Netzpunkt:
 |---|---|---|
 | über +300 W (Netzladen) | Battery First mit Netzladen | 1090 Laderate %, 1091 Stop-SoC (100), 1092 AC charge = 1; Fenster 1100–1102 = 00:00–23:59, an |
 | unter −300 W (Entladen ins Netz) | Grid First | 1070 Entladerate %, 1071 Stop-SoC = Entlade-Boden; Fenster 1080–1082 = 00:00–23:59, an |
-| dazwischen, „Akku halten“ | Load First (Eigenverbrauch) | eigenes Fenster aus (FC 06 1102 bzw. 1082 = 0) |
+| dazwischen, „Akku halten“ | Load First (Eigenverbrauch) | eigenes Fenster aus (Block 1100–1102 bzw. 1080–1082, letztes Register = 0) |
 
 - **Raten in 10-%-Schritten**, gerechnet gegen `optimizer.maxChargeW`/`maxDischargeW` (die Doku nennt die Bezugsgröße
   nicht). Eine Betriebsart bleibt mindestens 10 Minuten, eine Rate ändert sich erst ab 20 Prozentpunkten — die

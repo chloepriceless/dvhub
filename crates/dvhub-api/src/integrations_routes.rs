@@ -430,7 +430,10 @@ pub fn integrations_status_payload(ctx: &Ctx) -> Value {
             "online": devices.iter().filter(|d| truthy(d.get("online"))).count(),
             "list": devices
         },
-        "notifications": { "enabled": nn(g(&cfg, &["notifications", "enabled"]), json!(false)), "providers": providers },
+        "notifications": {
+            "enabled": nn(g(&cfg, &["notifications", "enabled"]), json!(providers.iter().any(|p| truthy(p.get("enabled"))))),
+            "providers": providers
+        },
         "vrm": { "enabled": truthy(hi.get("enabled")), "vrmPortalId": or(hi.get("vrmPortalId"), Value::Null), "vrmTokenSet": truthy(hi.get("vrmToken")) },
         "forecast-providers": {
             "solcast": { "enabled": truthy(g(&fc, &["solcast", "enabled"])), "apiKeySet": truthy(g(&fc, &["solcast", "apiKey"])), "siteIdSet": truthy(g(&fc, &["solcast", "siteId"])) },

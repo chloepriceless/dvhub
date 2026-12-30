@@ -273,3 +273,29 @@ async fn not_halt_kennt_den_eigenen_sollwert_nach_vielen_fehlern() {
         assert_eq!((r, h.ops), (json!({"ok": true, "value": 0}), vec![json!([0, 0])]), "Fall {stehen_geblieben}");
     }
 }
+
+/// Adresse des zweiten GX geändert, während der eigene Sollwert dort steht: der Not-Halt sagt es, statt „fremd“ zu melden.
+#[tokio::test]
+async fn not_halt_nach_adresswechsel_meldet_den_alten_sollwert() {
+    let out = std::process::Command::new("gzip").args(["-dc", DATA]).output().expect("gzip fehlt");
+    let sessions: Vec<Value> = serde_json::from_slice(&out.stdout).expect("JSON");
+    let steht = |t: &Value| {
+        t["calls"]
+            .as_array()
+            .and_then(|c| c.iter().rfind(|c| c[0] == "submit"))
+            .is_some_and(|c| c[2].is_null() && c[1]["value"] != json!(0))
+    };
+    let (i, k) =
+        (0..sessions.len()).find_map(|i| Some((i, sessions[i]["ticks"].as_array()?.iter().position(steht)?))).expect("Sollwert steht");
+    let ticks = sessions[i]["ticks"].as_array().expect("Takte");
+    let mut mg = MultiGx::new();
+    for t in &ticks[..=k] {
+        let want = t["calls"].as_array().expect("Aufrufe").iter().cloned().collect();
+        let _ = mg.tick(&mut Env { t: t.clone(), want, calls: vec![], published: None }).await;
+    }
+    let mut cfg = ticks[k]["cfg"].clone();
+    cfg["multiGx"]["host"] = json!("192.0.2.77");
+    let mut h = Halt { cfg, regs: Some(json!([0, 4321])), fail: 0, ops: vec![] };
+    let r = mg.emergency_stop(&mut h).await;
+    assert_eq!((&r["ok"], &r["retry"], h.ops.len()), (&json!(false), &json!(false), 0), "{r}");
+}

@@ -1,6 +1,6 @@
 # Tarife und Strompreise
 
-Die Einstellungen dieser Seite stehen in den Einstellungen im Bereich **„Eigener Strompreis“**. DVhub braucht deinen
+Die Einstellungen dieser Seite stehen in den Einstellungen im Bereich **„Strompreise“**. DVhub braucht deinen
 echten Bezugspreis für zwei Dinge:
 
 - Der Planer entscheidet danach, wann der Akku lädt und entlädt.
@@ -217,7 +217,8 @@ Ermäßigung) weiter. Dann trägst du hier nichts ein.
   Einspeisevergütung. Liegt ein Wechsel aus der Direktvermarktung darin, bleiben Marktprämie und Vergleichswerte
   stehen, nur „DV-Mehrerlös“, „DV-Kosten“ und „Netto DV-Vorteil“ entfallen.
 - **Negative Börsenpreise:** Kürzt § 51 EEG deine Anlage (nach Inbetriebnahme und Größe in „Meine Anlage“), zählt die
-  Einspeisung in diesen Zeiten 0 ct. Sonst gilt der feste Satz weiter.
+  Einspeisung in diesen Zeiten 0 ct. Sonst gilt der feste Satz weiter. Der Planer rechnet bei negativen Preisen immer mit
+  0 ct, er speist dann also eher weniger ein.
 - **Fehlt ein Börsenpreis:** Ohne § 51-Kürzung zählt der feste Satz trotzdem. Mit Kürzung ist offen, ob es Geld gab, und
   die Viertelstunde zählt als „Preis fehlt“.
 - **Vorgabe:** leer. Der Planer nimmt dann 7,78 ct, die Historie den Börsenpreis.
@@ -255,4 +256,4 @@ Ermäßigung) weiter. Dann trägst du hier nichts ein.
 - Leer = automatisch aus den Daten der Bundesnetzagentur und deinen PV-Anlagen. Nur eintragen, wenn diese Daten fehlen
   oder falsch sind.
 - **Beispiel:** 29,7 kWp, Inbetriebnahme 01/2026, Teile mit 10 kWp und 19,7 kWp:
-  (10 × 7,78 + 19,7 × 6,73) / 29,7 = 7,08 ct/kWh.
+  (10 × 8,26 + 19,7 × 7,20) / 29,7 = 7,56 ct/kWh. Nicht der Satz der festen Vergütung, der liegt 0,4 ct darunter.

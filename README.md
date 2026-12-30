@@ -23,7 +23,7 @@ Der Planer OHMRAKEL (Rust-Port des EOS-Optimierers) läuft im DVhub-Prozess, nic
 > Der letzte Stand von 1.0.x ist der Tag [`v1.0.12`](https://github.com/chloepriceless/dvhub/tree/v1.0.12).
 
 > [!IMPORTANT]
-> **Free & Pro — DVhub ist Source Available unter der [Energy Community License (ECL-1.0)](LICENSE.md).**
+> **Free & Pro — DVhub ist Source Available unter der [Energy Community License (ECL-1.1)](LICENSE.md).**
 > **DVhub Free** kostet nichts und läuft selbst gehostet. Die **Pro-Funktionen** schaltest du mit einem
 > Lizenzschlüssel frei — einmalig gekauft (Pro S/M/L) oder im Jahresabo (Pro XS/XL/XXL, 1 Seat = 1 kWp).
 >
@@ -48,15 +48,29 @@ Der Planer OHMRAKEL (Rust-Port des EOS-Optimierers) läuft im DVhub-Prozess, nic
 
 | | |
 |---|---|
-| **Status** | Version 1.1.0 (Rust), `main` ist der Entwicklungsstand 1.1.1-dev — Änderungen in [`CHANGELOG.md`](CHANGELOG.md) |
+| **Status** | Version 1.1.1 (Rust) — Änderungen in [`CHANGELOG.md`](CHANGELOG.md) |
 | **Getestet mit** | LUOX Energy · Victron Ekrano-GX / Cerbo-GX · Fronius AC-PV |
-| **Plattform** | Linux mit systemd: Debian-Paket für arm64 und amd64, Release-Paket auch für armhf (armv7) · Docker (Compose) |
+| **Plattform** | Linux mit systemd: Debian-Paket für arm64 (z. B. Raspberry Pi) und amd64 (64-Bit-PCs mit Intel oder AMD), Release-Paket auch für armhf (armv7) · Docker (Compose) |
 | **Laufzeit** | ein Rust-Programm (statisch gebaut, kein Node, kein Python); Datenbank PostgreSQL/TimescaleDB |
-| **Lizenz** | Energy Community License (ECL-1.0) · Pro per Lizenzschlüssel · [Drittlizenzen](THIRD-PARTY-LICENSES.md), für 1.1 zusätzlich [`packaging/THIRD-PARTY-1.1.md`](packaging/THIRD-PARTY-1.1.md) |
+| **Lizenz** | Energy Community License (ECL-1.1) · Pro per Lizenzschlüssel · [Drittlizenzen](THIRD-PARTY-LICENSES.md), für 1.1 zusätzlich [`packaging/THIRD-PARTY-1.1.md`](packaging/THIRD-PARTY-1.1.md) |
 
 ---
 
 ## Funktionen
+
+### Neu in 1.1.1
+
+- **Neue Lizenz:** Energy Community License (ECL-1.1). Der Quelltext bleibt offen und DVhub Free kostenlos. Neu ist, dass die Lizenzprüfung nicht
+  entfernt oder umgangen werden darf. Versionen bis 1.1.0 bleiben unter der ECL-1.0.
+- **Sicherheit:** EEBUS-Hilfsprogramm mit aktuellem Go; heikle Funktionen fragen auch im Heimnetz nach dem API-Token.
+- **Strompreis:** Aufschlag in Prozent auf den Börsenpreis und eine einstellbare feste Einspeisevergütung mit „gilt ab“.
+- **Leitstand:** Vorschau über 24 bis 120 Stunden wählbar.
+- **Prognose:** Nebelmodus für die PV-Prognose; Forecast.Solar rechnet wieder mit Dächern in mehreren Richtungen.
+- **Not-Halt:** zeigt je Gerät, ob das Zurücksetzen angekommen ist, und versucht es sonst erneut.
+- **Speicherplatz:** DVhub löscht Messwerte aus Platzmangel nur noch, wenn wirklich wenig Platz frei ist.
+- **Historie:** Monat und Jahr öffnen auf schwachen Geräten schneller.
+
+Alles Weitere und was vor dem Update zu beachten ist, steht in [`CHANGELOG.md`](CHANGELOG.md).
 
 ### Neu in 1.1.0
 
@@ -191,7 +205,7 @@ Alle Seiten passen sich an schmale Bildschirme an.
 
 ## Inhaltsverzeichnis
 
-- [Funktionen](#funktionen) · [Neu in 1.1.0](#neu-in-110)
+- [Funktionen](#funktionen) · [Neu in 1.1.1](#neu-in-111) · [Neu in 1.1.0](#neu-in-110)
 - [Bilder](#bilder)
 - [Installation](#installation)
 - [Funktionsumfang](#funktionsumfang)
@@ -211,7 +225,7 @@ Alle Seiten passen sich an schmale Bildschirme an.
 ## Installation
 
 > [!NOTE]
-> Stand DVhub 1.1.0. Für neue Geräte mit Debian, Ubuntu oder Raspberry Pi OS (arm64, amd64) ist das Debian-Paket der
+> Stand DVhub 1.1.1. Für neue Geräte mit Debian, Ubuntu oder Raspberry Pi OS (arm64, amd64) ist das Debian-Paket der
 > einfachste Weg, sonst Docker. Bestandsanlagen mit 1.0.x aktualisieren auf ihrem bisherigen Weg (unten).
 
 ### Debian-Paket und apt-Quelle
@@ -230,7 +244,7 @@ Danach läuft die Weboberfläche auf Port 8080 des Geräts.
 
 - **Architekturen:** arm64 und amd64. Für armv7 (armhf) gibt es das Release-Paket (siehe unten), kein .deb.
 - **Voraussetzungen:** Debian, Ubuntu oder Raspberry Pi OS mit systemd (≥ 247).
-- **Kanäle:** `stable` (Version 1.1.x) und `dev` (Vorabstände, `1.1.0~dev.<Zeit>.<Commit>`). Ein Vorabstand kann nicht in
+- **Kanäle:** `stable` (Version 1.1.x) und `dev` (Vorabstände, `1.1.1~dev.<Zeit>.<Commit>`). Ein Vorabstand kann nicht in
   `stable` landen. Die letzten fünf Versionen je Architektur bleiben in der Quelle, damit
   `apt install dvhub=<version>` zurückgehen kann.
 - **Ablage:** Dienst in `/usr/lib/dvhub`, alle Daten unter `/var/lib/dvhub`. Die Datenbank lässt sich mit
@@ -242,7 +256,7 @@ Danach läuft die Weboberfläche auf Port 8080 des Geräts.
 
 [`docker/compose.yml`](docker/compose.yml) startet **zwei** Container: DVhub und TimescaleDB (PostgreSQL 17).
 Einen EOS-Container gibt es nicht mehr, der Planer läuft in DVhub. Das Image `bikinibottomcapital/dvhub`
-(`:1.1.0`, `:1.1`, `:latest`; amd64 und arm64) enthält kein Node.
+(`:1.1.1`, `:1.1`, `:latest`; amd64 und arm64) enthält kein Node.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/chloepriceless/dvhub/main/docker/install.sh | bash
@@ -265,8 +279,8 @@ curl -fsSL https://raw.githubusercontent.com/chloepriceless/dvhub/main/docker/in
 
 ### Release-Paket (für Fortgeschrittene)
 
-Signierte Pakete `dvhub-1.1.0-<arch>.tar.gz` (arm64, amd64, armhf) liegen am
-[GitHub-Release v1.1.0](https://github.com/chloepriceless/dvhub/releases/tag/v1.1.0).
+Signierte Pakete `dvhub-1.1.1-<arch>.tar.gz` (arm64, amd64, armhf) liegen am
+[GitHub-Release v1.1.1](https://github.com/chloepriceless/dvhub/releases/tag/v1.1.1).
 `packaging/install.sh <paket.tar.gz> --kanal stable --allowed-signers release-keys/allowed_signers` installiert eines
 frisch und ohne Node: Dienst `dvhub.service` unter `/opt/dvhub`, Konfiguration in `/etc/dvhub/config.json`, Daten in
 `/var/lib/dvhub`. Läuft ein lokales PostgreSQL, legt das Skript Rolle und Datenbank an und stellt es schreibarm ein.
@@ -278,19 +292,19 @@ Die Signatur wird gegen die Datei `--allowed-signers` geprüft (der Release-Schl
 Daten, Einstellungen, Zugangsschlüssel und Geräte-ID bleiben beim Wechsel auf 1.1 erhalten; der Rückweg auf 1.0.x ist
 auf jedem Weg möglich.
 
-- **Paket-Installation** (Standard ab 1.0.9): Einstellungen → Update zeigt 1.1.0 im Kanal stable an. Zurück mit
+- **Paket-Installation** (Standard ab 1.0.9): Einstellungen → Update zeigt 1.1.1 im Kanal stable an. Zurück mit
   „Vorige Version wiederherstellen“ oder `sudo /usr/local/libexec/dvhub-release rollback`.
 - **git-Installation auf stable** (`install.sh`): Sie stellt sich wie bisher beim nächsten Dienststart von selbst auf
-  das neueste Release-Paket um, jetzt also auf 1.1.0. Danach gilt der Rückweg der Paket-Installation; er führt auf das
+  das neueste Release-Paket um, jetzt also auf 1.1.1. Danach gilt der Rückweg der Paket-Installation; er führt auf das
   neueste 1.0.x.
 - **Docker:** den Installer erneut ausführen (siehe oben); er holt die `compose.yml` von 1.1 (ohne EOS-Container) mit.
-  Von Hand gehören wieder beide Teile zusammen: `compose.yml` aus `v1.1.0/docker/compose.yml` holen, `DVHUB_TAG` leer
-  bzw. auf `1.1.0` setzen, `docker compose pull && docker compose up -d --remove-orphans`. Zurück auf 1.0.x: siehe
+  Von Hand gehören wieder beide Teile zusammen: `compose.yml` aus `v1.1.1/docker/compose.yml` holen, `DVHUB_TAG` leer
+  bzw. auf `1.1.1` setzen, `docker compose pull && docker compose up -d --remove-orphans`. Zurück auf 1.0.x: siehe
   Docker oben (Handschritte).
 - Einstellungen, die nur 1.1 kennt (Zeitbänder, mehrere Autos), ignoriert 1.0.x nach dem Rückweg beziehungsweise
   verliert sie beim Speichern.
 - Der Einzeiler `install.sh` im Hauptordner ist der Installer von 1.0.x. Er richtet eine git-Installation ein, die sich
-  danach wie oben auf 1.1.0 umstellt; für neue Geräte ist das Debian-Paket der direktere Weg.
+  danach wie oben auf 1.1.1 umstellt; für neue Geräte ist das Debian-Paket der direktere Weg.
 
 ### Hardware
 
@@ -316,7 +330,7 @@ Hersteller wählen, Adresse der Anlage eintragen, fertig.
 
 ## Funktionsumfang
 
-Funktionen ohne Kennzeichnung sind in der freien **ECL-1.0**-Edition ohne Lizenzschlüssel nutzbar. Was einen
+Funktionen ohne Kennzeichnung sind in **DVhub Free** ohne Lizenzschlüssel nutzbar. Was einen
 Lizenzschlüssel braucht, ist mit *(DVhub Pro)* markiert und steht gesammelt unter [DVhub Pro](#dvhub-pro).
 
 ### Direktvermarktung &amp; Steuerung
@@ -366,10 +380,15 @@ Lizenzschlüssel braucht, ist mit *(DVhub Pro)* markiert und steht gesammelt unt
 
 ## DVhub Pro
 
-DVhub ist vollständig unter der ECL-1.0 nutzbar. Ausgewählte Funktionen hängen an einer optionalen
+**DVhub Free** kannst du ohne Lizenzschlüssel und ohne Zeitlimit nutzen. Ausgewählte Funktionen brauchen eine
 **DVhub-Pro-Lizenz**. Sie werden **serverseitig** durchgesetzt, nicht nur in der Oberfläche versteckt, und gelten
 **netzwerkunabhängig**: Auch im eigenen LAN sind sie ohne aktive Lizenz aus. Der LAN-Bypass betrifft nur die
 API-Token-Anmeldung.
+
+> DVhub entsteht in meiner Freizeit. Der Quelltext ist offen, und das soll so bleiben. Mit einer Pro-Lizenz hilfst du mit,
+> dass ich weiter daran arbeiten kann. Bitte umgeh die Lizenzprüfung nicht, das ist nur fair.
+
+Verbindlich ist die [Lizenz](LICENSE.md): Sie verbietet, die Lizenzprüfung zu entfernen oder zu umgehen.
 
 ### Was ist Pro?
 
@@ -579,30 +598,33 @@ in [`docs/abweichungen/`](docs/abweichungen/).
 
 ## Lizenz
 
-DVhub steht unter der **Energy Community License (ECL-1.0)** — siehe
-[`LICENSE.md`](LICENSE.md). Ziel der Lizenz ist es, die Energie-Community zu
-unterstützen und gleichzeitig den kommerziellen Weiterverkauf der Software zu
-verhindern.
+DVhub steht ab Version 1.1.1 unter der **Energy Community License (ECL-1.1)**, siehe [`LICENSE.md`](LICENSE.md). Versionen bis
+einschließlich 1.1.0 bleiben unter der [ECL-1.0](LICENSE-ECL-1.0.md). Beide sind nicht die
+„Educational Community License“ (SPDX-Kürzel ECL-1.0 und ECL-2.0). Die Lizenz soll die Energie-Community
+unterstützen und den Weiterverkauf der Software verhindern. Einzelne Teile haben eine eigene Lizenz:
+`crates/eos-genetic` und `crates/eos-ohmrakel` (Apache-2.0), `crates/dvhub-highs` (MIT).
 
 ### Erlaubt
 
 - Betrieb von Energieanlagen mit dieser Software, inkl. Einnahmen aus der Energieerzeugung
-- Beauftragung von Dienstleistern für Installation, Konfiguration oder Administration
-- Studium, Modifikation, Forks und Weitergabe modifizierter Versionen
+- Bezahlte Dienstleistungen, zum Beispiel durch Elektriker: Installation, Konfiguration, Wartung und Support
+- Quelltext lesen und ändern, Forks anlegen und Versionen kostenlos weitergeben
 
-### Nicht erlaubt (ohne kommerzielle Lizenz)
+### Nicht erlaubt (ohne unsere schriftliche Erlaubnis)
 
 - Verkauf der Software selbst oder abgeleiteter Versionen
-- Verkauf von Hardware mit vorinstallierter Software
-- kommerzielle SaaS-Angebote auf Basis dieser Software
-- Bündelung der Software in kommerziellen Produkten
+- Verkauf von Hardware, auf der die Software vorinstalliert ist
+- bezahltes Hosting über den reinen Infrastrukturkosten
+- Weitergabe als einer der Hauptbestandteile eines kommerziellen Produkts
+- die Lizenzprüfung entfernen, abschalten oder umgehen, auch privat und in Forks
+- Pro-Funktionen ohne gültige Lizenz freischalten oder dafür Schlüssel, Patches oder Anleitungen weitergeben
 
 Wer die Software in ein kommerzielles Produkt integrieren möchte, fordert eine
-**kommerzielle Lizenz** an — siehe [`COMMERCIAL_LICENSE.md`](COMMERCIAL_LICENSE.md).
+**kommerzielle Lizenz** an, siehe [`COMMERCIAL_LICENSE.md`](COMMERCIAL_LICENSE.md).
 
-> **DVhub Pro** (Lizenzschlüssel) und die **ECL-1.0** sind zwei verschiedene Dinge:
-> Pro schaltet einzelne Komfort-Features frei (siehe [DVhub Pro](#dvhub-pro)), die
-> ECL-1.0 regelt die rechtliche Nutzung der gesamten Software.
+> **DVhub Pro** (Lizenzschlüssel) und die **ECL-1.1** sind zwei verschiedene Dinge: Pro schaltet einzelne
+> Funktionen frei (siehe [DVhub Pro](#dvhub-pro)), die ECL-1.1 regelt die Nutzung der gesamten Software.
+> Diese Übersicht ist nur eine Kurzfassung, verbindlich ist [`LICENSE.md`](LICENSE.md).
 
 ### Drittanbieter-Software
 

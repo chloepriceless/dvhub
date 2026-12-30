@@ -35,7 +35,7 @@ const FETCH_TIMEOUT_MS: u64 = 15_000;
 pub const DEFAULT_PRICE_API: &str = "https://dvhub.online";
 pub const ENERGY_CHARTS_PRICE_URL: &str = "https://api.energy-charts.info/price";
 
-fn tz_of(cfg: &Value) -> String {
+pub fn tz_of(cfg: &Value) -> String {
     cfg.get("epex").and_then(|e| e.get("timezone")).and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or("Europe/Berlin").to_string()
 }
 
@@ -774,6 +774,10 @@ impl EpexFetcher {
                     let mut s = self.state.lock().unwrap_or_else(PoisonError::into_inner);
                     s["ok"] = json!(false);
                     s["error"] = Value::from(e.clone());
+                    // Die gehaltenen Preise gelten weiter, aber nur für dasselbe Preisgebiet.
+                    if s.get("bzn").filter(|v| truthy(Some(v))).is_some_and(|v| js::to_js_string(Some(v)) != bzn) {
+                        s["data"] = json!([]);
+                    }
                     // updatedAt bleibt der letzte Erfolg.
                     s["lastAttemptAt"] = json!((self.now)());
                 }
@@ -791,13 +795,13 @@ impl EpexFetcher {
 
     /// `epexNowNext()` zum Zeitpunkt `now_ms`.
     pub fn now_next(&self, now_ms: i64) -> Value {
-        epex_now_next(&self.state(), now_ms)
+        epex_now_next(&self.state(), now_ms, &tz_of(&(self.get_cfg)()))
     }
 
     /// `{ ...state.epex, summary: epexNowNext() }` für `/api/status`.
     pub fn status_json(&self, now_ms: i64) -> Value {
         let mut s = self.state();
-        let summary = epex_now_next(&s, now_ms);
+        let summary = epex_now_next(&s, now_ms, &tz_of(&(self.get_cfg)()));
         if let Value::Object(m) = &mut s {
             m.insert("summary".into(), summary);
         }
@@ -821,10 +825,10 @@ impl EpexFetcher {
     }
 }
 
-/// `epexNowNext()` (rein): `null` ohne gültige Daten.
-pub fn epex_now_next(rec: &Value, now_ms: i64) -> Value {
+/// `epexNowNext()` (rein): `null` ohne Preiszeilen. Nach einem gescheiterten Abruf gelten die gehaltenen Zeilen weiter.
+pub fn epex_now_next(rec: &Value, now_ms: i64, tz: &str) -> Value {
     let data = rec.get("data").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
-    if !truthy(rec.get("ok")) || data.is_empty() {
+    if data.is_empty() {
         return Value::Null;
     }
     let now = now_ms as f64;
@@ -835,11 +839,12 @@ pub fn epex_now_next(rec: &Value, now_ms: i64) -> Value {
     let ts = |r: &Value| js::number(r.get("ts"));
     let current = dvhub_core::ports::market::market_row_at(rec, now_ms).unwrap_or(&Value::Null);
     let next = data.iter().find(|r| ts(r) > now).unwrap_or(&Value::Null);
-    let day_rows = |k: &str| -> Vec<&Value> {
-        let d = rec.get(k);
-        data.iter().filter(|r| r.get("day") == d && d.is_some()).collect()
-    };
-    let (today, tomorrow) = (day_rows("date"), day_rows("nextDate"));
+    // Heute ist der Kalendertag. `date`/`nextDate` nennen die Tage des letzten gelungenen Abrufs, und die geltende Zeile kann
+    // kurz nach Mitternacht noch von gestern sein.
+    let day = local_date_of(now_ms, tz);
+    let next_day = add_days_to_date(&day, 1).unwrap_or_default();
+    let day_rows = |d: &str| -> Vec<&Value> { data.iter().filter(|r| r.get("day").and_then(Value::as_str) == Some(d)).collect() };
+    let (today, tomorrow) = (day_rows(&day), day_rows(&next_day));
     let eur = |r: &&Value| js::number(r.get("eur_mwh"));
     let min = |v: &[&Value]| {
         if v.is_empty() { Value::Null } else { jnum(v.iter().map(eur).fold(f64::INFINITY, |a, b| if b < a || b.is_nan() { b } else { a })) }
@@ -855,8 +860,8 @@ pub fn epex_now_next(rec: &Value, now_ms: i64) -> Value {
         "current": current,
         "next": next,
         "hasFutureNegative": today.iter().any(|r| js::number(r.get("ts")) > now && eur(r) < 0.0),
-        "today": rec.get("date").cloned().unwrap_or(Value::Null),
-        "tomorrow": rec.get("nextDate").cloned().unwrap_or(Value::Null),
+        "today": day,
+        "tomorrow": if tomorrow.is_empty() { Value::Null } else { json!(next_day) },
         "todayMin": min(&today),
         "todayMax": max(&today),
         "tomorrowNegative": tomorrow.iter().any(|r| eur(r) < 0.0),
@@ -867,9 +872,6 @@ pub fn epex_now_next(rec: &Value, now_ms: i64) -> Value {
 
 /// Preise je Viertelstunde für den Port `PriceSource` (Ende = nächster Beginn bzw. Takt).
 pub fn price_slots(rec: &Value, from_ms: i64, to_ms: i64) -> Vec<dvhub_core::ports::PriceSlot> {
-    if rec.get("ok") == Some(&Value::Bool(false)) {
-        return Vec::new();
-    }
     let data = rec.get("data").and_then(Value::as_array).map_or(&[][..], Vec::as_slice);
     let src = rec.get("activeSource").and_then(Value::as_str).unwrap_or("dvhub").to_string();
     let by_day = rec.get("sourceByDay");

@@ -125,7 +125,7 @@ Für Anlagen, bei denen PV, Speicher oder Zähler nicht direkt von DVhub gelesen
 ### B.1 DVhub vorbereiten
 
 1. **Einstellungen → Verbindung → Hersteller:** „Universal (DVhub-MQTT-Schema: HA/Loxone) — Beta“.
-   Das Profil ist eine Beta-Funktion; sichtbar mit Update-Kanal „dev“ (Einstellungen → Status → Updates).
+   Das Profil steht auf „stable“ und „dev“ zur Wahl.
 2. **Einstellungen → Freigaben → Kachel „Eingang für Home Assistant / Loxone“ → „Push-Schlüssel erzeugen“.**
    Der Schlüssel wird **nur einmal** angezeigt — sofort kopieren. Ein neuer Schlüssel macht den alten ungültig.
 3. Die Kachel zeigt ab jetzt für jeden Eingang den letzten Wert, sein Alter und ob er veraltet ist.

@@ -19,8 +19,8 @@ const ALLE: [Hersteller; 3] = [
 ];
 
 /// Box mit allen drei Profilen der Auslieferung; gewählt ist `profil`.
-fn box_mit(profil: &str, kanal: &str) -> Ctx {
-    let dir = std::env::temp_dir().join(format!("dvhub-schalter-{}-{profil}-{kanal}", std::process::id()));
+fn box_mit(test: &str, profil: &str, kanal: &str) -> Ctx {
+    let dir = std::env::temp_dir().join(format!("dvhub-schalter-{}-{test}-{profil}-{kanal}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("hersteller")).unwrap();
     let src = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../packaging/hersteller");
@@ -67,7 +67,7 @@ async fn schalter_von_der_oberflaeche_bis_zum_treiber() {
     let mut fehler = Vec::new();
     for (profil, zweig, aktuator, darf) in ALLE {
         for kanal in ["dev", "stable"] {
-            let c = box_mit(profil, kanal);
+            let c = box_mit("schalter", profil, kanal);
             let d = ruf(&c, "GET", Body::empty()).await;
             for s in ["controlEnabled", "alleinigerSteuerer"] {
                 if !sichtbar(&d["definition"], &format!("{zweig}.{s}"), profil, kanal) {
@@ -101,7 +101,7 @@ async fn jeder_kanal_listet_alle_beta_profile() {
     };
     for (profil, ..) in ALLE {
         for kanal in ["stable", "dev"] {
-            let d = ruf(&box_mit(profil, kanal), "GET", Body::empty()).await;
+            let d = ruf(&box_mit("liste", profil, kanal), "GET", Body::empty()).await;
             assert_eq!(gelistet(&d), ["victron", "foxess-h1-steuerung", "lg-ess-home-http", "sma-speedwire-steuerung"], "{kanal}");
         }
     }

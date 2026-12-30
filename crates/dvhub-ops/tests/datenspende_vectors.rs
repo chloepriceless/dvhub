@@ -144,6 +144,28 @@ impl DsTransport for Stub {
     }
 }
 
+/// Abweichung von Node (30.12.2026): Selbst vergebene Namen gehen nicht hinaus, nur Art und laufende Nummer. Verglichen wird die
+/// Art; die Nummern prüft `datenspende_betrieb.rs`.
+fn only_kind(sent: &Value, node: bool) -> Value {
+    let mut sent = sent.clone();
+    for request in sent.as_array_mut().expect("Liste") {
+        if !request["url"].as_str().is_some_and(|u| u.ends_with("/meters")) {
+            continue;
+        }
+        let kind = match request["body"]["model"].as_str().expect("model") {
+            "DVhub-Gerät" => "Gerät",
+            "MQTT-Kachel" => "MQTT-Kachel",
+            "Wallbox-Ladeleistung" => "Ladepunkt",
+            _ => continue,
+        };
+        let name = request["body"]["name"].as_str().expect("name");
+        let number = name.strip_prefix(kind).and_then(|n| n.strip_prefix(' '));
+        assert!(node || number.is_some_and(|n| n.parse::<u32>().is_ok()), "eigener Name geht hinaus: {name}");
+        request["body"]["name"] = json!(kind);
+    }
+    sent
+}
+
 fn req_json(r: &DsRequest) -> Value {
     let h: Map<String, Value> = r.headers.iter().map(|(k, v)| (k.clone(), json!(v))).collect();
     let gzip = r.headers.iter().any(|(k, v)| k == "content-encoding" && v == "gzip");
@@ -270,7 +292,7 @@ async fn ablauf_wie_node() {
             Err(e) => assert_eq!(err_info(&e), s["error"], "{name}: Fehler"),
         }
         let sent: Vec<Value> = stub.sent.lock().expect("l")[sent_before..].iter().map(req_json).collect();
-        assert_eq!(Value::Array(sent), s["sent"], "{name}: gesendet");
+        assert_eq!(only_kind(&Value::Array(sent), false), only_kind(&s["sent"], true), "{name}: gesendet");
         let log: Vec<Value> = ctx.events.recent(10_000)[ev_before..].iter().map(|e| json!([e.event, e.details])).collect();
         assert_eq!(Value::Array(log), s["log"], "{name}: Protokoll");
         dvhub_core::durable::settle(std::time::Duration::from_secs(10));

@@ -515,3 +515,16 @@ async fn profile_invalid_durchgang_nur_als_literal_gesicherter_wert_bleibt_gespe
         assert_eq!((x.outcome, x.detail.as_deref()), (Outcome::BlockedGate, Some("profile_invalid")), "{p}: gesicherter Wert");
     }
 }
+
+/// Ein Aufheben von vor dem jüngsten Druck hebt diesen nicht auf.
+#[tokio::test]
+async fn aufheben_mit_altem_stand_laesst_den_juengeren_druck_stehen() {
+    let h = Harness::rig();
+    h.gate.request_halt();
+    let alt = h.gate.halt_presses();
+    h.gate.request_halt();
+    assert!(!h.gate.resume_if("api", Some(alt)).await);
+    assert!(h.gate.is_halted());
+    assert!(h.gate.resume_if("api", Some(h.gate.halt_presses())).await);
+    assert!(!h.gate.is_halted());
+}
