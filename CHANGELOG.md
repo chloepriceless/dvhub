@@ -40,6 +40,7 @@ verweist hierher.
 - Sperrt die fehlende Pro-Lizenz den EOS-Plan, sagt der EOS-Fahrplan im Leitstand das jetzt. (#60)
 - Die Familienseite zeigt ohne Pro-Lizenz eine DVhub-Seite mit Hinweis statt Programmtext. (#60)
 - Familienseite: Werte, die es bei deiner Vergütung nicht gibt (zum Beispiel der Marktwert), bleiben leer statt „0,00 ct“.
+- Wallbox von evcc auf direkten Anschluss umgestellt: „Modus bei Stopp“ aus evcc-Zeiten verhindert das Stoppen nicht mehr (zum Beispiel openWB, OCPP).
 - Wallbox mit OCPP: Nach dem Abstecken steht die Ladeleistung wieder auf 0. Bisher blieb der letzte Wert bis zur nächsten Ladung stehen.
 - MQTT und Home Assistant: „DVhub Strompreis“ zeigt jetzt den laufenden Börsenpreis. Bisher war der Wert immer leer.
 
@@ -141,6 +142,7 @@ verweist hierher.
 
 ### Verbindungen
 - Das VPN verbindet sich nach Stromausfall oder voller Platte von selbst wieder.
+- VPN: Wer auf „Reconnect“ tippte und gleich die Seite verließ, konnte den Tunnel bis zum nächsten Neustart verlieren. Jetzt läuft der Aufbau zu Ende.
 - **IPsec-Profile, die eigene Skripte starten (`leftupdown`, `rightupdown`) oder andere Dateien einbinden (`include`), werden beim Update abgeschaltet**, wenn
   DVhub direkt auf dem System installiert ist. Die Verbindung kommt dann nicht mehr zustande. Bitte vorher ein Profil ohne diese Zeilen hochladen. Alle
   anderen Profile laufen weiter.
