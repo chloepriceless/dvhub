@@ -2,7 +2,7 @@
   "openapi": "3.0.3",
   "info": {
     "title": "DVhub API",
-    "description": "Lokale API der DVhub DV-Schnittstelle. Steuert Victron-Anlagen, liefert Live-Daten, Day-Ahead-Preise und historische Telemetrie.\n\n**Authentifizierung:** Optional per Bearer-Token (`apiToken` in config.json). Ohne Token sind alle Endpoints offen.\n\n**Preise:** EPEX Day-Ahead in EUR/MWh (Umrechnung: ÷10 = ct/kWh)",
+    "description": "Lokale API der DVhub DV-Schnittstelle. Steuert Victron-Anlagen, liefert Live-Daten, Day-Ahead-Preise und historische Telemetrie.\n\n**Authentifizierung:** Per Bearer-Token (`apiToken` in config.json). Ab Werk braucht das Heimnetz für die meisten Aufrufe kein Token (Einstellungen → Sicherheit → LAN-Vertrauen); Zugriffe von außen brauchen es immer.\n\n**Preise:** EPEX Day-Ahead in EUR/MWh (Umrechnung: ÷10 = ct/kWh)",
     "version": "0.3.6"
   },
   "servers": [

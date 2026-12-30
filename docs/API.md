@@ -22,7 +22,7 @@ Quelle ist der Router `dvhub/routes-api.js`. Die interaktive Swagger-Oberfläche
 | Basis-URL | `http://<dvhub>/` (Installer: Port 80, HTTPS 443 mit selbstsigniertem Zertifikat; Code-Default `httpPort` 8080) |
 | Format | JSON (`Content-Type: application/json`), wenn nicht anders angegeben. Ausnahmen: `/dv/control-value`, `/api/integration/loxone`, `/api/metrics` (Text), Exporte (CSV/Parquet/Datei) |
 | Token | `Authorization: Bearer <apiToken>` — der `apiToken` steht in `/etc/dvhub/config.json` (Installer erzeugt ihn). **`?token=` in der URL wird abgewiesen**, einzige Ausnahme `/api/config/export` (Datei-Download) |
-| Ohne Token | hängt von **Einstellungen → Sicherheit → LAN-Vertrauen** (`security.lanTrust`) ab: `open` (Standard) = jedes Gerät im Heimnetz darf alles; `restricted` = im Heimnetz nur die LAN-sicheren GET-Endpunkte der freigegebenen Gruppen (`security.lanSafeGroups`), alles andere mit Token; `strict` = nur die Box selbst (127.0.0.1) ohne Token. Aufrufe von außerhalb des Heimnetzes brauchen immer ein Token |
+| Ohne Token | hängt von **Einstellungen → Sicherheit → LAN-Vertrauen** (`security.lanTrust`) ab: `open` (Standard) = jedes Gerät im Heimnetz darf alles außer den Aufrufen mit **Token immer**; `restricted` = im Heimnetz nur die LAN-sicheren GET-Endpunkte der freigegebenen Gruppen (`security.lanSafeGroups`), alles andere mit Token; `strict` = nur die Box selbst (127.0.0.1) ohne Token. Aufrufe von außerhalb des Heimnetzes brauchen immer ein Token |
 | Rate-Limit | `/api/*` und `/dv/*`: 120 Anfragen/min je IP von außen, 600/min aus dem Heimnetz → `429`. `/healthz` und `/health` sind nicht begrenzt |
 | Pro | Mit *Pro* markierte Endpunkte antworten ohne aktive DVhub-Pro-Lizenz mit `403` |
 | Nonce | Einige Einstellungs-Aktionen verlangen zusätzlich zum LAN-Zugang einen Einmal-Wert `uiToken` im Body (Schutz gegen Cross-Site-Anfragen). Man bekommt ihn aus dem zugehörigen `GET …/status`. Ein gültiges Bearer-Token ersetzt ihn |
@@ -40,6 +40,7 @@ Spalte **Zugang** in den Tabellen:
 | **frei** | ohne Anmeldung, auch von außen |
 | **LAN·`gruppe`** | LAN-sicherer Lese-Endpunkt: im Heimnetz ohne Token bei `open`, und bei `restricted`, wenn die Gruppe (`status`, `dashboard`, `history`, `forecast`, `integrations`) freigegeben ist |
 | **Token** | im Heimnetz ohne Token nur bei `lanTrust=open`, sonst Bearer-Token |
+| **Token immer** | Bearer-Token auch im Heimnetz und auch bei `open`: Aufrufe, die Zugangsdaten herausgeben oder alles ersetzen können (seit 1.1.1) |
 | **Token+Nonce** | wie *Token*, zusätzlich `uiToken` im Body (oder Bearer) |
 | **Push-Key** | eigener Header `X-DVhub-Push-Key` (oder Bearer) — **nie** LAN-Freibrief |
 | **Portal** | Installateurs-Portal: signierte Anfrage bzw. Portal-Session-Token |
@@ -84,7 +85,7 @@ Spalte **Zugang** in den Tabellen:
 | POST | `/api/config` | Token | Config **komplett** ersetzen (unbekannte Top-Level-Schlüssel werden abgewiesen) |
 | POST | `/api/config/import` | Token | Config aus JSON importieren |
 | GET | `/api/config/export` | LAN·status | Config als Datei (auch `?token=`) |
-| POST | `/api/config/export` | Token | Export inkl. verschlüsseltem Geheimnis-Bündel |
+| POST | `/api/config/export` | Token immer | Export inkl. verschlüsseltem Geheimnis-Bündel |
 
 ### 3.4 Admin & System
 
@@ -101,8 +102,8 @@ Spalte **Zugang** in den Tabellen:
 | POST | `/api/admin/update/channel` | Token | Update-Kanal setzen (`stable`/`dev`); Rückstufung → `400 downgrade_blocked`, mit `allowDowngrade: true` erzwingen |
 | GET | `/api/admin/update/status` | Token | Paket-Installation: Fortschritt/Ergebnis des letzten Update-Auftrags (`mode: package`); git-Installation: `mode: git` |
 | POST | `/api/admin/update/rollback` | Token | Paket-Installation: ohne Download auf die vorige Version zurück (git-Installation: `409`) |
-| POST | `/api/admin/token/rotate` | Token | API-Token neu erzeugen |
-| POST | `/api/admin/token/revoke` | Token | API-Token widerrufen |
+| POST | `/api/admin/token/rotate` | Token immer | API-Token neu erzeugen (das erste geht im Heimnetz ohne) |
+| POST | `/api/admin/token/revoke` | Token immer | API-Token widerrufen |
 
 ### 3.5 Support
 
@@ -117,10 +118,10 @@ Spalte **Zugang** in den Tabellen:
 
 | Methode | Pfad | Zugang | Beschreibung |
 |---|---|---|---|
-| GET | `/api/db/backup` | LAN·history | DB-Backup herunterladen (`pg_dump`, gestreamt) |
+| GET | `/api/db/backup` | Token immer | DB-Backup herunterladen (`pg_dump`, gestreamt) |
 | GET | `/api/db/backup/status` | LAN·history | Geplantes Backup: letzter Lauf, Ziel, Aufbewahrung |
 | POST | `/api/db/backup/run` | Token | Geplantes Backup jetzt ausführen |
-| POST | `/api/db/restore` | Token | Backup-Datei einspielen (`pg_restore`) |
+| POST | `/api/db/restore` | Token immer | Backup-Datei einspielen (`pg_restore`) |
 | GET | `/api/db/timescale/status` | LAN·history | TimescaleDB-Versionen, Update ausstehend? |
 | POST | `/api/db/timescale/upgrade` | Token | TimescaleDB-Erweiterung aktualisieren (startet PostgreSQL neu) |
 
@@ -341,7 +342,7 @@ Siehe [EEBUS.md](EEBUS.md).
 | POST | `/api/eebus/pairing` | Token | `{ on: true\|false }` — Kopplungsanfragen 10 min annehmen |
 | POST | `/api/eebus/trust` | Token | `{ ski, name, role: 'grid'\|'device' }` — Gegenstelle vertrauen; höchstens eine Steuerbox (`409 grid_peer_exists`) |
 | DELETE | `/api/eebus/trust?ski=…` | Token | Gegenstelle entkoppeln |
-| POST | `/api/eebus/device-limit` | Token | `{ ski, w, durationS }` — Leistungsgrenze an ein EEBUS-Gerät von Hand (`w: null` hebt sie auf) |
+| POST | `/api/eebus/device-limit` | Token | `{ ski, w, durationS }` — Leistungsgrenze an ein EEBUS-Gerät von Hand; `w: null` setzt 0 W und hebt nichts auf |
 | GET | `/api/p14a/status` | Token | §14a: aktuelle Grenze (Quelle EEBUS/Relais), Mindestleistung Pmin,14a (n, GZF, Formel), Budget, Aufteilung, Geräte, Relais |
 | PUT | `/api/p14a/devices` | Token | `{ devices: [{ name, kind, powerW, control }] }` — steuerbare Verbrauchseinrichtungen von Hand (`kind`: ladepunkt, waermepumpe, klima, speicher; `control`: ems, direct) |
 
@@ -369,7 +370,7 @@ Siehe [EEBUS.md](EEBUS.md).
 | GET | `/api/vpn/status` | LAN·integrations, *Pro* | Tunnel-Zustand |
 | GET | `/api/vpn/history` | LAN·integrations, *Pro* | Verlauf |
 | GET | `/api/vpn/config` | Token, *Pro* | Konfiguration |
-| POST | `/api/vpn/config/upload` | Token, *Pro* | Konfigurationsdatei hochladen |
+| POST | `/api/vpn/config/upload` | Token immer, *Pro* | Konfigurationsdatei hochladen |
 | POST | `/api/vpn/start`, `/api/vpn/stop`, `/api/vpn/restart` | Token, *Pro* | Tunnel steuern |
 
 ### 3.22 Lizenz
