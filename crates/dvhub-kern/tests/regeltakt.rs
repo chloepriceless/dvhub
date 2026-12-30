@@ -2110,6 +2110,25 @@ async fn nicht_erlaubter_netz_standard_beendet_die_regel_mit_null_watt() {
     }
 }
 
+/// Sungrow deckt mit dem Netz-Standard auch ohne Netzladen die Hauslast. 0 W gilt nur, wenn die Last unbekannt ist.
+#[tokio::test]
+async fn sungrow_netz_standard_deckt_die_last_statt_null() {
+    let frisch = json!({"soc": NOON, "selfConsumptionW": NOON, "pvTotalW": NOON});
+    for (last, soll) in [(json!(3000), 2000), (json!(1300), 1000), (Value::Null, 0)] {
+        let l = lauf(&format!("sungrow-standard-{last}"), sungrow_cfg()).await;
+        let a = Arc::new(SungrowAttrappe::default());
+        *a.antwort.lock().expect("Sperre") = dvhub_core::ports::ActuatorApply { ok: true, ..Default::default() };
+        l.kern.ctx.ports.battery.install(a.clone());
+        l.victron.set(json!({"soc": 60, "selfConsumptionW": last, "pvTotalW": 0, "fieldUpdatedAt": frisch}));
+        {
+            let mut st = l.kern.st.lock().await;
+            l.kern.apply_control_target(&mut st, "gridSetpointW", 2000.0, "default", &Default::default()).await;
+        }
+        let rufe = a.rufe.lock().expect("Sperre").clone();
+        assert_eq!(rufe.iter().map(|r| r[2].as_f64().expect("Zahl")).collect::<Vec<_>>(), vec![f64::from(soll)], "Last {last}: {rufe:?}");
+    }
+}
+
 fn netz(l: &Lauf) -> Vec<(f64, String)> {
     l.spur.take().into_iter().filter(|o| o.0 == "gridSetpointW").map(|o| (o.1, o.2)).collect()
 }

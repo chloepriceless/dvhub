@@ -1530,10 +1530,12 @@ impl Kern {
             let charge_ok = may_execute_grid_charge(cfg, eos_charge);
             let allow_discharge = truthy(cfg_get(cfg, &["optimizer", "allowGridDischarge"]));
             // Der Netz-Standard beendet Regeln und Handvorgaben. Lassen ihn die Freigaben nicht zu, gilt 0 W, sonst bliebe deren
-            // Sollwert am Gerät. Emulierte Ziele geben nach einer Ablehnung die Steuerung zurück.
+            // Sollwert am Gerät. Emulierte Ziele geben nach einer Ablehnung die Steuerung zurück. Sungrow darf bei bekannter Last
+            // bis zur Hauslast beziehen (unten).
             let not_allowed = (num > 0.0 && !charge_ok) || (num <= FORCED_EXPORT_THRESHOLD_W && !allow_discharge);
-            let emulated = registry_emulate(cfg_get(cfg, &["controlWrite", "gridSetpointW"])).is_some();
-            if source == "default" && not_allowed && !emulated {
+            let other_way = registry_emulate(cfg_get(cfg, &["controlWrite", "gridSetpointW"])).is_some()
+                || (num > 0.0 && sungrow_ems_conf(cfg) && se::live_net_load_hold_w(cfg, victron, 0.0, now as f64).known);
+            if source == "default" && not_allowed && !other_way {
                 if st.ctrl_get("_gridDefaultNotAllowed") != Some(&n(num)) {
                     st.set_ctrl("_gridDefaultNotAllowed", n(num));
                     self.info(
