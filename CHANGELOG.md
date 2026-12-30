@@ -10,7 +10,7 @@ verweist hierher.
 
 ## [Unreleased]
 
-## [1.1.1] - UNVERÖFFENTLICHT
+## [1.1.1] - 2026-12-30
 
 ### Bitte vor dem Update lesen
 - **Neue Lizenz:** Die Pro-Prüfung darf nicht entfernt oder umgangen werden. Text: LICENSE.md unter github.com/chloepriceless/dvhub
