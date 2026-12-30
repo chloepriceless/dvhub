@@ -2086,6 +2086,30 @@ async fn netzstandard_laesst_sich_nicht_leeren() {
     assert_eq!(l.kern.set_schedule_config(&json!({"defaultGridSetpointW": 0})).await.0, 200);
 }
 
+/// Ein Netz-Standard, den die Freigaben nicht zulassen, beendet eine Regel mit 0 W statt gar nicht.
+#[tokio::test]
+async fn nicht_erlaubter_netz_standard_beendet_die_regel_mit_null_watt() {
+    for (standard, wert, entladen) in [(50, -5000, true), (50, -150, false), (-1500, -150, false)] {
+        let mut cfg = grund_cfg();
+        cfg["schedule"]["defaultGridSetpointW"] = json!(standard);
+        cfg["schedule"]["rules"] = json!([{"id": "hand", "target": "gridSetpointW", "value": wert, "start": "11:30", "end": "12:30"}]);
+        cfg["optimizer"] = json!({"allowGridDischarge": entladen});
+        let l = lauf(&format!("standard-verboten-{standard}-{wert}"), cfg).await;
+        l.kern.evaluate_schedule().await;
+        assert_eq!(netz(&l)[0].0, f64::from(wert));
+        let mut danach = vec![];
+        for min in [31, 32, 60] {
+            l.clock.set(NOON + min * 60_000);
+            l.clock.advance_mono(60_000);
+            l.victron.set(json!({"soc": 60, "fieldUpdatedAt": {"soc": NOON + min * 60_000}}));
+            l.kern.evaluate_schedule().await;
+            danach.extend(netz(&l));
+        }
+        assert!(!danach.is_empty() && danach.iter().all(|w| w.0 == 0.0), "{standard}/{wert}: {danach:?}");
+        assert_eq!(events(&l.kern, "grid_default_not_allowed").len(), 1, "eine Meldung, nicht jeden Takt");
+    }
+}
+
 fn netz(l: &Lauf) -> Vec<(f64, String)> {
     l.spur.take().into_iter().filter(|o| o.0 == "gridSetpointW").map(|o| (o.1, o.2)).collect()
 }
