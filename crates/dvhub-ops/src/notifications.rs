@@ -356,12 +356,9 @@ struct Inner {
     prev_state: Option<Value>,
 }
 
-/// Der Hauptschalter hat keine Bedienung: Fehlt er, zählt der Schalter je Anbieter (wie in `/api/integrations`).
+/// Der Hauptschalter hat keine Bedienung: Fehlt er, zählt der Schalter je Anbieter. Nur ein ausdrückliches `false` schaltet alles ab.
 fn switched_on(notifications: &Value) -> bool {
-    match notifications.get("enabled") {
-        on if !dvhub_config::js::nullish(on) => truthy(on),
-        _ => notifications.get("providers").and_then(Value::as_object).is_some_and(|ps| ps.values().any(|p| truthy(p.get("enabled")))),
-    }
+    notifications.get("enabled") != Some(&Value::Bool(false))
 }
 
 /// Node `createNotificationService(ctx)`.
@@ -410,7 +407,13 @@ impl NotificationService {
                 }
             }
         }
-        self.lock().providers = list;
+        let mut g = self.lock();
+        // Was ohne Anbieter ausgelöst hat, hat niemand gesehen: Der erste Anbieter bekommt es noch.
+        if g.providers.is_empty() && !list.is_empty() {
+            g.active.clear();
+            g.last_fired.clear();
+        }
+        g.providers = list;
     }
 
     /// Node `close()`.
@@ -663,10 +666,28 @@ mod tests {
             svc.start();
             assert_eq!(svc.send_direct("support_tunnel", "info", "Fern-Support", "offen").await, soll, "{cfg}");
             assert_eq!(rec.0.lock().expect("l").len(), soll, "{cfg}");
-            // Ohne Anbieter wird auch kein Alarm als gemeldet vermerkt: Nach dem Einschalten käme er sonst nicht mehr.
-            svc.evaluate(&json!({ "victron": { "soc": 10 } }), 1_796_731_200_000).await;
-            assert_eq!(svc.lock().prev_state.is_none(), soll == 0, "{cfg}");
         }
+    }
+
+    #[tokio::test]
+    async fn alarm_ohne_anbieter_kommt_nach_dem_einschalten() {
+        let mut c = dvhub_core::empty_config("/x/config.json");
+        c.effective_config = json!({ "notifications": {
+            "providers": { "ntfy": { "enabled": true, "topicUrl": "https://ntfy.sh/t" } },
+            "triggers": [ { "event": "soc_low", "threshold": 20, "channels": ["ntfy"], "level": "critical" } ] } });
+        let t0 = 1_796_731_200_000_i64;
+        let ctx = Ctx::for_tests(c, Arc::new(dvhub_core::FakeClock::new(t0)), dvhub_core::Paths::for_tests("/x"));
+        let rec = Arc::new(Rec::default());
+        let svc = NotificationService::new(ctx, rec.clone());
+        let low = json!({ "victron": { "soc": 10 } });
+        svc.evaluate(&low, t0).await;
+        assert_eq!(rec.0.lock().expect("l").len(), 0, "noch kein Anbieter");
+        svc.start();
+        svc.evaluate(&low, t0 + 1000).await;
+        assert_eq!(rec.0.lock().expect("l").len(), 1, "erster Anbieter: der Alarm kommt");
+        svc.start();
+        svc.evaluate(&low, t0 + 2000).await;
+        assert_eq!(rec.0.lock().expect("l").len(), 1, "erneutes Speichern wiederholt ihn nicht");
     }
 
     #[tokio::test]
