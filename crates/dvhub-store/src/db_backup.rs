@@ -279,16 +279,25 @@ pub async fn admin_database(database: &Value, rt: &PgRuntime, run: &dyn Runner) 
     let sql = "SELECT extract(epoch FROM pg_postmaster_start_time())";
     let mut socket = database.clone();
     socket["host"] = json!(dir);
-    let (c, a) = rt.wrap(PG_PSQL_BIN, build_psql_args(&socket, sql, rt, Some("postgres")));
-    let admin = run.run(&c, &a, &rt.admin_env(), 8000).await;
+    // Höchstens 10 s je Frage: Antwortet am Socket ein fremder Server nicht, darf das den Start nicht aufhalten.
+    let ask = |cmd: String, args: Vec<String>, env: Vec<(String, String)>| async move {
+        tokio::time::timeout(std::time::Duration::from_secs(10), run.run(&cmd, &args, &env, 8000)).await.unwrap_or_default()
+    };
+    let mut args = build_psql_args(&socket, sql, rt, Some("postgres"));
+    args.insert(0, "-X".into());
+    let (c, a) = rt.wrap(PG_PSQL_BIN, args);
+    let admin = ask(c, a, rt.admin_env()).await;
+    if !admin.ok {
+        return database.clone();
+    }
     let user = s(database.get("user")).unwrap_or_else(|| "dvhub".into());
     let env: Vec<(String, String)> = s(database.get("password")).map(|pw| ("PGPASSWORD".into(), pw)).into_iter().collect();
     // Die eigene Datenbank kann nach einem Stromausfall fehlen oder gesperrt sein, dann über die Wartungsdatenbank.
     for name in [db.as_str(), "postgres"] {
-        let args = ["-h", &host, "-p", &port, "-U", &user, "-d", name, "-w", "-Atqc", sql].map(str::to_string);
-        let own = run.run("psql", &args, &env, 8000).await;
+        let args = ["-X", "-h", &host, "-p", &port, "-U", &user, "-d", name, "-w", "-Atqc", sql].map(str::to_string);
+        let own = ask("psql".into(), args.to_vec(), env.clone()).await;
         if own.ok {
-            let same = admin.ok && !own.stdout.trim().is_empty() && own.stdout.trim() == admin.stdout.trim();
+            let same = !own.stdout.trim().is_empty() && own.stdout.trim() == admin.stdout.trim();
             return if same { socket } else { database.clone() };
         }
     }
@@ -1197,6 +1206,30 @@ pub(crate) mod tests {
             let rest: Vec<_> = c.iter().filter(|x| x.contains(" -h ") && !x.contains("start_time")).collect();
             assert!(!rest.is_empty() && rest.iter().all(|x| x.contains(&format!(" -h {sock} "))), "{rest:?}");
         }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Nimmt ein fremder Server die Verbindung an und schweigt, startet DVhub trotzdem; eigene psql-Vorgaben stören den Vergleich nicht.
+    #[tokio::test(start_paused = true)]
+    async fn schweigender_server_haelt_den_start_nicht_auf() {
+        struct Stumm(Mutex<Vec<String>>);
+        #[async_trait::async_trait]
+        impl Runner for Stumm {
+            async fn run(&self, cmd: &str, args: &[String], _: &[(String, String)], _: usize) -> CmdOut {
+                self.0.lock().unwrap().push(format!("{cmd} {}", args.join(" ")));
+                std::future::pending().await
+            }
+        }
+        let dir = std::env::temp_dir().join(format!("dvhub-pgstumm-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join(".s.PGSQL.5432"), "").unwrap();
+        let rt = PgRuntime { socket_dir: dir.to_string_lossy().into(), ..Default::default() };
+        let r = Stumm(Mutex::new(Vec::new()));
+        let d = json!({"host": "127.0.0.1", "port": 5432});
+        let out = tokio::time::timeout(std::time::Duration::from_secs(60), admin_database(&d, &rt, &r)).await;
+        assert_eq!(out.expect("nach spätestens einer Minute weiter"), d);
+        let c = r.0.into_inner().unwrap();
+        assert!(!c.is_empty() && c.iter().all(|x| x.contains(" -X ")), "{c:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
