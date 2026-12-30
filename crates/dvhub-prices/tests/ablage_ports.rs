@@ -76,6 +76,55 @@ async fn ablage_ueber_den_port_statt_no_store() {
     assert_eq!(se["ok"], true, "{se}");
 }
 
+/// Zählt mit, wie viele Tage ein Abruf höchstens umfasst.
+struct Fenster(MemStore, std::sync::atomic::AtomicI64);
+
+#[async_trait]
+impl dvhub_core::ports::PriceStore for Fenster {
+    async fn write_samples(&self, rows: Vec<Value>) -> Result<(), PortError> {
+        self.0.write_samples(rows).await
+    }
+    async fn list_series_samples(&self, k: &str, s: Option<&str>, a: Option<&str>, b: Option<&str>) -> Result<Vec<Value>, PortError> {
+        let tage = (date_parse(b.unwrap()).unwrap() - date_parse(a.unwrap()).unwrap()) / 86_400_000;
+        self.1.fetch_max(tage, std::sync::atomic::Ordering::SeqCst);
+        self.0.list_series_samples(k, s, a, b).await
+    }
+    async fn list_price_slots(&self, a: &str, b: &str, n: i64) -> Result<Vec<Value>, PortError> {
+        self.0.list_price_slots(a, b, n).await
+    }
+    async fn list_materialized_energy_slots(&self, a: &str, b: &str) -> Result<Vec<Value>, PortError> {
+        self.0.list_materialized_energy_slots(a, b).await
+    }
+    async fn telemetry_bounds(&self) -> Result<Value, PortError> {
+        self.0.telemetry_bounds().await
+    }
+}
+
+/// Der Abgleich liest lange Zeiträume in Abschnitten, sonst reicht der Speicher kleiner Geräte nicht. Jeder Tag zählt genau einmal.
+#[tokio::test]
+async fn abgleich_ueber_ein_jahr_liest_in_abschnitten() {
+    let mem = MemStore::default();
+    let t0 = date_parse("2026-11-10T11:00:00Z").unwrap();
+    for i in 0..365 {
+        let ts = iso(t0 - i * 86_400_000);
+        for (k, v) in [("luox_settlement_feed_wh", 2000.0), ("luox_settlement_revenue_eur", 0.25)] {
+            mem.samples.lock().unwrap().push(json!({ "seriesKey": k, "scope": "settlement", "source": "luox", "ts": ts,
+                "resolutionSeconds": 900, "value": v }));
+        }
+        mem.energy_slots.lock().unwrap().push(json!({ "ts": ts, "exportKwh": 3.0 }));
+        mem.price_slots.lock().unwrap().push(json!({ "ts": ts, "priceCtKwh": 10.0 }));
+    }
+    let store = Arc::new(Fenster(mem, 0.into()));
+    let c = ctx(tibber(), true);
+    let rt = runtime(&c);
+    c.ports.price_store.install(store.clone());
+    let r = rt.luox.settlement_report(Some(&json!(365))).await.unwrap();
+    assert_eq!(r["days"].as_array().unwrap().len(), 365);
+    assert_eq!(r["totals"], json!({ "luoxFeedKwh": 730, "luoxRevenueEur": 91.25, "dvhubExportKwh": 1095, "dvhubRevenueEur": 109.5 }));
+    let max = store.1.load(std::sync::atomic::Ordering::SeqCst);
+    assert!((1..=14).contains(&max), "ein Abruf umfasst {max} Tage");
+}
+
 #[derive(Default)]
 struct RecordingMvStore {
     upserts: Mutex<Vec<Value>>,

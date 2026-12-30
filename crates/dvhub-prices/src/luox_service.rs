@@ -14,7 +14,7 @@ use crate::luox_data::{luox_day_ahead_rows, parse_energy_data, parse_settlement_
 use crate::luox_partner_client::{LumenazaPartnerClient, Range};
 use crate::luox_pricing::{extract_luox_tariff, luox_end_customer_gross_ct_kwh};
 use crate::price_outlook::GetCfg;
-use crate::store::Store;
+use crate::store::{PriceStore, Store};
 use crate::tibber_client::ProviderPrices;
 use async_trait::async_trait;
 use dvhub_core::{EventLog, Severity};
@@ -36,6 +36,8 @@ pub const TICK_MS: u64 = 10 * 60_000;
 
 pub const SETTLEMENT_SCOPE: &str = "settlement";
 pub const SETTLEMENT_SOURCE: &str = "luox";
+/// So viele Tage liest der Abgleich auf einmal.
+const SETTLEMENT_CHUNK_DAYS: i64 = 14;
 pub const SERIES_FEED: &str = "luox_settlement_feed_wh";
 pub const SERIES_PRICE: &str = "luox_settlement_price_eur_mwh";
 pub const SERIES_REVENUE: &str = "luox_settlement_revenue_eur";
@@ -599,49 +601,17 @@ impl LuoxService {
         let d = js::number(days);
         let n = js::round_plain(if d.is_finite() && d != 0.0 { d } else { 30.0 }, 0).clamp(1.0, 366.0) as i64;
         let today = local_date_of(self.now_ms(), TIME_ZONE);
-        let start = js::iso(local_midnight(&add_days_to_date(&today, -n).unwrap_or_default(), TIME_ZONE).map_or(0, |m| m.0));
-        let end = js::iso(local_midnight(&today, TIME_ZONE).map_or(0, |m| m.0));
-        let read = |k: &'static str| {
-            let store = Arc::clone(&store);
-            let (start, end) = (start.clone(), end.clone());
-            async move {
-                store.list_series_samples(k, Some(SETTLEMENT_SCOPE), Some(&start), Some(&end)).await.map(|rows| {
-                    rows.into_iter()
-                        .filter(|r| !truthy(r.get("source")) || r.get("source").and_then(Value::as_str) == Some(SETTLEMENT_SOURCE))
-                        .collect::<Vec<_>>()
-                })
-            }
-        };
-        let (feed, revenue, daily) = tokio::try_join!(read(SERIES_FEED), read(SERIES_REVENUE), read(SERIES_DAILY_FEED))?;
-        let energy = store.list_materialized_energy_slots(&start, &end).await.unwrap_or_default();
-        let prices = store.list_price_slots(&start, &end, 900).await.unwrap_or_default();
+        let day_start =
+            |off: i64| js::iso(local_midnight(&add_days_to_date(&today, off).unwrap_or_default(), TIME_ZONE).map_or(0, |m| m.0));
         let mut by_day: BTreeMap<String, [Option<f64>; 5]> = BTreeMap::new();
-        let mut add = |ts: Option<&Value>, i: usize, v: f64| {
-            let d = local_date_of(js::ts_of(ts).unwrap_or(0), TIME_ZONE);
-            let e = by_day.entry(d).or_insert([None; 5]);
-            e[i] = Some(e[i].unwrap_or(0.0) + v);
-        };
-        for r in &feed {
-            add(r.get("ts"), 0, js::number(r.get("value")) / 1000.0);
+        // In Abschnitten: Ein Jahr auf einmal braucht mehr Speicher, als kleine Geräte haben.
+        let mut from = -n;
+        while from < 0 {
+            let to = (from + SETTLEMENT_CHUNK_DAYS).min(0);
+            Self::settlement_chunk(&store, &day_start(from), &day_start(to), &mut by_day).await?;
+            from = to;
         }
-        for r in &revenue {
-            add(r.get("ts"), 1, js::number(r.get("value")));
-        }
-        for r in &daily {
-            add(r.get("ts"), 2, js::number(r.get("value")) / 1000.0);
-        }
-        let price: BTreeMap<i64, f64> =
-            prices.iter().filter_map(|p| Some((js::ts_of(p.get("ts"))?, js::number(p.get("priceCtKwh"))))).collect();
-        for e in &energy {
-            let kwh = js::number(e.get("exportKwh"));
-            if !kwh.is_finite() || js::nullish_or_empty(e.get("exportKwh")) {
-                continue;
-            }
-            add(e.get("ts"), 3, kwh);
-            if let Some(ct) = js::ts_of(e.get("ts")).and_then(|t| price.get(&t)).filter(|c| c.is_finite()) {
-                add(e.get("ts"), 4, kwh * ct / 100.0);
-            }
-        }
+        let (start, end) = (day_start(-n), day_start(0));
         let digits = [3, 4, 3, 3, 4];
         let keys = ["luoxFeedKwh", "luoxRevenueEur", "luoxPortalDayKwh", "dvhubExportKwh", "dvhubRevenueEur"];
         let out: Vec<[Option<f64>; 5]> = by_day.values().copied().collect();
@@ -670,6 +640,56 @@ impl LuoxService {
             "totals": { "luoxFeedKwh": total(0, 3), "luoxRevenueEur": total(1, 4), "dvhubExportKwh": total(3, 3), "dvhubRevenueEur": total(4, 4) },
             "note": "LUOX-Abrechnung aus dem Portal (Einspeisung × Day-Ahead, vor Gebühren). Nur zum Abgleich — DVhub steuert nicht danach."
         }))
+    }
+
+    /// Einen Abschnitt des Abgleichs lesen und je Ortstag aufsummieren.
+    async fn settlement_chunk(
+        store: &Arc<dyn PriceStore>,
+        start: &str,
+        end: &str,
+        by_day: &mut BTreeMap<String, [Option<f64>; 5]>,
+    ) -> anyhow::Result<()> {
+        let read = |k: &'static str| {
+            let store = Arc::clone(store);
+            let (start, end) = (start.to_string(), end.to_string());
+            async move {
+                store.list_series_samples(k, Some(SETTLEMENT_SCOPE), Some(&start), Some(&end)).await.map(|rows| {
+                    rows.into_iter()
+                        .filter(|r| !truthy(r.get("source")) || r.get("source").and_then(Value::as_str) == Some(SETTLEMENT_SOURCE))
+                        .collect::<Vec<_>>()
+                })
+            }
+        };
+        let (feed, revenue, daily) = tokio::try_join!(read(SERIES_FEED), read(SERIES_REVENUE), read(SERIES_DAILY_FEED))?;
+        let energy = store.list_materialized_energy_slots(start, end).await.unwrap_or_default();
+        let prices = store.list_price_slots(start, end, 900).await.unwrap_or_default();
+        let mut add = |ts: Option<&Value>, i: usize, v: f64| {
+            let d = local_date_of(js::ts_of(ts).unwrap_or(0), TIME_ZONE);
+            let e = by_day.entry(d).or_insert([None; 5]);
+            e[i] = Some(e[i].unwrap_or(0.0) + v);
+        };
+        for r in &feed {
+            add(r.get("ts"), 0, js::number(r.get("value")) / 1000.0);
+        }
+        for r in &revenue {
+            add(r.get("ts"), 1, js::number(r.get("value")));
+        }
+        for r in &daily {
+            add(r.get("ts"), 2, js::number(r.get("value")) / 1000.0);
+        }
+        let price: BTreeMap<i64, f64> =
+            prices.iter().filter_map(|p| Some((js::ts_of(p.get("ts"))?, js::number(p.get("priceCtKwh"))))).collect();
+        for e in &energy {
+            let kwh = js::number(e.get("exportKwh"));
+            if !kwh.is_finite() || js::nullish_or_empty(e.get("exportKwh")) {
+                continue;
+            }
+            add(e.get("ts"), 3, kwh);
+            if let Some(ct) = js::ts_of(e.get("ts")).and_then(|t| price.get(&t)).filter(|c| c.is_finite()) {
+                add(e.get("ts"), 4, kwh * ct / 100.0);
+            }
+        }
+        Ok(())
     }
 
     /// Verbindung prüfen (Einstellungen), ohne etwas zu speichern; `'***'` = gespeichert.
