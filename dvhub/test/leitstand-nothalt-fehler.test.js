@@ -105,6 +105,22 @@ test('Erneuter Not-Halt scheitert, während jemand fortsetzt: Meldung bleibt, bi
   assert.equal(c.els.emergencyStopError.hidden, false, 'fortgesetzt heißt nicht, dass der Not-Halt ankam');
 });
 
+test('Ein überholtes Fortsetzen, das spät scheitert, hält die Meldung zum neueren Not-Halt nicht fest', async () => {
+  let late;
+  const b = board(() => new Promise((_, reject) => { late = reject; }));
+  b.poll(true);
+  const resume = b.sandbox.handleEmergencyResume();
+  b.poll(false);
+  b.box.answer = offline;
+  await b.sandbox.handleEmergencyStop();
+  assert.equal(b.els.emergencyStopError.hidden, false);
+  late(new TypeError('Failed to fetch'));
+  await resume;
+  assert.match(b.els.emergencyStopError.textContent, /Not-Halt nicht bestätigt/);
+  b.poll(true);
+  assert.equal(b.els.emergencyStopError.hidden, true);
+});
+
 test('Die Warnung zu einem nicht zurückgesetzten Gerät bleibt neben der Meldung stehen', async () => {
   const b = board(offline);
   b.poll(true);

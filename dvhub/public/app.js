@@ -661,7 +661,7 @@ function buildScheduleWindowsFromSelection(data, indices) {
 function chartSelectionTooEarly(data, indices, now = Date.now()) {
   const minutes = (ts) => { const d = new Date(ts); return d.getHours() * 60 + d.getMinutes(); };
   const spans = selectionSpans(data, indices);
-  if (spans.some(({ startTs, endTs }) => endTs - startTs >= 86400000)) return 'Eine Zeitplan-Regel gilt täglich: Bitte weniger als 24 Stunden markieren.';
+  if (spans.some(({ startTs, endTs }) => endTs - startTs >= 86400000)) return 'Zeitplan-Regeln kennen nur die Uhrzeit, keinen Tag: Bitte weniger als 24 Stunden markieren.';
   const early = spans.some(({ startTs, endTs }) => {
     if (startTs <= now) return false;
     const [start, end, at] = [minutes(startTs), minutes(endTs), minutes(now)];
@@ -2410,8 +2410,9 @@ function showEmergencyError(text) {
 }
 // before: Stand der Box beim Druck. Hat die Abfrage den gewünschten Stand inzwischen bestätigt, kam der Druck an.
 function emergencyFailed(what, before, reason, then) {
-  emergencyWanted = what === 'Not-Halt';
-  if (before !== emergencyWanted && emergencyActive === emergencyWanted) return;
+  const wanted = what === 'Not-Halt';
+  if (before !== wanted && emergencyActive === wanted) return;
+  emergencyWanted = wanted;
   setControlMsg(`${what} fehlgeschlagen: ${reason}`, true);
   showEmergencyError(`${what} nicht bestätigt (${new Date().toLocaleTimeString('de-DE')}): ${String(reason).replace(/\.$/, '')}. ${then}`);
 }
