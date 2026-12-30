@@ -2451,3 +2451,19 @@ async fn aktor_nimmt_nur_an_und_der_kern_sagt_das() {
     let r = l.kern.apply_control_target(&mut st, "gridSetpointW", 2500.0, "manual", &Default::default()).await;
     assert!(r.get("pending").is_none(), "{r}");
 }
+
+/// Dauer-Vorgabe von Hand: am Boden (10 %) und bei unbekanntem SoC kein Entladen ins Netz.
+#[tokio::test]
+async fn dauervorgabe_haelt_den_boden() {
+    for (name, v) in [("am", json!({"soc": 9, "fieldUpdatedAt": {"soc": NOON + 400_000}})), ("unbekannt", json!({}))] {
+        let l = lauf(&format!("dauer-boden-{name}"), grund_cfg()).await;
+        let (c, r) = l.kern.apply_manual_control_write("gridSetpointW", -500.0, true, false, "api_manual_write", &Default::default()).await;
+        assert_eq!(c, 200, "{r}");
+        l.spur.take();
+        l.clock.advance(400_000);
+        l.victron.set(v);
+        l.kern.evaluate_schedule().await;
+        let w = l.spur.take();
+        assert_eq!(w.last().map(|x| (x.1, x.2.as_str())), Some((0.0, "manual_override_soc_floor")), "{name}: {w:?}");
+    }
+}

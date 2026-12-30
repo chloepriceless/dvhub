@@ -482,7 +482,10 @@ mod tests {
         let v: Vec<&str> = s.split_whitespace().collect();
         assert_eq!(m.blocks, v[0].parse::<f64>().unwrap());
         assert_eq!(m.bsize, v[1].parse::<f64>().unwrap());
-        assert!((m.bavail - v[2].parse::<f64>().unwrap()).abs() < 4096.0, "frei ändert sich kaum zwischen zwei Messungen");
+        assert!(
+            (m.bavail - v[2].parse::<f64>().unwrap()).abs() * m.bsize < 1e9,
+            "frei ändert sich zwischen zwei Messungen, auch wenn nebenan gebaut wird"
+        );
         assert_eq!(m.files, v[3].parse::<f64>().unwrap());
         assert_eq!(m.fs_type, u64::from_str_radix(v[4], 16).unwrap());
         assert!(SysStatfs.statfs(std::path::Path::new("/gibt/es/nicht")).is_none());

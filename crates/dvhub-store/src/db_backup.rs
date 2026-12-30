@@ -1093,4 +1093,27 @@ pub(crate) mod tests {
         .await;
         assert_eq!(n["skipped"], json!("no_admin"));
     }
+
+    /// Viertelstunden-Sicherung geht direkt in die laufende Datenbank: erst die Datei ganz lesen, dann alles in einer Transaktion.
+    #[tokio::test]
+    async fn teilsicherung_erst_ganz_lesen_dann_eine_transaktion() {
+        let toc = || CmdOut {
+            ok: true,
+            code: Some(0),
+            stdout: "215; 1259 16400 TABLE public energy_slots_15m dvhub\n".into(),
+            stderr: String::new(),
+        };
+        let db = json!({"name": "dvhub", "user": "dvhub"});
+        let kaputt = CmdOut { ok: false, code: Some(1), stdout: String::new(), stderr: "end of file".into() };
+        let r = FakeRunner { answers: vec![("-l /tmp/x.dump", toc()), ("-f /dev/null", kaputt)], ..Default::default() };
+        let out = run_db_restore(&db, "/tmp/x.dump", &PgRuntime::default(), &r).await;
+        assert_eq!(out["ok"], json!(false), "{out}");
+        assert!(!calls_of(&r).iter().any(|x| x.contains("-d dvhub")), "{:?}", calls_of(&r));
+        let r = FakeRunner { answers: vec![("-l /tmp/x.dump", toc())], ..Default::default() };
+        let out = run_db_restore(&db, "/tmp/x.dump", &PgRuntime::default(), &r).await;
+        assert_eq!(out["ok"], json!(true), "{out}");
+        let c = calls_of(&r);
+        let ein = c.iter().find(|x| x.contains("pg_restore") && x.contains("--clean")).unwrap_or_else(|| panic!("{c:?}"));
+        assert!(ein.contains("--single-transaction"), "{ein}");
+    }
 }

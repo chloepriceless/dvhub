@@ -395,7 +395,13 @@ mod tests {
     }
 
     /// Befund V-API7: beliebig viele verschiedene Pfade dürfen die Registry nicht unbegrenzt wachsen lassen.
+    /// Beide Prüfungen in einem Test: Sie teilen sich das Register, und die zweite füllt es.
     #[test]
+    fn format_wie_prom_client_und_begrenzte_reihen() {
+        format_wie_prom_client();
+        unbekannte_pfade_wachsen_nicht_ohne_ende();
+    }
+
     fn unbekannte_pfade_wachsen_nicht_ohne_ende() {
         for i in 0..2000 {
             observe_http("GET", &format!("/zufall/{i}"), 404, 0.001);
@@ -406,7 +412,6 @@ mod tests {
         assert!(n_tot <= 4 * MAX_HTTP_SERIES, "Zähler-Reihen: {n_tot}");
     }
 
-    #[test]
     fn format_wie_prom_client() {
         observe_http("GET", "/p15-test", 200, 0.007);
         audit_log_entry("token_rotated");
