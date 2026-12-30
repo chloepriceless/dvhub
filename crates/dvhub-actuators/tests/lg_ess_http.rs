@@ -914,6 +914,26 @@ async fn rueckgabe_geht_auch_bei_voller_platte_hinaus() {
     assert!(sets(&sim).len() <= 5, "{:?}", sets(&sim));
 }
 
+/// Ein gewöhnlicher Befehl mit denselben Werten wie die Sicherung (Halten bei 30 % = Backup-SoC 31) zählt nicht als Rückgabe.
+#[tokio::test]
+async fn halten_mit_den_kundenwerten_zaehlt_nicht_als_rueckgabe() {
+    let own = SimState { backup_mode: true, backup_soc: 31, auto_charge: false, ..SimState::default() };
+    let (sim, env, host) = setup_stored(own, "halten-wie-kunde").await;
+    grid_charge(&host).await;
+    env.advance(130_000.0);
+    hold(&host).await;
+    assert_eq!(sets(&sim).len(), 2);
+    let dir = env.state_file.lock().unwrap().clone().unwrap().parent().unwrap().to_path_buf();
+    std::fs::remove_dir_all(&dir).unwrap();
+    std::fs::write(&dir, "kein Ordner").unwrap();
+    env.advance(30_000.0);
+    host.revoke_raw(NAME, "override_cleared", None).await;
+    let sent = sets(&sim);
+    assert_eq!(sent.len(), 3, "die erste Rückgabe geht hinaus: {sent:?}");
+    assert_eq!(sent[1], sent[2], "Voraussetzung des Tests: Halten und Rückgabe sind gleich");
+    std::fs::remove_file(&dir).unwrap();
+}
+
 /// Wird während der ersten Probe ausgeschaltet, meldet der nächste Write die Richtlinie trotzdem ans Tor (Codex Runde 3 P2).
 #[tokio::test]
 async fn richtlinie_nach_abgebrochenem_erstem_write() {

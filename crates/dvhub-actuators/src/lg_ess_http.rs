@@ -570,7 +570,7 @@ impl LgEssHttp {
             }
             // Die Rückgabe geht trotzdem hinaus, sonst liefe das Netzladen weiter. Ohne Ablage zählt aber niemand mit: dieselbe
             // höchstens einmal je Stunde, beim Beenden immer.
-            let sent = self.mem().last_put.is_some_and(|(t, at)| t == target && io.mono_now() - at < RESTORE_EXHAUSTED_MS);
+            let sent = self.mem().last_restore.is_some_and(|at| io.mono_now() - at < RESTORE_EXHAUSTED_MS);
             if sent && !quick {
                 return Err(not_sent("gesendet, aber nicht gespeichert – bitte Speicherplatz prüfen"));
             }
