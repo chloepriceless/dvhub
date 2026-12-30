@@ -389,6 +389,13 @@ async fn groessere_lizenz_hebt_die_sperre_sofort_auf() {
         antwort(neu);
         assert_eq!(svc.activate_license("DVHB-NEU").await["ok"], json!(true));
         assert!(svc.is_pro_active(), "Fall {i}");
+        assert_eq!(svc.get_state()["plant_exceeds_grace_until"], json!(null), "Fall {i}");
+        // Reicht die Größe am Ende doch nicht (Lizenzdatei kleiner als die Online-Angabe), beginnt keine neue Frist.
+        svc.update_plant_exceeds_license(60_000.0);
+        assert_eq!(svc.is_pro_active(), i == 1, "Fall {i}: abgelaufene Frist bleibt abgelaufen");
+        svc.update_plant_exceeds_license(5_000.0);
+        svc.update_plant_exceeds_license(60_000.0);
+        assert!(svc.is_pro_active(), "Fall {i}: nach einer Tagesprüfung mit passender Größe zählt die Frist neu");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

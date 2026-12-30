@@ -356,9 +356,12 @@ struct Inner {
     prev_state: Option<Value>,
 }
 
-/// Der Hauptschalter hat keine Bedienung: Fehlt er, zählt der Schalter je Anbieter. Nur ein ausdrückliches `false` schaltet alles ab.
+/// Der Hauptschalter hat keine Bedienung: Fehlt er, zählt der Schalter je Anbieter (wie in `/api/integrations`).
 fn switched_on(notifications: &Value) -> bool {
-    notifications.get("enabled") != Some(&Value::Bool(false))
+    match notifications.get("enabled") {
+        on if !dvhub_config::js::nullish(on) => truthy(on),
+        _ => notifications.get("providers").and_then(Value::as_object).is_some_and(|ps| ps.values().any(|p| truthy(p.get("enabled")))),
+    }
 }
 
 /// Node `createNotificationService(ctx)`.
@@ -660,6 +663,9 @@ mod tests {
             svc.start();
             assert_eq!(svc.send_direct("support_tunnel", "info", "Fern-Support", "offen").await, soll, "{cfg}");
             assert_eq!(rec.0.lock().expect("l").len(), soll, "{cfg}");
+            // Ohne Anbieter wird auch kein Alarm als gemeldet vermerkt: Nach dem Einschalten käme er sonst nicht mehr.
+            svc.evaluate(&json!({ "victron": { "soc": 10 } }), 1_796_731_200_000).await;
+            assert_eq!(svc.lock().prev_state.is_none(), soll == 0, "{cfg}");
         }
     }
 
