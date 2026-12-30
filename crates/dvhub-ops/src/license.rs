@@ -534,6 +534,18 @@ impl LicenseService {
         self.adopt_machine_file_claims(i);
         let cap = combine_caps(i.c.file_max_kwp, finite_cap(i.st.get("online_max_kwp")));
         i.st.insert("max_kwp".into(), opt_num(cap));
+        self.release_plant_lock_if_covered(i);
+    }
+
+    /// Deckt die gültige Lizenz die gemessene Leistung, fällt die Sperre sofort weg und nicht erst bei der nächsten Tagesprüfung.
+    fn release_plant_lock_if_covered(&self, i: &mut Inner) {
+        let peak = to_number(i.st.get("observed_peak_w"));
+        let covered = peak > 0.0 && !plant_exceeds_license_verdict(peak, Self::max_kwp(i).unwrap_or(f64::NAN));
+        if s(&i.st, "status") == Some("active") && truthy(i.st.get("plant_exceeds_license")) && covered {
+            i.st.insert("plant_exceeds_license".into(), Value::Bool(false));
+            i.st.insert("plant_exceeds_since".into(), Value::Null);
+            self.log("license_plant_exceeds_cleared", json!({ "observed_peak_w": st_str(&i.st, "observed_peak_w") }));
+        }
     }
 
     fn adopt_machine_file_claims(&self, i: &mut Inner) {

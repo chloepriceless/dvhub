@@ -178,3 +178,67 @@ async fn gegen2_meters_falscher_typ() {
         let _ = std::fs::remove_dir_all(&dir);
     }
 }
+
+/// Merkt sich, unter welchen Namen Zähler angemeldet werden, und wie viele Pakete hinausgehen.
+#[derive(Default)]
+struct Mitschrift(Mutex<Vec<String>>, std::sync::atomic::AtomicUsize);
+#[async_trait]
+impl DsTransport for Mitschrift {
+    async fn send(&self, r: DsRequest) -> Result<(u16, String), String> {
+        if r.url.ends_with("/batch") {
+            self.1.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            return Ok((201, r#"{"accepted":1}"#.into()));
+        }
+        let text = String::from_utf8(r.body.unwrap_or_default()).unwrap();
+        let mut v = self.0.lock().unwrap();
+        v.push(text);
+        Ok((201, format!(r#"{{"meterId":"m-{}"}}"#, v.len())))
+    }
+}
+
+fn spende(tag: &str, sources: Value, keys: &[&str]) -> (Arc<Datenspende>, Arc<Mitschrift>, std::path::PathBuf) {
+    let (_, _, _, dir) = setup(tag);
+    let cfg = json!({ "datenspende": { "enabled": true, "sources": sources } });
+    let mut l = dvhub_core::empty_config(dir.join("config.json"));
+    l.raw_config = cfg.clone();
+    l.effective_config = cfg;
+    let ctx = Ctx::for_tests(l, Arc::new(FakeClock::new(1_796_724_000_000)), Paths::for_tests(&dir));
+    let sc = json!({ "apiKey": "K", "clientId": "c-1", "linkedAt": "2026-06-01T00:00:00.000Z", "donated": 0, "meters": {} });
+    std::fs::write(dir.join(SIDECAR_NAME), sc.to_string()).unwrap();
+    let readings: Vec<Value> = keys.iter().map(|k| json!({ "key": k, "power": 100.0, "measuredAt": "2026-12-08T09:59:00.000Z" })).collect();
+    std::fs::write(dir.join(dvhub_ops::datenspende::QUEUE_NAME), json!({ "clientId": "c-1", "readings": readings }).to_string()).unwrap();
+    let t = Arc::new(Mitschrift::default());
+    (Datenspende::with_client(ctx, DsClient::new("http://127.0.0.1:31699", t.clone()), Box::new(|| 0.5), false), t, dir)
+}
+
+/// Die Einwilligung sagt „keine Namen“: Selbst vergebene Namen und Kennungen bleiben auf der Box.
+#[tokio::test]
+async fn selbst_vergebene_namen_gehen_nicht_hinaus() {
+    let (d, t, dir) =
+        spende("namen", json!({}), &["pv", "device:annas-zimmer", "device:bertas-zimmer", "tile:annas-kueche", "evcc:1", "wallbox:goe"]);
+    let r = d.flush().await;
+    assert_eq!(r["ok"], json!(true), "{r}");
+    let gesendet = t.0.lock().unwrap().join("\n");
+    assert!(!gesendet.contains("anna") && !gesendet.contains("berta"), "{gesendet}");
+    for name in ["PV-Erzeugung", "Gerät 1", "Gerät 2", "MQTT-Kachel 1", "Ladepunkt 1", "Wallbox 1"] {
+        assert_eq!(gesendet.matches(&format!("\"{name}\"")).count(), 1, "{name}: {gesendet}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Abgewählte Quellen: Auch schon gemessene Werte gehen nicht mehr hinaus.
+#[tokio::test]
+async fn abgewaehlte_quellen_senden_auch_wartende_werte_nicht() {
+    let keys = ["pv", "load", "device:a", "tile:b", "evcc:1", "wallbox:goe"];
+    let (d, t, dir) = spende("abgewaehlt", json!({ "load": false, "devices": false, "mqttTiles": false, "wallbox": false }), &keys);
+    d.flush().await;
+    let zaehler = t.0.lock().unwrap().clone();
+    assert_eq!(zaehler.len(), 1, "nur der PV-Zähler: {zaehler:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+    let aus = json!({ "pv": false, "load": false, "devices": false, "mqttTiles": false, "wallbox": false });
+    let (d, t, dir) = spende("abgewaehlt-alle", aus, &keys);
+    d.flush().await;
+    let zaehler = t.0.lock().unwrap().len();
+    assert_eq!((zaehler, t.1.load(std::sync::atomic::Ordering::SeqCst)), (0, 0));
+    let _ = std::fs::remove_dir_all(&dir);
+}

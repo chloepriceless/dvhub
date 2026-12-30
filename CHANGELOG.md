@@ -44,6 +44,15 @@ verweist hierher.
 - Wallbox mit OCPP: Nach dem Abstecken steht die Ladeleistung wieder auf 0. Bisher blieb der letzte Wert bis zur nächsten Ladung stehen.
 - MQTT und Home Assistant: „DVhub Strompreis“ zeigt jetzt den laufenden Börsenpreis. Bisher war der Wert immer leer.
 
+### Meldungen, Datenspende, Lizenz
+- **Meldungen über ntfy, Telegram und Pushover kommen jetzt an.** Bisher klappte nur die Testnachricht, echte Meldungen blieben aus. Ein
+  eingeschalteter Kanal genügt.
+- **Datenspende:** Selbst vergebene Namen von Geräten, MQTT-Kacheln und Ladepunkten bleiben auf deiner Box, das Projekt sieht nur noch „Gerät 1“.
+  Bisher gingen sie beim Anmelden mit, obwohl der Hinweis „keine Namen“ versprach. Schon angemeldete Namen kannst du beim Projekt löschen lassen.
+- Datenspende: Wählst du eine Quelle ab, gehen auch ihre noch wartenden Werte nicht mehr hinaus.
+- Nach dem Wechsel auf eine größere Lizenz gilt Pro sofort. Bisher konnte es bis zu 24 Stunden dauern, wenn zu viel PV-Leistung gemessen war.
+- Hilfe zum anzulegenden Wert: Das Rechenbeispiel nannte einen zu kleinen Wert (7,08 statt 7,56 ct).
+
 ### Direktvermarkter (Modbus)
 - Die Meldung „etwas gesendet, das nicht zum Profil passt“ erscheint nicht mehr, wenn ein anderes Gerät im Netz nur
   liest (zum Beispiel bei einer Gerätesuche). Das steht nur noch im Protokoll.

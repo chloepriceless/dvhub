@@ -4458,7 +4458,7 @@ function buildFieldDefinitions() {
       step: 0.01,
       min: 0,
       empty: 'null',
-      help: 'Gewichteter anzulegender Wert in ct/kWh. Wird automatisch aus BNetzA-Daten + PV-Anlagen berechnet. Hier manuell \u00fcberschreiben wenn BNetzA-Daten fehlen oder falsch sind. Berechnung f\u00fcr 29.7 kWp (IBN 01/2026): (10\u00d77.78 + 19.7\u00d76.73) / 29.7 = 7.08 ct/kWh. Leer = automatisch.'
+      help: 'Gewichteter anzulegender Wert in ct/kWh. Wird automatisch aus BNetzA-Daten + PV-Anlagen berechnet. Hier manuell \u00fcberschreiben wenn BNetzA-Daten fehlen oder falsch sind. Berechnung f\u00fcr 29.7 kWp (IBN 01/2026): (10\u00d78.26 + 19.7\u00d77.20) / 29.7 = 7.56 ct/kWh. Nicht den Satz der festen Verg\u00fctung nehmen, der liegt 0.4 ct darunter. Leer = automatisch.'
     },
     {
       section: 'pricing',

@@ -256,4 +256,4 @@ Ermäßigung) weiter. Dann trägst du hier nichts ein.
 - Leer = automatisch aus den Daten der Bundesnetzagentur und deinen PV-Anlagen. Nur eintragen, wenn diese Daten fehlen
   oder falsch sind.
 - **Beispiel:** 29,7 kWp, Inbetriebnahme 01/2026, Teile mit 10 kWp und 19,7 kWp:
-  (10 × 7,78 + 19,7 × 6,73) / 29,7 = 7,08 ct/kWh.
+  (10 × 8,26 + 19,7 × 7,20) / 29,7 = 7,56 ct/kWh. Nicht der Satz der festen Vergütung, der liegt 0,4 ct darunter.

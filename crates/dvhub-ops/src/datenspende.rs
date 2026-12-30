@@ -77,12 +77,35 @@ pub fn source_enabled(sources: Option<&Value>, g: &str) -> bool {
     if CONSENT_SOURCE_GROUPS.contains(&g) { v == Some(&Value::Bool(true)) } else { v != Some(&Value::Bool(false)) }
 }
 
-/// Node `readingConsented(sources, key)`.
+/// Darf ein schon gemessener Wert noch hinaus? Nur, solange seine Quelle ausgewählt ist.
 pub fn reading_consented(sources: Option<&Value>, key: &str) -> bool {
-    if ["gridL1", "gridL2", "gridL3"].contains(&key) {
-        return source_enabled(sources, "gridVoltage");
+    let group = match key.split_once(':').map_or(key, |(kind, _)| kind) {
+        "gridL1" | "gridL2" | "gridL3" => "gridVoltage",
+        "device" => "devices",
+        "tile" => "mqttTiles",
+        "evcc" => "wallbox",
+        other => other,
+    };
+    source_enabled(sources, group)
+}
+
+/// Unter diesem Namen meldet DVhub einen Zähler beim Projekt an. Selbst vergebene Namen bleiben auf der Box: Die Einwilligung sagt
+/// „keine Namen“.
+fn public_meter_name(key: &str, meters: &Value) -> String {
+    if let Some((name, _)) = system_meter(key) {
+        return name.to_string();
     }
-    true
+    let kind = key.split_once(':').map_or(key, |(kind, _)| kind);
+    let label = match kind {
+        "device" => "Gerät",
+        "tile" => "MQTT-Kachel",
+        "evcc" => "Ladepunkt",
+        "wallbox" => "Wallbox",
+        _ => "Zähler",
+    };
+    let same = |k: &String| k.split_once(':').is_some_and(|(x, _)| x == kind);
+    let before = meters.as_object().map_or(0, |m| m.keys().filter(|k| same(k)).count());
+    format!("{label} {}", before + 1)
 }
 
 /// Node `enabledSources(sources)`.
@@ -704,7 +727,9 @@ impl Datenspende {
                 continue;
             }
             let meta = self.meta_for(key);
-            let r = match self.client.register_meter(&api_key, &client_id, &meta).await {
+            let mut public = meta.clone();
+            public["name"] = json!(public_meter_name(key, &sc["meters"]));
+            let r = match self.client.register_meter(&api_key, &client_id, &public).await {
                 Ok(id) if truthy(Some(&id)) => Ok(id),
                 Ok(_) => Err(DsError::request("Keine meterId in der Antwort", "missing_meter_id")),
                 Err(e) => Err(e),

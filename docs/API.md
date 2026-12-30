@@ -214,7 +214,7 @@ Spalte **Zugang** in den Tabellen:
 | POST | `/api/schedule/automation/config` | Token | Kleine Börsenautomatik setzen. Von der Handy-App nur dieselben benannten Felder, geprüft; anderes → 400 `field_not_allowed:<Feld>`; `maxDischargeW` bei Vorgabe aus „Meine Anlage“ → 409 `managed_by_plant` |
 | POST | `/api/schedule/automation/replan` | Token | Sofort neu planen |
 | POST | `/api/control/write` | Token | Manueller Sollwert: `{ target, value, persist?, clear? }`, `target` ∈ `gridSetpointW`, `chargeCurrentA`, `minSocPct`, `maxDischargeW`, `feedExcessDcPv`; `clear: true` hebt den Override auf |
-| POST | `/api/control/stop` | Token | **Not-Halt** „als ob DVhub aus ist“: DVhubs eigene Vorgaben einmal zurücknehmen, danach keine Schreibvorgänge mehr — auch nicht §51, Direktvermarkter-Abregelung, §14a, SoC-Boden-Schutz (seit 1.0.10); den Netz-Sollwert schreibt er nicht (Antwort `neutralize.reason: "setpoint_unchanged"`); `/api/status.emergencyStop.suspended` nennt alles Ausgesetzte |
+| POST | `/api/control/stop` | Token | **Not-Halt** „als ob DVhub aus ist“: DVhubs eigene Vorgaben einmal zurücknehmen, danach keine Schreibvorgänge mehr — auch nicht §51, Direktvermarkter-Abregelung, §14a, SoC-Boden-Schutz (seit 1.0.10); steht am Wechselrichter noch der Netz-Sollwert von DVhub, geht er einmal auf 0 W, ein anderer Wert bleibt stehen (Antwort dann `neutralize.reason: "setpoint_unchanged"`); `/api/status.emergencyStop.suspended` nennt alles Ausgesetzte |
 | POST | `/api/control/resume` | Token | Not-Halt aufheben |
 
 Abgelehnte Steuerbefehle (`/api/control/write`, `/api/integration/eos/apply`, `/api/integration/emhass/apply`)
