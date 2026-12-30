@@ -75,7 +75,7 @@ docker() { # buildx imagetools inspect: da, wenn $T/hub/<ref> existiert
   echo "ERROR: $4: not found" >&2; return 1
 }
 gpgv() { return 0; }   # apt-Signatur: hier nicht Gegenstand
-pr() { printf '{"state":"%s","merged":%s,"base":{"ref":"main"},"head":{"ref":"release/1.1","sha":"%s"},"mergeable_state":"clean"}\n' "$1" "$2" "$3" > "$T/pr.json"; }
+pr() { printf '{"state":"%s","merged":%s,"base":{"ref":"main"},"head":{"ref":"release/1.1","sha":"%s"},"mergeable_state":"clean","draft":%s}\n' "$1" "$2" "$3" "${4:-false}" > "$T/pr.json"; }
 index_signiert() { # <datei> <latest> <versionen...>
   local f=$1 l=$2; shift 2
   printf '%s\n' "$@" | jq -R . | jq -s --arg l "$l" '{latest:$l, releases: map({version:., artifacts:{}})}' > "$f"
@@ -110,6 +110,7 @@ aus=$( (NODE_REF=$BASIS; anker_laden; p_schluessel) 2>&1 )
 grep -q '1Password-SSH-Agent läuft nicht' <<<"$aus" && ok "Anker am Pin mit Schlüssel → weiter bis zur Agent-Prüfung" || no "Anker am Pin (gut): $aus"
 erwarte "PR offen auf HEAD" 0 a_pr
 pr open false 0000000000000000000000000000000000000000; erwarte "PR auf anderem Commit → Hindernis" 1 a_pr
+pr open false "$BASIS" true; erwarte "PR ist noch ein Entwurf → Hindernis" 1 a_pr
 pr closed true "$BASIS"; erwarte "PR schon zusammengeführt → Hindernis" 1 a_pr
 pr open false "$BASIS"
 erwarte "Index gültig signiert, ohne 1.1.0" 0 a_index

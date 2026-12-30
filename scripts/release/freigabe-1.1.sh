@@ -35,7 +35,7 @@
 #
 # Zurück (nur falls nötig, von Hand): apt — auf dem Server /root/dvhub-apt/www/aktuell auf den vorigen r-* setzen;
 # Kanal-Index — alten index-stable.json(.sig) aus <out>/index-vorher hochladen; Docker — :latest per
-# „docker buildx imagetools create -t …:latest …:1.0.12“.
+# „docker buildx imagetools create -t …:latest …:<vorige Version>“.
 # Nichts hiervon gibt Schlüssel aus; GitHub-Zugang aus dem git-Credential-Speicher (wie ghx).
 # shellcheck disable=SC1111  # deutsche Anführungszeichen in Meldungen sind gewollt
 set -euo pipefail
@@ -206,11 +206,12 @@ a_tag() {
 }
 a_pr() {
   [ -n "$GH_TOKEN" ] || { echo "kein Token im git-Credential-Speicher"; return 1; }
-  local pr; pr=$(gh api "repos/$GH_REPO/pulls/$PR" --jq '[.state, .merged, .base.ref, .head.ref, .head.sha, (.mergeable_state // "")] | @tsv' 2>/dev/null) \
+  local pr; pr=$(gh api "repos/$GH_REPO/pulls/$PR" --jq '[.state, .merged, .base.ref, .head.ref, .head.sha, .draft, (.mergeable_state // "")] | @tsv' 2>/dev/null) \
     || { echo "PR #$PR nicht lesbar"; return 1; }
-  local st mg base head hs ms; IFS=$'\t' read -r st mg base head hs ms <<<"$pr"
+  local st mg base head hs dr ms; IFS=$'\t' read -r st mg base head hs dr ms <<<"$pr"
   [ "$st" = open ] && [ "$mg" = false ] && [ "$base" = main ] && [ "$head" = "$BRANCH" ] || { echo "PR #$PR: $st, $head → $base"; return 1; }
   [ "$hs" = "${PR_SOLL:-$(git rev-parse HEAD)}" ] || { echo "PR #$PR zeigt auf ${hs:0:8}, nicht auf diesen Stand"; return 1; }
+  [ "$dr" = false ] || { echo "PR #$PR ist noch ein Entwurf"; return 1; }
   [ "$ms" != dirty ] || { echo "PR #$PR hat Konflikte"; return 1; }
   [ "$(gh api "repos/$GH_REPO" --jq .allow_merge_commit)" = true ] || { echo "Merge-Commits im Repo nicht erlaubt"; return 1; }
   echo "PR #$PR offen auf ${hs:0:8} ($ms)"
