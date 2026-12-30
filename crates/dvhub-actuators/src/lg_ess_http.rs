@@ -389,7 +389,7 @@ struct Mem {
     /// Gescheiterte Rückgaben in Folge und frühester nächster Versuch (monoton).
     restore_fails: u32,
     next_restore: f64,
-    /// Letzter Rückgabeversuch, der hinausging (monoton): bei leerer Reserve einer je Stunde.
+    /// Letzter Rückgabeversuch, der hinausging und dem kein anderer Befehl folgte (monoton): bei leerer Reserve einer je Stunde.
     last_restore: Option<f64>,
     /// Lädt das Gerät womöglich aus dem Netz? `None` = unbekannt, gilt wie ja: nach einem Neustart, oder die letzte Lesung kam, bevor
     /// der Befehl davor eingeschwungen war ([`Self::saw_charging`]).
@@ -570,7 +570,10 @@ impl LgEssHttp {
             }
             // Die Rückgabe geht trotzdem hinaus, sonst liefe das Netzladen weiter. Ohne Ablage zählt aber niemand mit: dieselbe
             // höchstens einmal je Stunde, beim Beenden immer.
-            let sent = self.mem().last_restore.is_some_and(|at| io.mono_now() - at < RESTORE_EXHAUSTED_MS);
+            let sent = {
+                let m = self.mem();
+                m.last_put.is_some_and(|p| p.0 == target) && m.last_restore.is_some_and(|at| io.mono_now() - at < RESTORE_EXHAUSTED_MS)
+            };
             if sent && !quick {
                 return Err(not_sent("gesendet, aber nicht gespeichert – bitte Speicherplatz prüfen"));
             }
@@ -595,9 +598,8 @@ impl LgEssHttp {
                 (m.rejects, m.rejected_at) = (0, 0.0);
                 m.last_put = Some((target, io.mono_now()));
                 m.resend = false;
-                if restore {
-                    m.last_restore = Some(io.mono_now());
-                } else {
+                m.last_restore = restore.then(|| io.mono_now());
+                if !restore {
                     // Vom Netzladen weg erst, wenn das Gerät es bestätigt; hin sofort.
                     m.charging = Some(target.2 || m.charging == Some(true));
                 }

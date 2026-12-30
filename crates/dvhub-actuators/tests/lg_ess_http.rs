@@ -914,6 +914,29 @@ async fn rueckgabe_geht_auch_bei_voller_platte_hinaus() {
     assert!(sets(&sim).len() <= 5, "{:?}", sets(&sim));
 }
 
+/// Volle Platte nach „Rückgabe abgelehnt, danach wieder Netzladen“: Die neue Rückgabe geht hinaus. Die Sperre von einer Stunde
+/// gilt nur für eine Rückgabe, der kein anderer Befehl folgte.
+#[tokio::test]
+async fn neues_netzladen_hebt_die_stundensperre_der_rueckgabe_auf() {
+    let (sim, env, host) = setup_stored(SimState::default(), "rueckgabe-neu").await;
+    let own = sim_settings(&sim);
+    grid_charge(&host).await;
+    env.advance(30_000.0);
+    sim.lock().reject_set = true;
+    host.revoke_raw(NAME, "override_cleared", None).await;
+    sim.lock().reject_set = false;
+    env.advance(400_000.0);
+    grid_charge(&host).await;
+    assert_ne!(sim_settings(&sim), own, "Voraussetzung: lädt wieder aus dem Netz");
+    let dir = env.state_file.lock().unwrap().clone().unwrap().parent().unwrap().to_path_buf();
+    std::fs::remove_dir_all(&dir).unwrap();
+    std::fs::write(&dir, "kein Ordner").unwrap();
+    env.advance(30_000.0);
+    host.revoke_raw(NAME, "override_cleared", None).await;
+    assert_eq!(sim_settings(&sim), own, "{:?}", env.calls());
+    std::fs::remove_file(&dir).unwrap();
+}
+
 /// Ein gewöhnlicher Befehl mit denselben Werten wie die Sicherung (Halten bei 30 % = Backup-SoC 31) zählt nicht als Rückgabe.
 #[tokio::test]
 async fn halten_mit_den_kundenwerten_zaehlt_nicht_als_rueckgabe() {
