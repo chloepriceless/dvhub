@@ -67,6 +67,8 @@ verweist hierher.
   konnte die Anlage begrenzt bleiben.
 
 ### Strompreis
+- **Direktvermarktung mit Marktprämie im Planer:** Im Januar rechnete DVhub bisher ohne Prämie, bis der amtliche Jahresmarktwert des
+  Vorjahres veröffentlicht war. Jetzt gilt bis dahin der laufende Wert des Vorjahres.
 - Fällt das Internet aus, gelten die schon bekannten Börsenpreise weiter. Bisher endeten dann Negativpreis-Schutz und Planung, bis ein Abruf gelang.
 - Beim eigenen dynamischen Tarif gibt es das Feld „Aufschlag auf den Börsenpreis (%)“, für Tarife wie „Börsenpreis plus 3 %“, auch je
   Preiszeitraum. Ohne Eintrag rechnet DVhub wie bisher.

@@ -772,8 +772,12 @@ impl EosService {
             let uep = cfg.get("userEnergyPricing").cloned().unwrap_or_else(|| json!({}));
             pre.applicable_ct = mv.weighted_applicable_value_ct(year, &uep).await;
             let prev = year - 1;
-            pre.market_ct_prev_year =
-                mv.solar_market_values(prev).await.pointer(&format!("/annualCtKwhByYear/{prev}")).and_then(Value::as_f64);
+            let values = mv.solar_market_values(prev).await;
+            // Der amtliche Jahreswert erscheint erst im Lauf des Januars. Bis dahin gilt der laufende Wert desselben Jahres.
+            pre.market_ct_prev_year = values
+                .pointer(&format!("/annualCtKwhByYear/{prev}"))
+                .and_then(Value::as_f64)
+                .or_else(|| values.get("runningAnnualCtKwh").and_then(Value::as_f64));
         }
         pre
     }

@@ -52,12 +52,12 @@ impl TariffModel for Tariff {
     }
 }
 
-/// Jahresmarktwert des Vorjahres 4,5 ct.
-struct Values;
+/// Marktwerte des Vorjahres (2025).
+struct Values(Value);
 #[async_trait]
 impl MarketValues for Values {
     async fn solar_market_values(&self, year: i32) -> Value {
-        json!({"annualCtKwhByYear": {year.to_string(): 4.5}})
+        if year == 2025 { self.0.clone() } else { Value::Null }
     }
 }
 
@@ -108,6 +108,10 @@ async fn task(tag: &str, cfg: Value) -> Task {
 }
 
 async fn task_with(tag: &str, cfg: Value, plugged: bool) -> Task {
+    task_values(tag, cfg, plugged, json!({"annualCtKwhByYear": {"2025": 4.5}})).await
+}
+
+async fn task_values(tag: &str, cfg: Value, plugged: bool, market_values: Value) -> Task {
     let dir = std::env::temp_dir().join(format!("dvhub-feldabgleich-{}-{tag}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     // Letzter bekannter Ladestand des Autos, drei Stunden alt (für die Schätzung bei Rückkehr).
@@ -122,7 +126,7 @@ async fn task_with(tag: &str, cfg: Value, plugged: bool) -> Task {
         "pv": {"slots": slots("powerW", pv)}, "load": {"slots": slots("powerW", load)}, "price": {"slots": slots("ctKwh", spot)},
     }))));
     ctx.ports.tariff_model.install(Arc::new(Tariff));
-    ctx.ports.market_values.install(Arc::new(Values));
+    ctx.ports.market_values.install(Arc::new(Values(market_values)));
     ctx.ports.vehicle_view.install(Arc::new(Loadpoint(plugged)));
     ctx.state.writer(Slice::Victron).unwrap().set(json!({"soc": 47}));
     let _ = dvhub_ev::services(&ctx);
@@ -356,4 +360,22 @@ async fn kleinste_ladeleistung_des_akkus() {
     let t = task("mindestleistung", c).await;
     let rates = &t.kernel["problem"]["batteries"][0]["charge_rates"];
     assert!(same(rates, &json!([0, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1])), "{rates}");
+}
+
+/// Der amtliche Jahresmarktwert erscheint erst im Lauf des Januars. Bis dahin rechnet der Planer die Marktprämie mit dem laufenden Wert
+/// desselben Jahres; ist der amtliche da, gilt er. Ohne beide bleibt es beim Börsenpreis.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn marktpraemie_im_januar_mit_laufendem_jahreswert() {
+    for (i, (values, premium_ct)) in [
+        (json!({"annualCtKwhByYear": {"2024": 4.6}, "runningAnnualCtKwh": 4.4}), 3.1),
+        (json!({"annualCtKwhByYear": {"2025": 4.5}, "runningAnnualCtKwh": 4.4}), 3.0),
+        (json!({"annualCtKwhByYear": {}, "runningAnnualCtKwh": null}), 0.0),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let t = task_values(&format!("januar-{i}"), settings(), true, values).await;
+        let got = &t.kernel["problem"]["feed_in_tariff_per_wh"][0];
+        assert!(same(got, &json!((spot(0) + premium_ct) / 100_000.0)), "Fall {i}: {got}");
+    }
 }
