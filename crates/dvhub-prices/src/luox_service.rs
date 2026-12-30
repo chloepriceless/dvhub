@@ -661,8 +661,8 @@ impl LuoxService {
             }
         };
         let (feed, revenue, daily) = tokio::try_join!(read(SERIES_FEED), read(SERIES_REVENUE), read(SERIES_DAILY_FEED))?;
-        let energy = store.list_materialized_energy_slots(start, end).await.unwrap_or_default();
-        let prices = store.list_price_slots(start, end, 900).await.unwrap_or_default();
+        let energy = store.list_materialized_energy_slots(start, end).await?;
+        let prices = store.list_price_slots(start, end, 900).await?;
         let mut add = |ts: Option<&Value>, i: usize, v: f64| {
             let d = local_date_of(js::ts_of(ts).unwrap_or(0), TIME_ZONE);
             let e = by_day.entry(d).or_insert([None; 5]);

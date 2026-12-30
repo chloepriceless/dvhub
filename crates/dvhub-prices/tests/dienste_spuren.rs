@@ -309,8 +309,8 @@ async fn aktueller_preis_fuer_den_regeltakt_haelt_bei_luecke_und_bei_fehlgeschla
     assert_eq!(src.current_price(now + 3_600_000 + 3_600_000), None);
 }
 
-/// Ausfall über Mitternacht und länger: „heute“ ist der Tag der geltenden Zeile, alte Tageswerte erscheinen nicht als heutige. Der
-/// Stand selbst (Fenster des letzten gelungenen Abrufs) bleibt.
+/// Ausfall über Mitternacht und länger: „heute“ ist immer der Kalendertag, alte Tageswerte erscheinen nicht als heutige. Der Stand
+/// selbst (Fenster des letzten gelungenen Abrufs) bleibt.
 #[tokio::test]
 async fn heute_und_morgen_stimmen_auch_nach_tagen_ohne_internet() {
     let clock = Arc::new(FakeClock::new(date_parse(T0).unwrap()));
@@ -350,7 +350,24 @@ async fn heute_und_morgen_stimmen_auch_nach_tagen_ohne_internet() {
     clock.set(date_parse("2026-11-13T10:00:00Z").unwrap());
     rt.epex.fetch_epex_day().await;
     let s = summary("2026-11-13T10:00:00Z");
-    assert_eq!((&s["current"], &s["today"], &s["todayMin"]), (&Value::Null, &Value::Null, &Value::Null));
+    assert_eq!((&s["current"], &s["today"], &s["todayMin"]), (&Value::Null, &json!("2026-11-13"), &Value::Null));
+}
+
+/// Kurz nach Mitternacht gilt über eine Lücke hinweg noch die letzte Zeile von gestern. „Heute“ ist trotzdem der neue Tag, und
+/// fehlt gerade eine Zeile, verschwinden die Tageswerte nicht.
+#[test]
+fn heute_haengt_nicht_an_der_geltenden_zeile() {
+    let at = |s: &str| date_parse(s).unwrap();
+    let row = |ts: &str, day: &str, eur: f64| json!({ "ts": at(ts), "day": day, "eur_mwh": eur, "ct_kwh": eur / 10.0 });
+    let rec = json!({ "ok": false, "date": "2026-11-11", "nextDate": "2026-11-12", "data": [
+        row("2026-11-11T22:45:00Z", "2026-11-11", 50.0),
+        row("2026-11-11T23:30:00Z", "2026-11-12", -20.0),
+        row("2026-11-12T12:00:00Z", "2026-11-12", 70.0),
+    ] });
+    let s = dvhub_prices::epex_fetch::epex_now_next(&rec, at("2026-11-11T23:05:00Z"), "Europe/Berlin");
+    assert_eq!((&s["current"]["eur_mwh"], &s["today"], &s["todayMax"]), (&json!(50.0), &json!("2026-11-12"), &json!(70)));
+    let s = dvhub_prices::epex_fetch::epex_now_next(&rec, at("2026-11-12T05:00:00Z"), "Europe/Berlin");
+    assert_eq!((&s["current"], &s["today"], &s["todayMin"]), (&Value::Null, &json!("2026-11-12"), &json!(-20)));
 }
 
 /// Anderes Preisgebiet eingestellt und der Abruf scheitert: Die Preise des alten Gebiets dürfen nicht weitergelten.

@@ -76,8 +76,8 @@ async fn ablage_ueber_den_port_statt_no_store() {
     assert_eq!(se["ok"], true, "{se}");
 }
 
-/// Zählt mit, wie viele Tage ein Abruf höchstens umfasst.
-struct Fenster(MemStore, std::sync::atomic::AtomicI64);
+/// Zählt mit, wie viele Tage ein Abruf höchstens umfasst. Mit `true` scheitert der zweite Abruf der Energiewerte.
+struct Fenster(MemStore, std::sync::atomic::AtomicI64, bool, std::sync::atomic::AtomicI64);
 
 #[async_trait]
 impl dvhub_core::ports::PriceStore for Fenster {
@@ -93,6 +93,9 @@ impl dvhub_core::ports::PriceStore for Fenster {
         self.0.list_price_slots(a, b, n).await
     }
     async fn list_materialized_energy_slots(&self, a: &str, b: &str) -> Result<Vec<Value>, PortError> {
+        if self.3.fetch_add(1, std::sync::atomic::Ordering::SeqCst) == 1 && self.2 {
+            return Err(PortError::Unavailable("Datenbank antwortet nicht".into()));
+        }
         self.0.list_materialized_energy_slots(a, b).await
     }
     async fn telemetry_bounds(&self) -> Result<Value, PortError> {
@@ -114,7 +117,7 @@ async fn abgleich_ueber_ein_jahr_liest_in_abschnitten() {
         mem.energy_slots.lock().unwrap().push(json!({ "ts": ts, "exportKwh": 3.0 }));
         mem.price_slots.lock().unwrap().push(json!({ "ts": ts, "priceCtKwh": 10.0 }));
     }
-    let store = Arc::new(Fenster(mem, 0.into()));
+    let store = Arc::new(Fenster(mem, 0.into(), false, 0.into()));
     let c = ctx(tibber(), true);
     let rt = runtime(&c);
     c.ports.price_store.install(store.clone());
@@ -123,6 +126,16 @@ async fn abgleich_ueber_ein_jahr_liest_in_abschnitten() {
     assert_eq!(r["totals"], json!({ "luoxFeedKwh": 730, "luoxRevenueEur": 91.25, "dvhubExportKwh": 1095, "dvhubRevenueEur": 109.5 }));
     let max = store.1.load(std::sync::atomic::Ordering::SeqCst);
     assert!((1..=14).contains(&max), "ein Abruf umfasst {max} Tage");
+}
+
+/// Fehlt ein Abschnitt, meldet der Abgleich den Fehler. Sonst stünden 28 Tage LUOX neben 14 Tagen DVhub, als wäre alles da.
+#[tokio::test]
+async fn abgleich_ohne_einen_abschnitt_ist_ein_fehler() {
+    let store = Arc::new(Fenster(MemStore::default(), 0.into(), true, 0.into()));
+    let c = ctx(tibber(), true);
+    let rt = runtime(&c);
+    c.ports.price_store.install(store);
+    assert!(rt.luox.settlement_report(Some(&json!(28))).await.is_err());
 }
 
 #[derive(Default)]

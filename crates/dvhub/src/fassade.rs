@@ -280,7 +280,8 @@ impl dvhub_mobile::app_services::AppServices for AppFassade {
     }
     /// `epexNowNext(state.epex, now)` (`dvhub-prices`, Scheibe `epex`).
     fn epex_now_next(&self, now_ms: i64) -> Option<Value> {
-        Some(dvhub_prices::epex_fetch::epex_now_next(&self.0.state.get(Slice::Epex), now_ms))
+        use dvhub_prices::epex_fetch::{epex_now_next, tz_of};
+        Some(epex_now_next(&self.0.state.get(Slice::Epex), now_ms, &tz_of(&self.0.config.effective())))
     }
     /// `applyManualControlWrite({target, value, actor, reason})` – über den Regeltakt und damit durchs Tor.
     async fn manual_control_write(&self, target: &str, value: f64, actor: &Value, reason: &str) -> Option<Value> {
