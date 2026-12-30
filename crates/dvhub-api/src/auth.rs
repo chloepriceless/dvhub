@@ -599,6 +599,22 @@ impl Default for ApiAuthorizer {
     }
 }
 
+fn is_loopback_ip(s: &str) -> bool {
+    s == "127.0.0.1" || s == "::1"
+}
+
+/// Alle Adressen aus `x-forwarded-for` und `x-real-ip`; Unlesbares („unknown“) zählt nicht.
+fn forwarded_ips(h: &HeaderMap) -> Vec<String> {
+    ["x-forwarded-for", "x-real-ip"]
+        .iter()
+        .flat_map(|k| h.get_all(*k))
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(','))
+        .filter_map(|x| x.trim().parse::<IpAddr>().ok())
+        .map(ip_text)
+        .collect()
+}
+
 /// Was die Kette über eine Anfrage weiß.
 struct Seen {
     path: String,
@@ -609,6 +625,8 @@ struct Seen {
     socket_ip: String,
     scope: u32,
     support: bool,
+    /// Absender laut Weiterleitungs-Kopf, wenn `client_ip` ihn nicht schon berücksichtigt. Nimmt nur Rechte weg.
+    forwarded: Vec<String>,
 }
 
 impl ApiAuthorizer {
@@ -638,11 +656,14 @@ impl ApiAuthorizer {
     fn seen(req: &Request, cfg: &Value) -> Seen {
         let raw = socket_ip(req);
         let support = req.extensions().get::<SupportTunnel>().is_some();
+        let client_ip = derive_client_ip(&raw, req.headers(), cfg);
+        let forwarded = if client_ip == raw { forwarded_ips(req.headers()) } else { Vec::new() };
         Seen {
             path: req.uri().path().to_string(),
             query: req.uri().query().unwrap_or("").to_string(),
             method: req.method().clone(),
-            client_ip: derive_client_ip(&raw, req.headers(), cfg),
+            client_ip,
+            forwarded,
             socket_ip: raw,
             scope: match req.extensions().get::<axum::extract::ConnectInfo<SocketAddr>>().map(|c| c.0) {
                 Some(SocketAddr::V6(a)) => a.scope_id(),
@@ -654,16 +675,13 @@ impl ApiAuthorizer {
 
     /// `isLoopbackRequest(req)`.
     fn is_loopback(s: &Seen) -> bool {
-        !s.support && (s.client_ip == "127.0.0.1" || s.client_ip == "::1")
+        !s.support && is_loopback_ip(&s.client_ip) && s.forwarded.iter().all(|a| is_loopback_ip(a))
     }
 
     /// `isLocalNetworkRequest(req)`; abweichend von Node nie für Absender hinter einer VPN-Schnittstelle (SI-3), auch nicht
     /// über `security.lanCidrs`: die Gegenstellen eines Tunnels haben private Adressen, sind aber nicht im Heimnetz.
     fn is_local_network(&self, s: &Seen, cfg: &Value) -> bool {
         let addr = s.client_ip.as_str();
-        if (addr == "127.0.0.1" || addr == "::1") && !s.support {
-            return true;
-        }
         let sec = cfg.get("security");
         let list = |k: &str| -> Vec<String> {
             sec.and_then(|x| x.get(k))
@@ -672,9 +690,17 @@ impl ApiAuthorizer {
                 .unwrap_or_default()
         };
         let cidrs = list("lanCidrs");
+        let own_v6 = (self.own_v6)();
         let in_range =
-            if cidrs.is_empty() { is_default_private_addr(addr, &(self.own_v6)()) } else { cidrs.iter().any(|c| ip_matches_cidr(addr, c)) };
-        if !in_range {
+            |a: &str| if cidrs.is_empty() { is_default_private_addr(a, &own_v6) } else { cidrs.iter().any(|c| ip_matches_cidr(a, c)) };
+        // Ein Zwischenserver im Heimnetz macht einen Aufrufer aus dem Internet nicht zum Heimnetz.
+        if !s.forwarded.iter().all(|a| is_loopback_ip(a) || in_range(a)) {
+            return false;
+        }
+        if is_loopback_ip(addr) && !s.support {
+            return true;
+        }
+        if !in_range(addr) {
             return false;
         }
         let trusted = list("trustedClientIps");

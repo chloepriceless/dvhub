@@ -175,6 +175,10 @@ Hat die Box ein API-Token, nehmen `POST /api/config` und `/import` Änderungen a
 und `corsAllowedOrigins` nur mit Token an, sonst 401 `token_required` mit `path: "security"`; gespeichert wird dann nichts. Verglichen wird der
 wirksame Stand: Weglassen (zurück auf die Vorgabe) ist eine Änderung, ausgefüllte Vorgaben sind keine. Ohne Token auf der Box wie bisher.
 
+Weiterleitungs-Köpfe nehmen nur Rechte weg: Nennt `x-forwarded-for` oder `x-real-ip` eine Adresse außerhalb des Heimnetzes, gilt die Anfrage
+nicht als Heimnetz und nicht als Aufruf vom Gerät selbst, auch wenn `trustProxy` aus ist oder der Zwischenserver nicht eingetragen ist
+(30.12.2026; Node zählte dann den Zwischenserver selbst). Test `zwischenserver_macht_das_internet_nicht_zum_heimnetz`.
+
 `POST /api/admin/token/rotate` und `/revoke` prüfen das Token unter der Schreibsperre noch einmal: Beim gleichzeitigen Erzeugen des ersten Tokens
 bekommt genau ein Aufruf eins, die übrigen 401.
 

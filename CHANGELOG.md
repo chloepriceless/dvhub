@@ -16,6 +16,7 @@ verweist hierher.
 - **Neue Lizenz:** Die Pro-Prüfung darf nicht entfernt oder umgangen werden. Text: LICENSE.md unter github.com/chloepriceless/dvhub
 - **VPN zum Direktvermarkter:** Profile mit eigenen Skripten (`leftupdown`) oder `include` werden abgeschaltet. Bitte vorher ein Profil ohne diese Zeilen hochladen.
 - **Heikle Funktionen** wie Sicherung mit Zugangsdaten oder VPN-Profil hochladen fragen jetzt auch zu Hause nach dem API-Token deiner Box.
+- **DVhub über einen eigenen Zwischenserver (z. B. nginx) im Internet?** Zugriffe von außen brauchen dort jetzt immer das API-Token deiner Box.
 - **Standard-Ladestrom prüfen:** Frühere Versionen trugen ungefragt 100 A ein. Nicht löschen, sondern den Wert eintragen, den dein Akku verträgt.
 - **Zurück auf 1.1.0?** SMA-, FoxESS- oder LG-Steuerung erst ausschalten, dann sma, foxess, lgEss aus der Konfiguration löschen. Sonst speichert 1.1.0 nichts.
 
@@ -116,6 +117,8 @@ verweist hierher.
 - Für heikle Funktionen brauchst du jetzt das API-Token deiner DVhub-Box, auch zu Hause: Sicherung mit Zugangsdaten, Datenbank herunterladen und
   wiederherstellen, VPN-Profil hochladen, Token ändern, Ziel der automatischen Sicherung, Zugriffsschutz. DVhub fragt einmal je Browser danach.
   Du findest es in dem Browser, mit dem du DVhub eingerichtet hast: Einstellungen → System → Zugang.
+- Erreichst du DVhub über einen eigenen Zwischenserver (z. B. nginx) aus dem Internet, brauchen Zugriffe von außen immer das API-Token, auch wenn die
+  Adresse des Zwischenservers nicht eingetragen ist. Zu Hause und über die Handy-App ändert sich nichts.
 - Token vergessen? Auf der Box nachlesen: `sudo grep '"apiToken"' /etc/dvhub/config.json`, bei Docker
   `docker exec <Name des Containers> grep '"apiToken"' /etc/dvhub/config.json` (Kombi-Container: `/data/config/config.json`),
   beim Debian-Paket (`apt`) `sudo grep '"apiToken"' /var/lib/dvhub/config/config.json`.
@@ -207,6 +210,7 @@ verweist hierher.
   verschoben wird.
 - Installation ohne Container: Wird die Rechenzeit knapp, bekommt DVhub mehr davon als die Datenbank auf demselben Gerät (`CPUWeight`). Das gilt nach
   dem Update von selbst; eigene Vorgaben in systemd bleiben. Beim Debian-Paket und im Kombi-Container ändert sich nichts.
+- Der LUOX-Abgleich über lange Zeiträume braucht viel weniger Speicher.
 
 ### Speicherplatz
 - **Aus Platzmangel löscht DVhub alte Messwerte nur noch, wenn wirklich wenig Platz frei ist.** Bisher reichte eine Hochrechnung: Nach dem Umzug auf eine
@@ -259,6 +263,8 @@ verweist hierher.
   Auch ein Import mit Regeln leert den Netz-Standard nicht. Fehlt er in einer Sicherung oder ist er dort leer, kommt sie trotzdem an, zum
   Beispiel beim Geräte-Tausch: Es bleibt der Wert der Box, und DVhub sagt dir das nach dem Import. Auf einer frischen Box gilt die
   Werksvorgabe von -40 W.
+- Lassen deine Freigaben den Netz-Standard nicht zu (zum Beispiel 50 W ohne erlaubtes Netzladen), geht der Sollwert nach einer Regel auf 0 W. Bisher
+  blieb der Wert der Regel stehen, der Akku speiste dann zum Beispiel weiter ein.
 - **Bitte prüfen: Standard-Ladestrom.** Frühere Versionen haben beim Speichern ungefragt 100 A eingetragen. Trage den Wert ein, den dein Akku
   verträgt, statt ihn zu löschen. Leer heißt: DVhub setzt den Ladestrom nach einer Ladestrom-Regel nicht zurück, der letzte Wert bleibt im Gerät.
 - Eine Ladestrom-Regel speichert der Leitstand nur noch, wenn unter „Standards“ ein Ladestrom steht, der danach wieder gilt.
