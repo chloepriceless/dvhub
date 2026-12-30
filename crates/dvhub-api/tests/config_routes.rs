@@ -284,7 +284,7 @@ async fn folgen_des_speicherns_ueber_ports() {
     assert_eq!(r["licenseCapWarning"]["systemKwp"], json!(12.5));
     assert_eq!(
         r["licenseCapWarning"]["message"],
-        "Konfigurierte PV-Leistung (12.5 kWp) übersteigt den Lizenz-Tarif (10 kWp). Anzeige, Prognose und EOS-Planung werden auf 10 kWp gekappt."
+        "Konfigurierte PV-Leistung (12.5 kWp) übersteigt den Lizenz-Tarif (10 kWp). Solange das so ist, sind die Pro-Funktionen aus, auch die Steuerung durch EOS. Anzeige und Prognose rechnen mit 10 kWp."
     );
 
     // Planer-Feld: Neuplan mit Grund `config` (Node `requestEosReplanAfterSave(ctx, 'config')`).

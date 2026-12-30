@@ -132,8 +132,8 @@ test('licence cap warning: warns with both numbers when total exceeds the tier',
   assert.ok(typeof warning === 'string' && warning.length > 0);
   assert.match(warning, /50 kWp/);
   assert.match(warning, /85 kWp/);
-  assert.match(warning, /gekappt/i);
-  assert.match(warning, /upgrad/i);
+  assert.match(warning, /Pro-Funktionen aus/);
+  assert.match(warning, /größeren Pro-Tarif/);
 });
 
 test('licence cap warning: only whole kWp count (24.99 fits 24, 25 does not)', () => {

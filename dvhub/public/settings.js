@@ -844,7 +844,7 @@ function validatePvPlants(plants = []) {
  * 2026-07-02). Gibt einen Hinweistext zurück, wenn die SUMME der konfigurierten
  * PV-kWp den lizenzierten Tarif-Deckel (`license.max_kwp`) übersteigt — sonst
  * null. NICHT-blockierend: der Betreiber darf seine reale Anlage eintragen; die
- * Warnung erklärt nur die Folge (Anzeige/Prognose/EOS auf max_kwp gekappt) und
+ * Warnung erklärt nur die Folge (Pro aus, Anzeige/Prognose mit max_kwp) und
  * nudged zum Upgrade. max_kwp==null (Community/Legacy) → null (kein Cap).
  *
  * @param {Array} plants  Draft-PV-Anlagen ({ kwp } je Eintrag)
@@ -863,8 +863,8 @@ function pvPlantsLicenseCapWarning(plants = [], licenseState = null) {
   if (Math.floor(Math.round(totalKwp * 1e6) / 1e6) <= maxKwp) return null;
   const total = Math.round(totalKwp * 100) / 100;
   return `Ihre Lizenz deckt ${maxKwp} kWp ab, konfiguriert sind ${total} kWp. `
-    + `Die über dem Tarif liegende PV-Leistung wird in Anzeige, Prognose und EOS-Planung `
-    + `auf ${maxKwp} kWp gekappt — für den vollen Wert bitte auf ein größeres Pro-Tarif upgraden.`;
+    + `Solange das so ist, sind die Pro-Funktionen aus, auch die Steuerung durch EOS. Anzeige und Prognose rechnen `
+    + `mit ${maxKwp} kWp. Bitte auf einen größeren Pro-Tarif wechseln.`;
 }
 
 /**

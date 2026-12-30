@@ -1218,7 +1218,7 @@ fn license_cap_warning(ctx: &Ctx) -> Value {
                 "maxKwp": dvhub_config::js::num(max),
                 "systemKwp": dvhub_config::js::num(sys),
                 "message": format!(
-                    "Konfigurierte PV-Leistung ({} kWp) übersteigt den Lizenz-Tarif ({} kWp). Anzeige, Prognose und EOS-Planung werden auf {} kWp gekappt.",
+                    "Konfigurierte PV-Leistung ({} kWp) übersteigt den Lizenz-Tarif ({} kWp). Solange das so ist, sind die Pro-Funktionen aus, auch die Steuerung durch EOS. Anzeige und Prognose rechnen mit {} kWp.",
                     f(sys), f(max), f(max)
                 ),
             })
