@@ -32,7 +32,7 @@
     "epex"
   ],
   "dependencies": {
-    "@dsnp/parquetjs": "^1.8.8",
+    "@dsnp/parquetjs": "^1.9.4",
     "aedes": "^1.2.0",
     "franc": "^6.2.0",
     "highs": "^1.15.3",
