@@ -690,7 +690,8 @@ impl Kern {
         };
         let wire = legacy_wire(&pconf, words.clone(), fc == 16.0 || words.len() > 1);
         if let Err(e) = self.submit_inverter(st, cfg, point, value, &gate.source, kind, gate.action, gate.loop_, &gate.run, wire).await {
-            if is_true(step.get("optional")) && e.is_missing_register() {
+            // Ablaufzeit (`confirm`): Lehnt das Gerät sie ab, wird trotzdem gesperrt; die Nachkontrolle meldet es.
+            if is_true(step.get("optional")) && (e.is_missing_register() || (is_true(step.get("confirm")) && e.is_exception())) {
                 self.info("dv_seq_optional_write_skipped", json!({"point": point, "address": pconf.get("address"), "error": e.message}));
                 return SeqStep::Skip;
             }

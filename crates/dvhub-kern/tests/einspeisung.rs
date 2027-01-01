@@ -513,3 +513,113 @@ async fn sperre_mit_ablaufzeit_wird_erneuert() {
         assert_eq!(l.spur.take().len(), if nimmt_an { 2 } else { 0 });
     }
 }
+
+/// Sperr-Folge wie beim ausgelieferten Profil: erst die Ablaufzeit im Gerät, dann die Sperre selbst.
+fn ablauf_cfg() -> Value {
+    let mut cfg = seq_cfg();
+    cfg["controlWrite"]["inOutWRteRvrtTms"] = json!({"enabled": true, "address": 40260});
+    cfg["dvControl"]["feedExcessDcPv"]["refreshEveryMs"] = json!(120_000);
+    cfg["dvControl"]["feedExcessDcPv"]["sequence"] = json!({
+        "0": [
+            {"point": "inOutWRteRvrtTms", "value": 300, "saveBefore": true, "optional": true, "confirm": true},
+            {"point": "wMaxLimPct", "value": 0, "saveBefore": true},
+            {"point": "wMaxLimEna", "value": 1}
+        ],
+        "1": [
+            {"point": "wMaxLimPct", "restore": true, "restoreDefault": 100},
+            {"point": "inOutWRteRvrtTms", "restore": true, "optional": true},
+            {"point": "wMaxLimEna", "value": 0}
+        ]
+    });
+    cfg
+}
+
+fn punkte(l: &Lauf) -> Vec<(String, f64)> {
+    l.spur.take().into_iter().map(|o| (o.0, o.1)).collect()
+}
+
+fn p(name: &str, v: f64) -> (String, f64) {
+    (name.to_string(), v)
+}
+
+/// Lehnt das Gerät die Ablaufzeit ab, wird trotzdem abgeregelt.
+#[tokio::test]
+async fn abgelehnte_ablaufzeit_verhindert_die_sperre_nicht() {
+    let l = lauf("ablauf-abgelehnt", ablauf_cfg()).await;
+    l.leser.set(40260, &[0]);
+    l.leser.set(40242, &[8000]);
+    l.spur.fail.lock().expect("Sperre").insert("inOutWRteRvrtTms".into(), ("modbus exception 3".into(), Some(3)));
+    let c = dv(&l, false, false, Some("negative_price_protection")).await;
+    assert_eq!(c["dvControl"]["feedExcessDcPv"]["ok"], true, "{c}");
+    assert_eq!(punkte(&l), vec![p("inOutWRteRvrtTms", 300.0), p("wMaxLimPct", 0.0), p("wMaxLimEna", 1.0)]);
+}
+
+/// Bricht die Sperre nach der Ablaufzeit oder mitten in der Folge ab, stellt die Freigabe die Kundenwerte her.
+#[tokio::test]
+async fn teilsperre_mit_ablaufzeit_wird_zurueckgestellt() {
+    for bricht in ["wMaxLimPct", "wMaxLimEna"] {
+        let l = lauf(&format!("ablauf-teil-{bricht}"), ablauf_cfg()).await;
+        l.leser.set(40260, &[0]);
+        l.leser.set(40242, &[8000]);
+        l.spur.fail.lock().expect("Sperre").insert(bricht.into(), ("modbus exception 4".into(), Some(4)));
+        dv(&l, false, false, Some("negative_price_protection")).await;
+        l.spur.take();
+        l.spur.fail.lock().expect("Sperre").clear();
+        let c = dv(&l, true, true, None).await;
+        assert_eq!(punkte(&l), vec![p("wMaxLimPct", 80.0), p("inOutWRteRvrtTms", 0.0), p("wMaxLimEna", 0.0)], "{bricht}");
+        assert_eq!(c["_dvSeqSaved"], json!({}), "{bricht}");
+    }
+}
+
+/// Lesefehler mitten im Vorab-Lesen: nichts schreiben, keine halbe Sicherung.
+#[tokio::test]
+async fn lesefehler_beim_sichern_mit_ablaufzeit() {
+    let l = lauf("ablauf-lesefehler", ablauf_cfg()).await;
+    l.leser.set(40260, &[0]);
+    let c = dv(&l, false, false, Some("negative_price_protection")).await;
+    assert_eq!(punkte(&l), vec![]);
+    assert_eq!(c["_dvSeqSaved"], json!({}));
+}
+
+/// Sicherung aus der Vorversion (ohne Ablaufzeit): Freigabe lässt das Register in Ruhe, das Nachschreiben sichert es erst.
+#[tokio::test]
+async fn alte_sicherung_ohne_ablaufzeit() {
+    for freigeben in [true, false] {
+        let l = lauf(if freigeben { "alt-frei" } else { "alt-neu" }, ablauf_cfg()).await;
+        l.leser.set(40260, &[if freigeben { 0 } else { 300 }]);
+        {
+            let mut st = l.kern.st.lock().await;
+            st.ctrl["_lastDvFeedIn"] = json!(false);
+            st.ctrl["_dvSeqSaved"] = json!({"wMaxLimPct": 80});
+        }
+        if freigeben {
+            let c = dv(&l, true, true, None).await;
+            assert_eq!(punkte(&l), vec![p("wMaxLimPct", 80.0), p("wMaxLimEna", 0.0)]);
+            assert_eq!(c["_dvSeqSaved"], json!({}));
+        } else {
+            let c = dv(&l, false, false, Some("negative_price_protection")).await;
+            assert_eq!(punkte(&l), vec![p("inOutWRteRvrtTms", 300.0), p("wMaxLimPct", 0.0), p("wMaxLimEna", 1.0)]);
+            assert_eq!(c["_dvSeqSaved"]["wMaxLimPct"], 80, "Kundenwert bleibt");
+        }
+    }
+}
+
+/// Das Tagesbudget hält weder das Sperren noch das Nachschreiben auf; die Freigabe bleibt gebremst.
+#[tokio::test]
+async fn erschoepftes_budget_haelt_das_nachschreiben_nicht_auf() {
+    let l = lauf("ablauf-budget", ablauf_cfg()).await;
+    l.leser.set(40260, &[300]);
+    l.leser.set(40242, &[8000]);
+    {
+        let mut st = l.kern.st.lock().await;
+        st.ctrl["_dvSeqWriteDay"] = json!({"key": "Tue Dec 08 2026", "count": 20});
+    }
+    dv(&l, false, false, Some("negative_price_protection")).await;
+    assert_eq!(punkte(&l).len(), 3);
+    l.clock.advance(121_000);
+    dv(&l, false, false, Some("negative_price_protection")).await;
+    assert_eq!(punkte(&l).len(), 3);
+    let c = dv(&l, true, false, None).await;
+    assert_eq!(punkte(&l), vec![]);
+    assert_eq!(c["dvControl"]["feedExcessDcPv"]["budgetHold"], true);
+}
