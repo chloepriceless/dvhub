@@ -25,7 +25,7 @@ verweist hierher.
 
 ### EOS „Akku halten“
 - Der Puffer ist ab Werk kleiner: Beim Halten trägt der Akku nur noch 50 W der Last statt 300 W. Eigene Werte bleiben.
-  Wo Laden aus dem Netz gesperrt ist (Sungrow), bleibt der Sicherheitsabstand ohne eigenen Wert bei 300 W.
+  Bei Sungrow mit gesperrtem Netzladen bleibt der Sicherheitsabstand für alle anderen Sollwerte ohne eigenen Wert bei 300 W.
 - Ist der Akku voll und die Einspeisung gesperrt (zum Beispiel bei negativen Preisen), lässt DVhub der PV mindestens 100 W
   Platz. Bisher konnte sie gedrosselt bleiben, obwohl das Haus sie gebraucht hätte.
 
