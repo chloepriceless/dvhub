@@ -360,7 +360,10 @@ async fn eos_akku_halten_mit_den_ausgelieferten_vorgaben() {
     assert_eq!(sources(&l), vec![(1950.0, "eos_grid_hold".into())]);
     let liste: serde_json::Value = serde_json::from_str(include_str!("../../dvhub-api/data/config-definition.json")).expect("Liste");
     let text = liste.to_string();
-    assert!(text.contains("\"eosGridHoldMarginW\":50") && !text.contains("\"eosGridHoldMarginW\":300"), "Oberfläche zeigt eine andere Vorgabe");
+    assert!(
+        text.contains("\"eosGridHoldMarginW\":50") && !text.contains("\"eosGridHoldMarginW\":300"),
+        "Oberfläche zeigt eine andere Vorgabe"
+    );
 }
 
 /// Derselbe Fall als Regelkreis: Aus der Drosselung (0 W) arbeitet sich die PV wieder hoch, bis sie die Last trägt.
