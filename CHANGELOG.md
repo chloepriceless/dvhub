@@ -20,6 +20,7 @@ verweist hierher.
 - **Fehlende Einstrahlung zählt nicht mehr als Nacht.** DVhub behält die letzten Werte. Gibt es für eine Stunde keine, endet die Prognose dort
   und DVhub vermerkt es im Protokoll.
 - **Wetter über MQTT ergab mit pvlib fast keine PV.** DVhub leitet Direkt- und Streulicht jetzt aus der Gesamtstrahlung ab.
+- **Die Werte von pvnode lagen eine Viertelstunde zu spät.** pvnode stempelt eine Viertelstunde mit ihrem Ende.
 - Das gespeicherte Wetter wird beim ersten Start einmal umgestellt, es geht nichts verloren. Gelernte Werte der Abregelung rechnet DVhub danach
   von selbst neu.
 - **Liefert ein Prognose-Anbieter nur noch Stundenwerte**, bleiben keine alten Viertelstunden mehr dazwischen stehen.

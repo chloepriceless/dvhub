@@ -550,3 +550,12 @@ fn weather4lox_strahlung_gehoert_zur_stunde_davor() {
     assert_eq!((rows[0]["ts_utc"].as_str(), rows[0]["ghi_wm2"].as_f64()), (Some("2027-01-15T10:00:00.000Z"), Some(300.0)));
     assert_eq!((rows[0]["temperature_c"].as_f64(), rows[1]["ghi_wm2"].as_f64()), (Some(1.0), None));
 }
+
+/// pvnode stempelt eine Viertelstunde mit ihrem Ende.
+#[test]
+fn zeitstempel_von_pvnode() {
+    let slots = dvhub_forecast::pvnode_client::extract_values(
+        &serde_json::json!({ "timezone": "UTC", "values": [{ "timestamp": "2027-01-15T10:15:00", "pv_power": 500 }] }),
+    );
+    assert_eq!(slots[0]["ts_utc"], "2027-01-15T10:00:00.000Z");
+}
