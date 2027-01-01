@@ -385,14 +385,17 @@ async fn mqtt_unveraenderte_prognose_wird_nicht_neu_geschrieben() {
     let date = (NOW as f64 / 1000.0 - dvhub_forecast::mqtt_weather::LOXONE_EPOCH_OFFSET_S).to_string();
     w.ingest(Some("weather4lox/hfc1_date"), Some(&json!(date)));
     w.ingest(Some("weather4lox/hfc1_sr"), Some(&json!("300")));
+    let next = (date.parse::<f64>().unwrap() + 3600.0).to_string();
+    w.ingest(Some("weather4lox/hfc2_date"), Some(&json!(next)));
+    w.ingest(Some("weather4lox/hfc2_sr"), Some(&json!("300")));
     w.flush().await;
-    assert_eq!(rec.weather.load(Ordering::SeqCst), 1);
+    assert_eq!(rec.weather.load(Ordering::SeqCst), 2);
     clock.fetch_add(60_000, Ordering::SeqCst);
     w.flush().await;
-    assert_eq!(rec.weather.load(Ordering::SeqCst), 1, "gleiche Zeile erneut geschrieben");
-    w.ingest(Some("weather4lox/hfc1_sr"), Some(&json!("310")));
+    assert_eq!(rec.weather.load(Ordering::SeqCst), 2, "gleiche Zeile erneut geschrieben");
+    w.ingest(Some("weather4lox/hfc2_sr"), Some(&json!("310")));
     w.flush().await;
-    assert_eq!(rec.weather.load(Ordering::SeqCst), 2, "geänderte Zeile muss geschrieben werden");
+    assert_eq!(rec.weather.load(Ordering::SeqCst), 4, "geänderte Zeile muss geschrieben werden");
 }
 
 /// P2 „Puffer wächst unbegrenzt“.

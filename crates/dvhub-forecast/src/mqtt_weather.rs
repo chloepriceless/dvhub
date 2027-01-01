@@ -84,16 +84,26 @@ fn or_null(v: Option<&Value>) -> Value {
 pub fn build_weather4lox_rows(raw: Option<&Value>, provider: &str, max_slots: u32) -> Vec<Value> {
     let mut rows = Vec::new();
     let Some(raw) = raw.filter(|r| r.is_object()) else { return rows };
+    // `sr` ist das Mittel der Stunde bis `date` (Visual Crossing, der einzige Dienst des Plugins mit Strahlung in der
+    // Stundenprognose). Die Zeile ab `ts` bekommt deshalb den Wert der folgenden Stunde. Definition:
+    // https://www.visualcrossing.com/resources/documentation/weather-data/weather-data-documentation/
+    let means: std::collections::BTreeMap<i64, f64> = (1..=max_slots)
+        .filter_map(|n| {
+            let ts = loxone_epoch_to_unix_ms(raw.get(format!("hfc{n}_date")));
+            let sr = js::number(raw.get(format!("hfc{n}_sr")).filter(|v| !v.is_null()));
+            (ts.is_finite() && sr >= 0.0).then_some((ts as i64, sr))
+        })
+        .collect();
     for n in 1..=max_slots {
         let f = |k: &str| raw.get(format!("hfc{n}_{k}")).filter(|v| !v.is_null());
-        let (Some(date), Some(sr)) = (f("date"), f("sr")) else { continue };
+        let (Some(date), Some(_)) = (f("date"), f("sr")) else { continue };
         // Weather4Lox: `-9999` heißt „kein Wert“, der Wind kommt in km/h.
-        let sr = if js::number(Some(sr)) < 0.0 { Value::Null } else { sr.clone() };
         let wind = f("ws").map(|v| js::number(Some(v))).filter(|w| *w >= 0.0).map_or(Value::Null, |w| js::jnum(w / 3.6));
         let ts = loxone_epoch_to_unix_ms(Some(date));
         if !ts.is_finite() {
             continue;
         }
+        let sr = means.get(&(ts as i64 + 3_600_000)).map_or(Value::Null, |v| js::jnum(*v));
         rows.push(json!({
             "provider": provider,
             "ts_utc": js::iso(ts as i64),
