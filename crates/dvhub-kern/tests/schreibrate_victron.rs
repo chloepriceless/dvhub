@@ -150,7 +150,7 @@ async fn normaler_sollwert() {
     }
 }
 
-/// EOS „Akku halten“ (Sollwert = Netto-Last − 300 W): folgt der Last.
+/// EOS „Akku halten“ (Sollwert = Netto-Last − 50 W): folgt der Last.
 #[tokio::test]
 async fn eos_akku_halten() {
     let mut c = cfg();

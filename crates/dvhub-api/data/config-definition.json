@@ -4039,11 +4039,11 @@
         "path": "optimizer.eosGridHoldMarginW",
         "label": "Akku halten: Puffer (W)",
         "type": "number",
-        "default": 300,
+        "default": 50,
         "min": 0,
         "max": 3000,
         "step": 50,
-        "help": "So viel der Hauslast deckt der Akku beim Halten trotzdem. Der Puffer verhindert, dass der Akku bei einem Lastsprung kurz aus dem Netz lädt. Standard: 300 W."
+        "help": "So viel der Hauslast deckt der Akku beim Halten trotzdem. Der Puffer verhindert, dass der Akku bei einem Lastsprung kurz aus dem Netz lädt. Ist der Akku voll und die Einspeisung gesperrt, sind es mindestens 100 W, damit die PV nicht gedrosselt bleibt. Standard: 50 W."
       },
       {
         "section": "schedule",
@@ -7025,7 +7025,7 @@
         "eosFallbackSma": true,
         "gridStorageOnly": false,
         "gridStorageStandbyW": 0,
-        "eosGridHoldMarginW": 300,
+        "eosGridHoldMarginW": 50,
         "eosGridHoldEvMarginW": 1000,
         "capLoadHeadroomW": 5000
       },
