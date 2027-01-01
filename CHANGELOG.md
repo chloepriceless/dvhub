@@ -14,6 +14,10 @@ verweist hierher.
 - **GoodWe ET/EH/BT/BH: Die Akku-Steuerung ist jetzt ab Werk aus.** Wer sie nutzt, schaltet sie unter „GoodWe-Akkusteuerung“ wieder ein. Vorher
   die Anleitung lesen (docs/hersteller/goodwe-et.md): Auf manchen Firmwareständen bleibt die Anlage stehen, wenn DVhub nicht läuft.
 
+### Abregelung
+- Fronius: Das Zwangsladen beim Abregeln bekommt eine Ablaufzeit von 5 min im Gerät und wird alle 2 min erneuert. Fällt DVhub aus, endet es von selbst.
+  Nimmt der Wechselrichter die Ablaufzeit nicht an, meldet DVhub das.
+
 ### Akku-Steuerung
 - GoodWe: DVhub frischt Befehle alle 10 s auf und holt einen stehen gebliebenen Wechselrichter mit „Auto“ zurück. Vor dem Steuern liest DVhub
   den geräteeigenen Rückfall (47505) und steuert nicht, wenn das Gerät dann abschalten würde.

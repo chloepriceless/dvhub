@@ -852,6 +852,9 @@ impl Kern {
     /// Node `applyDvVictronControl(feedIn, {explicit, reason})`.
     pub async fn apply_dv_victron_control(&self, st: &mut KernState, cfg: &Value, feed_in: bool, explicit: bool, reason: Option<&str>) {
         let Some(dc) = cfg.get("dvControl").filter(|d| truthy(Some(d))) else { return };
+        if !feed_in && !explicit {
+            self.dv_refresh_block(st, cfg, dc, reason).await;
+        }
         if !self.dv_apply_allowed(st, cfg, dc, feed_in, explicit, reason) {
             return;
         }
@@ -904,6 +907,59 @@ impl Kern {
 
         self.dv_record_result(st, feed_in, reason, &results, all_ok);
         self.dv_record_direct_writes(st, cfg, dc, reason, &results, direct_vals);
+    }
+
+    /// Sperre mit Ablaufzeit im Gerät (Profil `refreshEveryMs`, Rust-Zusatz): die eigene Sperr-Folge rechtzeitig erneut
+    /// schreiben, solange sie gilt. Nimmt das Gerät die Ablaufzeit (Schritt mit `confirm`) nicht an, sagt DVhub das und
+    /// schreibt nicht weiter nach. Zählt nicht gegen das Tagesbudget.
+    async fn dv_refresh_block(&self, st: &mut KernState, cfg: &Value, dc: &Value, reason: Option<&str>) {
+        const WARN: &str = "dv_block_without_deadline";
+        if st.paused() || !truthy(dc.get("enabled")) || !self.dv_write_unneeded(st, false, false) {
+            return;
+        }
+        let Some(pc) = dc.get("feedExcessDcPv").filter(|p| truthy(p.get("enabled"))) else { return };
+        let every = get_num(pc.get("refreshEveryMs"));
+        let Some(steps) = pc.get("sequence").and_then(|s| s.get("0")).and_then(Value::as_array).cloned() else { return };
+        // Nur die eigene Sperre; während der Null-Einspeise-Regler regelt, gehört die Rate ihm.
+        let own = steps.iter().any(|s| is_true(s.get("saveBefore")) && Self::saved_get(st, &Self::seq_point(s)).is_some());
+        let capped = st.ctrl.get("_zfi").is_some_and(|z| truthy(z.get("capActive")));
+        if every.is_nan() || every <= 0.0 || !own || capped || self.mono_since_ms(st, "refresh:feedExcessDcPv").is_some_and(|ms| ms < every)
+        {
+            return;
+        }
+        if self.write_config_unsafe(st, cfg, reason, false) {
+            return;
+        }
+        let run = self.admit_inverter_run(st, None);
+        let gate = SeqGate { action: Action::ProtectiveLimit, source: reason.unwrap_or("dv_control").into(), loop_: Loop::Eval, run };
+        let opts = SeqOpts { require_persist: true, stop_on_halt: true, ..SeqOpts::default() };
+        let mono = self.ctx.clock.mono();
+        st.dv_mono.insert("refresh:feedExcessDcPv".into(), mono);
+        if let Err(e) = self.run_dv_control_sequence(st, cfg, &steps, opts, &gate).await {
+            self.log("dv_block_refresh_failed", json!({"error": e.message}), Severity::Warn);
+            return;
+        }
+        for step in steps.iter().filter(|s| is_true(s.get("confirm"))) {
+            let want = get_num(step.get("value"));
+            let have = match Self::seq_pconf(cfg, &Self::seq_point(step)) {
+                Ok(p) => match seq_read_req(&p, words_of(&p)) {
+                    Some(req) => self.reader().read(req).await.ok().and_then(|r| decode(&r, &p).ok()),
+                    None => None,
+                },
+                Err(_) => None,
+            };
+            if have == Some(want) {
+                self.ctx.state.clear_warning(WARN);
+            } else {
+                self.ctx.state.warn(
+                    WARN,
+                    "Der Wechselrichter nimmt keine Ablaufzeit an: Fällt DVhub während der Abregelung aus, bleibt der Akku auf Laden.",
+                    true,
+                );
+                // Nicht weiter nachschreiben (erst bei der nächsten Sperre wieder).
+                st.dv_mono.insert("refresh:feedExcessDcPv".into(), mono + std::time::Duration::from_secs(24 * 3600));
+            }
+        }
     }
 
     /// Darf dieser Aufruf schreiben? Nein bei unsicherer Konfiguration, im Not-Halt ohne erlaubten Grund (einmal
@@ -990,6 +1046,10 @@ impl Kern {
             };
             match r {
                 Ok(skipped) => {
+                    if !feed_in {
+                        let mono = self.ctx.clock.mono();
+                        st.dv_mono.insert("refresh:feedExcessDcPv".into(), mono);
+                    }
                     if skipped {
                         results.insert("feedExcessDcPv".into(), json!({"ok": true, "value": n(val), "skipped": "no_own_block"}));
                     } else {
