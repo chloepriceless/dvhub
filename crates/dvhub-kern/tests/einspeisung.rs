@@ -484,3 +484,32 @@ async fn ohne_gespeicherte_kundenwerte_keine_sperre() {
     assert_eq!(l.spur.take(), vec![]);
     assert_eq!(c["_dvSeqSaved"], json!({}));
 }
+
+/// Sperre mit Ablaufzeit im Gerät (Fronius): erneuert vor Ablauf, ohne Annahme durch das Gerät gemeldet und nicht weiter.
+#[tokio::test]
+async fn sperre_mit_ablaufzeit_wird_erneuert() {
+    for nimmt_an in [true, false] {
+        let mut cfg = seq_cfg();
+        cfg["controlWrite"]["inOutWRteRvrtTms"] = json!({"enabled": true, "address": 40260});
+        cfg["dvControl"]["feedExcessDcPv"]["refreshEveryMs"] = json!(120_000);
+        cfg["dvControl"]["feedExcessDcPv"]["sequence"]["0"] = json!([
+            {"point": "inOutWRteRvrtTms", "value": 300, "saveBefore": true, "optional": true, "confirm": true},
+            {"point": "wMaxLimPct", "value": 0, "saveBefore": true}
+        ]);
+        let l = lauf(if nimmt_an { "ablauf" } else { "ohne-ablauf" }, cfg).await;
+        l.leser.set(40260, &[if nimmt_an { 300 } else { 0 }]);
+        l.leser.set(40242, &[8000]);
+        dv(&l, false, false, Some("negative_price_protection")).await;
+        assert_eq!(l.spur.take().len(), 2);
+        l.clock.advance(60_000);
+        dv(&l, false, false, Some("negative_price_protection")).await;
+        assert!(l.spur.take().is_empty(), "noch nicht fällig");
+        l.clock.advance(61_000);
+        dv(&l, false, false, Some("negative_price_protection")).await;
+        let ops: Vec<String> = l.spur.take().into_iter().map(|o| o.0).collect();
+        assert_eq!(ops, vec!["inOutWRteRvrtTms", "wMaxLimPct"]);
+        l.clock.advance(121_000);
+        dv(&l, false, false, Some("negative_price_protection")).await;
+        assert_eq!(l.spur.take().len(), if nimmt_an { 2 } else { 0 });
+    }
+}

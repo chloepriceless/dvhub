@@ -2,14 +2,14 @@
   "_doc": "sha256 aller je ausgelieferten Versionen jedes Herstellerprofils. Genutzt von scripts/reconcile-vendor-profiles.mjs: aktives Profil mit bekanntem Hash = unverändert → beim Update überschrieben; unbekannter Hash = Operator-Edit → neue Version als .dist. Regenerieren mit scripts/gen-vendor-profile-hashes.mjs.",
   "profiles": {
     "alphaess-smile.json": [
+      "eb7ad4cdd9513222ec2eba570f82176399049327b1b3da0b5e637c706b85df90",
+      "44b9049198a567113a0b82b024fcaca8e80f08459504c2b0a0a30c3b6182962a",
       "8f9ff5f657d6306585c2b79d970b2a9ced85eb0a076bd694aa0372a0b909e462",
       "c4b5a5bcbed364f76aa105c7afc0171f3f72b6dda6a65495c10b61f3821a85b0",
       "ea14c1940a5b3d807d8550b6fee6632faccf2f124d101c82d53de817e03851c3",
       "e3446bb7f73a79c3d6ee146b0c62c87254b46c960caac82b08ff493dd3f71ada",
       "a047e4be49651badaf12d67e2d26aaed7bdaa031b20aadc8c7382ac2f8583aa3",
-      "7837ca260171f8965d31ccaac164204466931b2bb647e295ce9812a7a8eddfaf",
-      "44b9049198a567113a0b82b024fcaca8e80f08459504c2b0a0a30c3b6182962a",
-      "eb7ad4cdd9513222ec2eba570f82176399049327b1b3da0b5e637c706b85df90"
+      "7837ca260171f8965d31ccaac164204466931b2bb647e295ce9812a7a8eddfaf"
     ],
     "bridge-mqtt.json": [
       "cfc01838c157926203cdf11ac7a7f7b6b7290964a0509a5180780d34cc7139d1",
@@ -72,9 +72,11 @@
       "f6a2b6a4be777ffac20f637c06ee77a1580fbceb8429638295c5154b2e4d1d1e",
       "5a83d3c250562af2c1a5ab70711b83f4fe849b0f87e5b7543ec3c0a811375518",
       "2e3d777202c22a233b0fe6ca8a68652948b0bdb887fccdb05f6f1c81c78cdb27",
-      "1471d1801c4b6a57554caee55945779d56ed07045abaa3a33ff04264ccc3da92"
+      "1471d1801c4b6a57554caee55945779d56ed07045abaa3a33ff04264ccc3da92",
+      "ead95cfe3b0b93d59258bffe0bc2c63b44dc6c185dc5d06a9401364871dc2d78"
     ],
     "goodwe-et.json": [
+      "f04d6bdba652dfec74d6b873d9497ed7a9972454335f631d7d33b4a7516d95ab",
       "b977d4786b39f85ea1cb4a9d6e12cbd16064a74dea514c86c9ac0b85887b7e74",
       "8fad6fbbdad7485105eee9ea3f8bb72a76a55be94b199c8219a74f29c89a10b5",
       "ca5038ade97235ad47b98d8e29f832b3d4d649ab87abbf1ab92bfebf3f471f94",
@@ -90,13 +92,13 @@
       "ab4ac3b836fe727946592922755197051491c7cfb37313ca77c74f7004dddb17"
     ],
     "huawei-sun2000.json": [
+      "5701514d72ae5730d1ab958f58ec26a93ce31e72fcba3dc70b2e7aa4675064dc",
       "764d31bd6f9f289d02eb2e955a7f9edbed7fab3fae6379105a465d6af5364f81",
       "c0390568302392355acb23b0f9191e7f17cd7dc279c56dbb181380b2a6ff0d83",
       "912517f2d0053a954fb7f59e6eeb69869d97a4d28bc755fc27abfbd4c106d8e2",
       "12a39be41a9a2a13f69f18bbfeb129b6e1fe4a4ec97b4f481e074a0a03011785",
       "c776e5821d06021c66799434aae30e013c6f01012842a41c1500e98e401cf471",
-      "c6f4e18653c41758b772dacc80c9ae57f8a27c61d63dc661e1b74d4a2f851183",
-      "5701514d72ae5730d1ab958f58ec26a93ce31e72fcba3dc70b2e7aa4675064dc"
+      "c6f4e18653c41758b772dacc80c9ae57f8a27c61d63dc661e1b74d4a2f851183"
     ],
     "kostal-plenticore.json": [
       "aac4394e69915159fae37d9c76bfac098ceba2381d5bf2af7011de9532a1e179",

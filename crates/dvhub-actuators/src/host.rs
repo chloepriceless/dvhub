@@ -82,6 +82,8 @@ pub trait HostEnv: Send + Sync {
         crate::battery_core::GridGuard::default()
     }
     fn push_log(&self, event: &str, data: Value, level: Lv);
+    /// Systemhinweis setzen (`Some`) oder entfernen.
+    fn warning(&self, _id: &str, _message: Option<&str>) {}
     /// Gerät nicht (sicher) erkannt → Fehlertext, dann schreibt kein Aktuator.
     fn device_gate(&self) -> Option<String> {
         None
@@ -351,6 +353,9 @@ impl CoreDeps for InstDeps {
     }
     fn push_log(&self, event: &str, data: Value, level: Lv) {
         self.env.push_log(event, data, level);
+    }
+    fn warning(&self, id: &str, message: Option<&str>) {
+        self.env.warning(id, message);
     }
     async fn read(&self, fc: Value, address: Value, count: Value, unit_id: Value) -> JsResult<Value> {
         let unit = match unit_id {
@@ -843,11 +848,24 @@ impl BatteryActuatorHost {
     pub async fn tick_all(&self) {
         self.ensure_instances();
         if self.env.halted() {
-            // Im Not-Halt schreibt niemand; eine Rückgabe ohne Bestätigung wird nur gelesen und gemeldet (LG ESS).
+            // Im Not-Halt schreibt niemand; eine Rückgabe ohne Bestätigung wird nur gelesen und gemeldet (LG ESS). Ausnahme: ein
+            // Gerät mit Frist je Write (GoodWe ET) bekommt weiter „Auto“, sonst bliebe die Anlage stehen.
+            let gate_err = self.env.device_gate();
             let insts: Vec<Arc<Inst>> = self.map().values().cloned().collect();
             for inst in insts {
                 let _g = inst.chain.lock().await;
-                inst.act().follow_up().await;
+                let act = inst.act();
+                act.follow_up().await;
+                if gate_err.is_none()
+                    && let Act::Reg(r) = &*act
+                    && r.watch_due()
+                {
+                    self.env.release_begin(&inst.device, true);
+                    inst.s().releasing = Some(Releasing { in_halt: true });
+                    r.halt_watch().await;
+                    inst.s().releasing = None;
+                    self.env.release_end(&inst.device);
+                }
             }
             self.publish();
             return;
@@ -1483,6 +1501,12 @@ impl HostEnv for CtxEnv {
             _ => Severity::Info,
         };
         self.ctx.events.push(event, data, sev);
+    }
+    fn warning(&self, id: &str, message: Option<&str>) {
+        match message {
+            Some(m) => self.ctx.state.warn(id, m, true),
+            None => self.ctx.state.clear_warning(id),
+        }
     }
     fn device_gate(&self) -> Option<String> {
         self.ctx.ports.control_state.get().device_gate(&self.cfg())

@@ -107,6 +107,7 @@ impl Sim {
             "optimizer": {"maxChargeW": 8000, "maxDischargeW": 8000, "hardFloorSocPct": 10},
             "controlWrite": {"gridSetpointW": {"enabled": true, "emulate": emulate, loop_key: opts}},
             "foxess": {"controlEnabled": true, "alleinigerSteuerer": true},
+            "goodwe": {"controlEnabled": true},
         });
         let s = Arc::new(Self {
             cfg: Mutex::new(cfg),
@@ -173,6 +174,16 @@ impl Sim {
     }
     pub fn store(&self) -> Value {
         self.st.lock().unwrap().store.clone()
+    }
+    pub fn halted(&self) -> bool {
+        self.st.lock().unwrap().halted
+    }
+    /// GoodWe-Schalter.
+    pub fn set_switch(&self, on: bool) {
+        self.cfg.lock().unwrap()["goodwe"]["controlEnabled"] = on.into();
+    }
+    pub fn set_opts(&self, o: Value) {
+        self.cfg.lock().unwrap()["controlWrite"]["gridSetpointW"]["batteryActuator"] = o;
     }
     pub fn set_halted(&self, h: bool) {
         self.st.lock().unwrap().halted = h;

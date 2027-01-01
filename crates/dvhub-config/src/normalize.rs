@@ -457,6 +457,14 @@ pub fn apply_manufacturer_profile(persisted: &Value, profile: &Value, now_ms: i6
     {
         g.insert("enabled".into(), Value::Bool(false));
     }
+    // GoodWe (Rust-Zusatz): dasselbe mit einem Schalter. Der Aktuator bleibt trotzdem angelegt (Rückgabe, Frist je Write).
+    let goodwe_on = prop(persisted.get("goodwe"), "controlEnabled") == Some(&Value::Bool(true));
+    if !goodwe_on
+        && let Some(g) = e.get_mut("controlWrite").and_then(|c| c.get_mut("gridSetpointW")).and_then(Value::as_object_mut)
+        && g.get("emulate").and_then(Value::as_str) == Some("goodwe-et")
+    {
+        g.insert("enabled".into(), Value::Bool(false));
+    }
     // identify (Sungrow, T-0422): Geräteerkennung und Schreib-Tor gehören zum Profil – ein Profil ohne den
     // Block hat auch keinen (kein Rest aus config.json).
     match profile.get("identify") {

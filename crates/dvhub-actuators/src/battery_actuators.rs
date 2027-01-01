@@ -66,6 +66,12 @@ pub fn configured_battery_actuators(cfg: &Value) -> Vec<String> {
             out.push(e.to_string());
         }
     }
+    // GoodWe (Rust-Zusatz): Der Aktuator bleibt auch bei ausgeschalteter Steuerung da. Er gibt eigene Vorgaben zurück und holt
+    // ein Gerät aus dem Rückfall nach Fristablauf ([`Vendor::watchdog`]); dafür reicht es nicht, ihn nur bei „enabled“ anzulegen.
+    if path(cfg, "controlWrite.gridSetpointW.emulate").and_then(Value::as_str) == Some("goodwe-et") && !out.iter().any(|x| x == "goodwe-et")
+    {
+        out.push("goodwe-et".into());
+    }
     out.sort();
     out
 }
@@ -160,6 +166,16 @@ pub fn feed_in_blocked_now(ctrl: &Value) -> bool {
 
 // ------------------------------------------------------------------------------------------- Regler (Hersteller) --
 
+/// Geräte, bei denen jeder Write eine Frist startet: Ohne neuen Write fällt das Gerät in einen Zustand, in dem es steht
+/// (GoodWe ET, [`Vendor::lapsed`]).
+#[derive(Debug, Clone, Copy)]
+pub struct Watchdog {
+    /// So alt darf der letzte Write höchstens werden.
+    pub refresh_ms: f64,
+    /// So oft liest DVhub, solange es noch keinen Rückfall gesehen hat.
+    pub poll_ms: f64,
+}
+
 /// Einordnung des Gerätezustands.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Class {
@@ -236,7 +252,19 @@ pub trait Vendor: Send + Sync {
     fn persists(&self) -> bool {
         true
     }
-    /// Rust-Zusatz (nur FoxESS): Betreiber-Schalter, die **alle** ein echtes JSON-`true` haben müssen, sonst regelt der Aktuator nicht.
+    /// Rust-Zusatz (GoodWe): Frist je Write.
+    fn watchdog(&self) -> Option<Watchdog> {
+        None
+    }
+    /// Das Gerät steht im Rückfallzustand nach abgelaufener Frist.
+    fn lapsed(&self, _dev: &Value) -> bool {
+        false
+    }
+    /// Den Ruhezustand des Geräts neu schreiben (GoodWe: „Auto“).
+    async fn write_idle(&self, _io: &RegIo) -> JsResult<()> {
+        Ok(())
+    }
+    /// Rust-Zusatz (FoxESS, GoodWe): Betreiber-Schalter, die **alle** ein echtes JSON-`true` haben müssen, sonst regelt der Aktuator nicht.
     fn enable_switches(&self) -> &'static [&'static str] {
         &[]
     }
@@ -375,6 +403,13 @@ struct St {
     released_at: Value,
     restored_after_restart: bool,
     bounds: Bounds,
+    /// Frist-Geräte: DVhub hat hier schon einmal gesteuert (Ablage vorhanden).
+    wrote: bool,
+    /// Frist-Geräte: Das Gerät ist in diesem Lauf in den Rückfall gegangen, DVhub frischt seither auch die Ruhe auf.
+    armed: bool,
+    watch_mono: Option<f64>,
+    /// Letzter gemeldeter Befund von `check_device`.
+    checked: Option<String>,
 }
 
 /// `createRegulatedBatteryActuator(deps, vendor)`.
@@ -426,6 +461,10 @@ impl RegulatedActuator {
             released_at: Value::Null,
             restored_after_restart: owned,
             bounds: Bounds::default(),
+            wrote: !persisted.is_null(),
+            armed: false,
+            watch_mono: None,
+            checked: None,
         };
         if owned {
             deps.push_log(
@@ -555,7 +594,7 @@ impl RegulatedActuator {
 
     async fn decide(&self, cfg: &Value, opts: &Value) -> Value {
         let t = self.mono();
-        if self.vendor.enable_switches().iter().any(|sw| path(cfg, sw) != Some(&Value::Bool(true))) {
+        if self.disabled(cfg) {
             return obj([("mode", "self".into()), ("reason", "control_disabled".into())]);
         }
         let (sp, mono_at, ngc, rff) = {
@@ -702,6 +741,7 @@ impl RegulatedActuator {
                 s.error = None;
                 s.released_at = num(now);
                 s.restored_after_restart = false;
+                s.watch_mono = Some(self.mono());
             }
             self.save();
             self.push_log("battery_actuator_release", obj([("actuator", self.name().into()), ("reason", reason.into())]), Lv::Omit);
@@ -729,6 +769,95 @@ impl RegulatedActuator {
 
     fn read_error(&self, e: &JsError) -> Value {
         obj([("ok", false.into()), ("readError", true.into()), ("error", format!("{}_read_error: {}", self.name(), e.message).into())])
+    }
+
+    fn switches_on(&self, cfg: &Value) -> bool {
+        self.vendor.enable_switches().iter().all(|sw| path(cfg, sw) == Some(&Value::Bool(true)))
+    }
+
+    /// Schalter aus – bei Frist-Geräten auch „Schreiben aus“ im Profil (ihr Aktuator bleibt dann trotzdem angelegt).
+    fn disabled(&self, cfg: &Value) -> bool {
+        !self.switches_on(cfg) || (self.vendor.watchdog().is_some() && !is_true(path(cfg, "controlWrite.gridSetpointW.enabled")))
+    }
+
+    /// Frist-Geräte: Ist ein Blick auf das Gerät fällig? Nur dort, wo DVhub schon gesteuert hat oder steuern darf. Solange DVhub
+    /// den Akku führt, frischt der Regelschritt auf; nur im Not-Halt (kein Regelschritt) schaut auch dann dieser Weg.
+    pub fn watch_due(&self) -> bool {
+        let Some(w) = self.vendor.watchdog() else { return false };
+        let cfg = self.deps.get_cfg();
+        let (halted, now) = (self.halted(), self.mono());
+        let s = self.s();
+        if !(s.wrote || self.switches_on(&cfg)) || (s.owned && !halted) {
+            return false;
+        }
+        let every = if s.armed { w.refresh_ms } else { w.poll_ms };
+        s.watch_mono.is_none_or(|t| now - t >= every)
+    }
+
+    /// Das Gerät ist in den Rückfall gegangen: ab jetzt auch die Ruhe auffrischen; einmal melden.
+    fn arm(&self) {
+        if !std::mem::replace(&mut self.s().armed, true) {
+            let name = self.name();
+            let text = format!(
+                "{name}: Der Wechselrichter ist nach Ablauf seiner Frist stehen geblieben. DVhub holt ihn mit „Auto“ zurück und frischt ab jetzt auf."
+            );
+            self.deps.warning(&format!("battery_actuator_{name}_watchdog"), Some(&text));
+            self.push_log("battery_actuator_watchdog_lapsed", obj([("actuator", name.into()), ("text", text.into())]), Lv::Warn);
+        }
+    }
+
+    /// Blick auf ein Frist-Gerät ohne Regelschritt (Aufrufer hält `op`): Rückfall beenden, und wenn das Gerät schon einmal
+    /// zurückgefallen ist, die Ruhe auffrischen. Fremde Betriebsarten bleiben unberührt. Im Not-Halt gehen die Writes als
+    /// Rücknahme durch das Tor: DVhub schreibt dann nur „Auto“, weil das Gerät sonst stehen bliebe.
+    async fn watch_locked(&self) {
+        if !self.watch_due() {
+            return;
+        }
+        self.s().watch_mono = Some(self.mono());
+        let dev = match self.vendor.read_device(&self.io).await {
+            Ok(d) => d,
+            Err(e) => return self.fail("watch", "battery_actuator_read_error", &e),
+        };
+        self.s().dev = dev.clone();
+        let lapsed = self.vendor.lapsed(&dev);
+        if lapsed {
+            self.arm();
+        }
+        let (owned, armed) = {
+            let s = self.s();
+            (s.owned, s.armed)
+        };
+        if owned {
+            // Nur im Not-Halt: Die Rücknahme war nicht angekommen und das Gerät ist inzwischen zurückgefallen.
+            if lapsed {
+                self.do_release("watchdog_lapsed").await;
+            }
+            return;
+        }
+        if !lapsed && !(armed && self.vendor.classify(&dev, false) == Class::Neutral) {
+            return;
+        }
+        let halted = self.halted();
+        self.io.restoring.store(halted, Ordering::SeqCst);
+        self.io.keepalive.store(!lapsed, Ordering::SeqCst);
+        let r = self.vendor.write_idle(&self.io).await;
+        self.io.restoring.store(false, Ordering::SeqCst);
+        self.io.keepalive.store(false, Ordering::SeqCst);
+        match r {
+            Ok(()) => {
+                self.count_write();
+                let mut s = self.s();
+                s.watch_mono = Some(self.mono());
+                s.error = None;
+            }
+            Err(e) => self.fail("watch", "battery_actuator_write_error", &e),
+        }
+    }
+
+    /// Wie [`Self::watch_locked`], für den Takt im Not-Halt.
+    pub async fn halt_watch(&self) {
+        let _g = self.op.lock().await;
+        self.watch_locked().await;
     }
 
     async fn step(&self, reason: &str) -> Value {
@@ -767,7 +896,8 @@ impl RegulatedActuator {
             Err(out) => return out,
         };
         let step_w = js_num(get(&opts, "stepW"));
-        let ka_ms = js_num(get(&opts, "keepaliveMs"));
+        // Frist-Geräte: fest, keine Einstellung darf das Auffrischen abschalten.
+        let ka_ms = self.vendor.watchdog().map_or_else(|| js_num(get(&opts, "keepaliveMs")), |w| w.refresh_ms);
         let (last_cmd, last_write) = {
             let s = self.s();
             (s.last_cmd.clone(), s.last_write_mono)
@@ -889,6 +1019,45 @@ impl RegulatedActuator {
         obj([("ok", false.into()), ("error", e.message.into())])
     }
 
+    /// `checkDevice` des Herstellers. `Err(out)`: `step` endet mit diesem Ergebnis (`deferred` = Gerät nicht unterstützt).
+    async fn check_supported(&self) -> Result<(), Value> {
+        let name = self.name();
+        let warning = format!("battery_actuator_{name}_not_supported");
+        let chk = match self.vendor.check_device(&self.io).await {
+            Err(e) => {
+                self.fail("check", "battery_actuator_read_error", &e);
+                return Err(self.read_error(&e));
+            }
+            Ok(None) => return Ok(()),
+            Ok(Some(c)) => c,
+        };
+        let text = get(&chk, "text").and_then(Value::as_str);
+        if crate::js::js_truthy(get(&chk, "ok")) {
+            self.deps.warning(&warning, None);
+            // Was das Gerät über sich sagt (GoodWe: 47505), einmal ins Protokoll.
+            if let Some(t) = text
+                && self.s().checked.replace(t.to_string()).as_deref() != Some(t)
+            {
+                self.push_log("battery_actuator_device", obj([("actuator", name.into()), ("text", t.into())]), Lv::Omit);
+            }
+            return Ok(());
+        }
+        let code =
+            get(&chk, "error").filter(|v| crate::js::js_truthy(Some(v))).map_or("device_not_supported".into(), |v| to_js_string(Some(v)));
+        let err = format!("{name}_{code}");
+        self.s().error = Some(err.clone());
+        self.s().checked = None;
+        if self.vendor.watchdog().is_some() {
+            self.deps.warning(&warning, text);
+        }
+        self.log_err(
+            format!("check:{err}"),
+            "battery_actuator_device_not_supported",
+            obj([("text", get(&chk, "text").cloned().unwrap_or(Value::Null))]),
+        );
+        Err(obj([("ok", false.into()), ("deferred", true.into()), ("error", err.into())]))
+    }
+
     /// Besitz prüfen und bei Bedarf übernehmen (Gerät lesen, Fremdsteuerung erkennen, Kundenwerte sichern).
     /// `Ok(entering)`: weiter mit dem Schreiben; `Err(out)`: `step` endet mit diesem Ergebnis.
     async fn enter_if_needed(&self, recheck: f64) -> Result<bool, Value> {
@@ -912,6 +1081,24 @@ impl RegulatedActuator {
                 s.dev = dev.clone();
                 s.last_check_mono = Some(m);
             }
+            // Rückfall nach Fristablauf (auch von DVhub selbst ausgelöst) ist keine fremde Steuerung: erst „Auto“, dann übernehmen.
+            if !owned && self.vendor.lapsed(&dev) {
+                self.arm();
+                let r: JsResult<Value> = async {
+                    self.vendor.write_idle(&self.io).await?;
+                    self.count_write();
+                    self.vendor.read_device(&self.io).await
+                }
+                .await;
+                dev = match r {
+                    Ok(d) => d,
+                    Err(e) => {
+                        self.fail("watch", "battery_actuator_write_error", &e);
+                        return Err(obj([("ok", false.into()), ("error", e.message.into())]));
+                    }
+                };
+                self.s().dev = dev.clone();
+            }
             let cls = self.vendor.classify(&dev, owned);
             if owned && cls != Class::Ours {
                 let r: JsResult<()> = async {
@@ -933,6 +1120,16 @@ impl RegulatedActuator {
                     return Err(obj([("ok", false.into()), ("deferred", true.into()), ("error", err.into())]));
                 }
             }
+            // Frist-Geräte: Der Rückfall-Wert kann sich ändern, während DVhub steuert.
+            if self.s().owned && self.vendor.watchdog().is_some() {
+                let chk = self.check_supported().await;
+                if let Err(out) = chk {
+                    if out.get("deferred").is_some() {
+                        self.do_release("device_not_supported").await;
+                    }
+                    return Err(out);
+                }
+            }
             if !self.s().owned {
                 if cls != Class::Neutral {
                     let err = format!("{name}_foreign_control");
@@ -951,26 +1148,7 @@ impl RegulatedActuator {
                     );
                     return Err(obj([("ok", false.into()), ("deferred", true.into()), ("error", err.into())]));
                 }
-                match self.vendor.check_device(&self.io).await {
-                    Err(e) => {
-                        self.fail("check", "battery_actuator_read_error", &e);
-                        return Err(self.read_error(&e));
-                    }
-                    Ok(Some(chk)) if !crate::js::js_truthy(get(&chk, "ok")) => {
-                        let code = get(&chk, "error")
-                            .filter(|v| crate::js::js_truthy(Some(v)))
-                            .map_or("device_not_supported".into(), |v| to_js_string(Some(v)));
-                        let err = format!("{name}_{code}");
-                        self.s().error = Some(err.clone());
-                        self.log_err(
-                            format!("check:{err}"),
-                            "battery_actuator_device_not_supported",
-                            obj([("text", get(&chk, "text").cloned().unwrap_or(Value::Null))]),
-                        );
-                        return Err(obj([("ok", false.into()), ("deferred", true.into()), ("error", err.into())]));
-                    }
-                    Ok(_) => {}
-                }
+                self.check_supported().await?;
                 let saved = match self.vendor.capture(&self.io, &dev).await {
                     Ok(s) => s,
                     Err(e) => {
@@ -982,6 +1160,7 @@ impl RegulatedActuator {
                     let mut s = self.s();
                     s.saved = saved;
                     s.owned = true;
+                    s.wrote = true;
                     s.recent.clear();
                 }
                 if !self.save() {
@@ -1039,7 +1218,8 @@ impl RegulatedActuator {
         }
         let o = self.opts();
         let m = self.mono();
-        let fresh = self.s().target.as_ref().is_some_and(|t| m - t.mono_at <= js_num(get(&o, "targetMaxAgeMs")));
+        let disabled = self.disabled(&self.deps.get_cfg());
+        let fresh = !disabled && self.s().target.as_ref().is_some_and(|t| m - t.mono_at <= js_num(get(&o, "targetMaxAgeMs")));
         if !fresh {
             let (owned, restart) = {
                 let mut s = self.s();
@@ -1047,14 +1227,26 @@ impl RegulatedActuator {
                 (s.owned, s.restored_after_restart)
             };
             if owned {
-                self.do_release(if restart { "restart" } else { "target_expired" }).await;
+                let reason = if disabled {
+                    "control_disabled"
+                } else if restart {
+                    "restart"
+                } else {
+                    "target_expired"
+                };
+                self.do_release(reason).await;
             }
+            self.watch_locked().await;
             return undef();
         }
-        if self.s().last_step_mono.is_some_and(|l| m - l < js_num(get(&o, "regulateEveryMs")) - 250.0) {
-            return undef();
+        let refresh = self.vendor.watchdog().is_some_and(|w| {
+            let s = self.s();
+            s.owned && s.last_write_mono.is_some_and(|l| m - l >= w.refresh_ms)
+        });
+        if refresh || self.s().last_step_mono.is_none_or(|l| m - l >= js_num(get(&o, "regulateEveryMs")) - 250.0) {
+            self.step("tick").await;
         }
-        self.step("tick").await;
+        self.watch_locked().await;
         undef()
     }
 
@@ -1077,7 +1269,7 @@ impl RegulatedActuator {
                     ("reason", reason.into()),
                     (
                         "text",
-                        format!("{name}: Verbindung geändert, während DVhub den Akku steuerte — am alten Gerät kann DVhubs Akku-Betrieb stehen bleiben (GoodWe/AlphaESS ohne Rückfall). Bitte dort prüfen.").into(),
+                        format!("{name}: Verbindung geändert, während DVhub den Akku steuerte — am alten Gerät kann DVhubs Akku-Betrieb stehen bleiben (GoodWe bleibt dann stehen, AlphaESS behält den Befehl). Bitte dort prüfen.").into(),
                     ),
                 ]),
                 Lv::Error,
@@ -1096,6 +1288,7 @@ impl RegulatedActuator {
     /// `status()`.
     pub fn status(&self) -> Value {
         let s = self.s();
+        let watchdog = self.vendor.watchdog().map(|_| s.armed);
         let target = s.target.as_ref().map_or(Value::Null, |t| {
             obj([
                 ("setpointW", num(t.setpoint_w)),
@@ -1104,7 +1297,7 @@ impl RegulatedActuator {
                 ("noGridCharge", t.no_grid_charge.into()),
             ])
         });
-        obj([
+        let mut out = obj([
             ("actuator", self.name().into()),
             ("owns", s.owned.into()),
             ("target", target),
@@ -1116,7 +1309,11 @@ impl RegulatedActuator {
             ("enteredAt", s.entered_at.clone()),
             ("releasedAt", s.released_at.clone()),
             ("saved", s.saved.clone()),
-        ])
+        ]);
+        if let (Some(a), Value::Object(m)) = (watchdog, &mut out) {
+            m.insert("watchdogLapsed".into(), a.into());
+        }
+        out
     }
 }
 

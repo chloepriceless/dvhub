@@ -13,6 +13,7 @@
           "foxessControl",
           "lgEssHttps",
           "smaControl",
+          "goodweControl",
           "batteryLimits",
           "setpointWatchdog",
           "pv",
@@ -1726,6 +1727,22 @@
         "label": "Zertifikat (SHA-256-Fingerabdruck)",
         "type": "text",
         "help": "Leer lassen: DVhub merkt sich beim ersten Kontakt das selbstsignierte Zertifikat des Geräts und nimmt danach nur noch dieses an (ein anderes Zertifikat bricht ab, bevor das Passwort hinausgeht). Nach einem Gerätetausch oder bei der Meldung „Zertifikat weicht ab“ hier den neuen Fingerabdruck aus der Meldung eintragen."
+      },
+      {
+        "section": "victron",
+        "group": "goodweControl",
+        "groupLabel": "GoodWe-Akkusteuerung (Beta)",
+        "groupDescription": "Ab Werk aus. Auf manchen GoodWe-Firmwareständen bleiben Akku und PV stehen, sobald rund 40 s kein Befehl mehr kommt; DVhub frischt darum laufend auf. Vor dem Einschalten die Anleitung lesen.",
+        "groupOrder": 15,
+        "visibleWhenPath": {
+          "path": "manufacturer",
+          "equals": "goodwe-et"
+        },
+        "path": "goodwe.controlEnabled",
+        "label": "Akku-Steuerung einschalten",
+        "type": "boolean",
+        "default": false,
+        "help": "Läuft DVhub nicht (Ausfall, Neustart, Update), kann die Anlage bei betroffener Firmware stehen bleiben, auch die PV."
       },
       {
         "section": "victron",
@@ -7199,6 +7216,7 @@
     }
   },
   "allowedConfigRoots": [
+    "goodwe",
     "manufacturer",
     "setupCompleted",
     "updateChannel",

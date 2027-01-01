@@ -2271,9 +2271,9 @@ impl Kern {
         self.retry_failed_rule_save(st);
         self.persist_own_setpoint(st);
 
-        // FoxESS (Rust-Zusatz): abgeschalteter Netz-Sollwert (Schalter aus) hat keinen „aktiven“ Wert mehr.
+        // FoxESS, GoodWe (Rust-Zusatz): abgeschalteter Netz-Sollwert (Schalter aus) hat keinen „aktiven“ Wert mehr.
         let gs = cfg_get(&cfg, &["controlWrite", "gridSetpointW"]);
-        if gs.and_then(|g| g.get("emulate")).and_then(Value::as_str) == Some("foxess-h1")
+        if matches!(gs.and_then(|g| g.get("emulate")).and_then(Value::as_str), Some("foxess-h1" | "goodwe-et"))
             && !is_true(gs.and_then(|g| g.get("enabled")))
             && st.schedule.get("active").and_then(|a| a.get("gridSetpointW")).is_some_and(|v| !v.is_null())
         {

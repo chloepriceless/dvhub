@@ -28,6 +28,7 @@ struct Env {
 fn goodwe_cfg(enabled: bool, manufacturer: &str) -> Value {
     json!({
         "manufacturer": manufacturer,
+        "goodwe": {"controlEnabled": true},
         "victron": {"host": "127.0.0.1", "port": 30651, "unitId": 247},
         "optimizer": {"maxChargeW": 5000, "maxDischargeW": 5000, "hardFloorSocPct": 10},
         "controlWrite": {"gridSetpointW": {"enabled": enabled, "emulate": "goodwe-et", "batteryActuator": {"bandW": 300, "gain": 0.7}}},
@@ -134,7 +135,7 @@ impl HostEnv for Env {
     }
 }
 
-const GW: [(u32, u16); 2] = [(47511, 0x0001), (47512, 0)];
+const GW: [(u32, u16); 3] = [(47505, 10), (47511, 0x0001), (47512, 0)];
 
 fn host(env: &Arc<Env>) -> BatteryActuatorHost {
     BatteryActuatorHost::new(Arc::clone(env) as Arc<dyn HostEnv>)
@@ -185,6 +186,22 @@ async fn not_halt_genau_eine_ruecknahme_danach_still() {
     env.halt(5.0);
     assert_eq!(h.emergency_stop().await["ok"], true);
     assert!(env.writes().is_empty());
+}
+
+/// GoodWe mit Frist: Fällt das Gerät im Not-Halt auf 255, geht „Auto“ als Rücknahme durch das Tor – sonst bliebe es stehen.
+#[tokio::test]
+async fn not_halt_rueckfall_nach_frist_wird_ueber_das_tor_beendet() {
+    let env = Env::new(goodwe_cfg(true, "goodwe-et"), &GW, None);
+    let h = host(&env);
+    h.apply_setpoint_raw("goodwe-et", "gridSetpointW", -2000.0, "eos", &json!({})).await;
+    env.halt(111.0);
+    assert_eq!(h.emergency_stop().await["ok"], true);
+    env.clear();
+    env.regs.lock().unwrap().insert(47511, 255);
+    *env.mono.lock().unwrap() += 6_000.0;
+    h.tick_all().await;
+    assert_eq!(env.writes(), vec![(47511, vec![1, 0], "haltNeutralize".into())]);
+    assert_eq!(env.reg(47511), 1);
 }
 
 #[tokio::test]
