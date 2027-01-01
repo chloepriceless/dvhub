@@ -147,6 +147,11 @@ impl SeqError {
     }
 }
 
+/// Ablaufzeit im Gerät: Hinweis, Merker „Schreiben abgelehnt“ und Abstand nach einem gescheiterten Erneuern.
+const DEADLINE_WARNING: &str = "dv_block_without_deadline";
+const DEADLINE_REJECTED: &str = "deadlineRejected";
+const DEADLINE_RETRY_MS: f64 = 30_000.0;
+
 /// Optionen von `runDvControlSequence`.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct SeqOpts {
@@ -524,6 +529,7 @@ impl Kern {
         if st.ctrl.get("_dvSeqSaved").is_none_or(|v| !v.is_object()) {
             st.set_ctrl("_dvSeqSaved", json!({}));
         }
+        st.dv_mono.remove(DEADLINE_REJECTED);
         let mut skipped_optional: Vec<String> = Vec::new();
         let mut freshly: Vec<String> = Vec::new();
         // 1. Sichern
@@ -540,6 +546,9 @@ impl Kern {
             }
             self.persist_dv_seq_saved(st);
             return Err(SeqError::msg("dv_seq_saved konnte nicht gespeichert werden — Sperre nicht geschrieben"));
+        }
+        if steps.iter().any(|s| is_true(s.get("confirm")) && skipped_optional.contains(&Self::seq_point(s))) {
+            st.dv_mono.insert(DEADLINE_REJECTED.into(), self.ctx.clock.mono());
         }
         // 2. Schreiben
         let mut steps_written: u32 = 0;
@@ -692,6 +701,9 @@ impl Kern {
         if let Err(e) = self.submit_inverter(st, cfg, point, value, &gate.source, kind, gate.action, gate.loop_, &gate.run, wire).await {
             // Ablaufzeit (`confirm`): Lehnt das Gerät sie ab, wird trotzdem gesperrt; die Nachkontrolle meldet es.
             if is_true(step.get("optional")) && (e.is_missing_register() || (is_true(step.get("confirm")) && e.is_exception())) {
+                if is_true(step.get("confirm")) {
+                    st.dv_mono.insert(DEADLINE_REJECTED.into(), self.ctx.clock.mono());
+                }
                 self.info("dv_seq_optional_write_skipped", json!({"point": point, "address": pconf.get("address"), "error": e.message}));
                 return SeqStep::Skip;
             }
@@ -911,10 +923,9 @@ impl Kern {
     }
 
     /// Sperre mit Ablaufzeit im Gerät (Profil `refreshEveryMs`, Rust-Zusatz): die eigene Sperr-Folge rechtzeitig erneut
-    /// schreiben, solange sie gilt. Nimmt das Gerät die Ablaufzeit (Schritt mit `confirm`) nicht an, sagt DVhub das und
-    /// schreibt nicht weiter nach. Zählt nicht gegen das Tagesbudget.
+    /// schreiben, solange sie gilt. Scheitert das, nach 30 s wieder (die Frist im Gerät läuft weiter). Zählt nicht gegen
+    /// das Tagesbudget.
     async fn dv_refresh_block(&self, st: &mut KernState, cfg: &Value, dc: &Value, reason: Option<&str>) {
-        const WARN: &str = "dv_block_without_deadline";
         if st.paused() || !truthy(dc.get("enabled")) || !self.dv_write_unneeded(st, false, false) {
             return;
         }
@@ -924,7 +935,12 @@ impl Kern {
         // Nur die eigene Sperre; während der Null-Einspeise-Regler regelt, gehört die Rate ihm.
         let own = steps.iter().any(|s| is_true(s.get("saveBefore")) && Self::saved_get(st, &Self::seq_point(s)).is_some());
         let capped = st.ctrl.get("_zfi").is_some_and(|z| truthy(z.get("capActive")));
-        if every.is_nan() || every <= 0.0 || !own || capped || self.mono_since_ms(st, "refresh:feedExcessDcPv").is_some_and(|ms| ms < every)
+        if every.is_nan()
+            || every <= 0.0
+            || !own
+            || capped
+            || self.mono_since_ms(st, "refresh:feedExcessDcPv").is_some_and(|ms| ms < every)
+            || self.mono_since_ms(st, "refreshTry:feedExcessDcPv").is_some_and(|ms| ms < DEADLINE_RETRY_MS)
         {
             return;
         }
@@ -935,30 +951,41 @@ impl Kern {
         let gate = SeqGate { action: Action::ProtectiveLimit, source: reason.unwrap_or("dv_control").into(), loop_: Loop::Eval, run };
         let opts = SeqOpts { require_persist: true, stop_on_halt: true, ..SeqOpts::default() };
         let mono = self.ctx.clock.mono();
-        st.dv_mono.insert("refresh:feedExcessDcPv".into(), mono);
+        st.dv_mono.insert("refreshTry:feedExcessDcPv".into(), mono);
         if let Err(e) = self.run_dv_control_sequence(st, cfg, &steps, opts, &gate).await {
             self.log("dv_block_refresh_failed", json!({"error": e.message}), Severity::Warn);
             return;
         }
+        st.dv_mono.insert("refresh:feedExcessDcPv".into(), mono);
+        self.dv_check_deadline(st, cfg, &steps).await;
+    }
+
+    /// Nachkontrolle der Ablaufzeit (Schritt mit `confirm`), nach jedem Schreiben der Sperre. Nur ein abgelehntes
+    /// Schreiben, ein fehlendes Register oder eine gelesene 0 heißen „keine Frist“: melden und nicht weiter nachschreiben
+    /// (erst die nächste Sperre prüft neu). Ein Lesefehler sagt nichts; ein kleinerer Wert ist eine herunterzählende Frist.
+    async fn dv_check_deadline(&self, st: &mut KernState, cfg: &Value, steps: &[Value]) {
         for step in steps.iter().filter(|s| is_true(s.get("confirm"))) {
             let want = get_num(step.get("value"));
-            let have = match Self::seq_pconf(cfg, &Self::seq_point(step)) {
-                Ok(p) => match seq_read_req(&p, words_of(&p)) {
-                    Some(req) => self.reader().read(req).await.ok().and_then(|r| decode(&r, &p).ok()),
-                    None => None,
-                },
-                Err(_) => None,
-            };
-            if have == Some(want) {
-                self.ctx.state.clear_warning(WARN);
-            } else {
-                self.ctx.state.warn(
-                    WARN,
-                    "Der Wechselrichter nimmt keine Ablaufzeit an: Fällt DVhub während der Abregelung aus, bleibt der Akku auf Laden.",
-                    true,
-                );
-                // Nicht weiter nachschreiben (erst bei der nächsten Sperre wieder).
-                st.dv_mono.insert("refresh:feedExcessDcPv".into(), mono + std::time::Duration::from_secs(24 * 3600));
+            let mut have = None;
+            if st.dv_mono.contains_key(DEADLINE_REJECTED) {
+                have = Some(0.0);
+            } else if let Ok(p) = Self::seq_pconf(cfg, &Self::seq_point(step))
+                && let Some(req) = seq_read_req(&p, words_of(&p))
+            {
+                have = self.reader().read(req).await.ok().and_then(|r| decode(&r, &p).ok());
+            }
+            match have {
+                Some(0.0) => {
+                    self.ctx.state.warn(
+                        DEADLINE_WARNING,
+                        "Der Wechselrichter nimmt keine Ablaufzeit an: Fällt DVhub während der Abregelung aus, bleibt der Akku auf Laden.",
+                        true,
+                    );
+                    let mono = self.ctx.clock.mono();
+                    st.dv_mono.insert("refresh:feedExcessDcPv".into(), mono + std::time::Duration::from_secs(24 * 3600));
+                }
+                Some(v) if v > 0.0 && v <= want => self.ctx.state.clear_warning(DEADLINE_WARNING),
+                _ => {}
             }
         }
     }
@@ -1050,6 +1077,14 @@ impl Kern {
                     if !feed_in {
                         let mono = self.ctx.clock.mono();
                         st.dv_mono.insert("refresh:feedExcessDcPv".into(), mono);
+                        if let Some(steps) = &seq
+                            && get_num(pc.get("refreshEveryMs")) > 0.0
+                        {
+                            self.dv_check_deadline(st, cfg, steps).await;
+                        }
+                    } else {
+                        // Die Sperre ist zu Ende, der Hinweis dazu gilt nicht mehr.
+                        self.ctx.state.clear_warning(DEADLINE_WARNING);
                     }
                     if skipped {
                         results.insert("feedExcessDcPv".into(), json!({"ok": true, "value": n(val), "skipped": "no_own_block"}));

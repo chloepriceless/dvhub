@@ -501,6 +501,12 @@ async fn sperre_mit_ablaufzeit_wird_erneuert() {
         l.leser.set(40242, &[8000]);
         dv(&l, false, false, Some("negative_price_protection")).await;
         assert_eq!(l.spur.take().len(), 2);
+        if !nimmt_an {
+            l.clock.advance(121_000);
+            dv(&l, false, false, Some("negative_price_protection")).await;
+            assert!(l.spur.take().is_empty(), "ohne Frist nicht weiter nachschreiben");
+            continue;
+        }
         l.clock.advance(60_000);
         dv(&l, false, false, Some("negative_price_protection")).await;
         assert!(l.spur.take().is_empty(), "noch nicht fällig");
@@ -510,7 +516,7 @@ async fn sperre_mit_ablaufzeit_wird_erneuert() {
         assert_eq!(ops, vec!["inOutWRteRvrtTms", "wMaxLimPct"]);
         l.clock.advance(121_000);
         dv(&l, false, false, Some("negative_price_protection")).await;
-        assert_eq!(l.spur.take().len(), if nimmt_an { 2 } else { 0 });
+        assert_eq!(l.spur.take().len(), 2);
     }
 }
 
@@ -622,4 +628,89 @@ async fn erschoepftes_budget_haelt_das_nachschreiben_nicht_auf() {
     let c = dv(&l, true, false, None).await;
     assert_eq!(punkte(&l), vec![]);
     assert_eq!(c["dvControl"]["feedExcessDcPv"]["budgetHold"], true);
+}
+
+fn ohne_frist_gemeldet(l: &Lauf) -> bool {
+    l.kern.ctx.state.warnings_json().to_string().contains("dv_block_without_deadline")
+}
+
+async fn sperre(l: &Lauf) {
+    dv(l, false, false, Some("negative_price_protection")).await;
+}
+
+/// Ablaufzeit-Lauf mit Werten am Gerät, bereits gesperrt.
+async fn gesperrt(name: &str, ablauf: u16) -> Lauf {
+    let l = lauf(name, ablauf_cfg()).await;
+    l.leser.set(40260, &[ablauf]);
+    l.leser.set(40242, &[8000]);
+    sperre(&l).await;
+    l.spur.take();
+    l
+}
+
+async fn nach(l: &Lauf, s: u64) -> Vec<(String, f64)> {
+    l.clock.advance(s as i64 * 1000);
+    sperre(l).await;
+    punkte(l)
+}
+
+/// Ein Lesefehler bei der Nachkontrolle sagt nichts über das Gerät: weiter erneuern, nichts melden.
+#[tokio::test]
+async fn lesefehler_bei_der_nachkontrolle_erneuert_weiter() {
+    let l2 = gesperrt("frist-lesefehler-2", 300).await;
+    l2.leser.fail.lock().expect("Sperre").insert(40260, "timeout".into());
+    assert_eq!(nach(&l2, 121).await.len(), 3);
+    assert_eq!(nach(&l2, 121).await.len(), 3);
+    assert!(!ohne_frist_gemeldet(&l2));
+}
+
+/// Zählt das Gerät die Zeit herunter, ist sie angenommen.
+#[tokio::test]
+async fn herunterzaehlende_ablaufzeit_gilt_als_angenommen() {
+    let l = gesperrt("frist-zaehlt", 300).await;
+    l.leser.set(40260, &[250]);
+    assert_eq!(nach(&l, 121).await.len(), 3);
+    assert_eq!(nach(&l, 121).await.len(), 3);
+    assert!(!ohne_frist_gemeldet(&l));
+}
+
+/// Kontrolle gleich beim Sperren; 0 heißt: keine Frist, nicht weiter nachschreiben.
+#[tokio::test]
+async fn ohne_frist_steht_der_hinweis_sofort_und_verschwindet_mit_der_sperre() {
+    let l = gesperrt("frist-null", 0).await;
+    assert!(ohne_frist_gemeldet(&l));
+    assert_eq!(nach(&l, 121).await, vec![]);
+    dv(&l, true, true, None).await;
+    assert!(!ohne_frist_gemeldet(&l), "Sperre zu Ende");
+    l.spur.take();
+    // Die nächste Sperre prüft neu.
+    l.leser.set(40260, &[300]);
+    sperre(&l).await;
+    l.spur.take();
+    assert_eq!(nach(&l, 121).await.len(), 3);
+}
+
+/// Abgelehntes Schreiben: melden und nicht weiter nachschreiben.
+#[tokio::test]
+async fn abgelehnte_ablaufzeit_wird_gleich_gemeldet() {
+    let l = lauf("frist-abgelehnt", ablauf_cfg()).await;
+    l.leser.set(40260, &[300]);
+    l.leser.set(40242, &[8000]);
+    l.spur.fail.lock().expect("Sperre").insert("inOutWRteRvrtTms".into(), ("modbus exception 3".into(), Some(3)));
+    sperre(&l).await;
+    assert!(ohne_frist_gemeldet(&l));
+    l.spur.take();
+    assert_eq!(nach(&l, 121).await, vec![]);
+}
+
+/// Scheitert das Erneuern, wird nach 30 s wiederholt, nicht erst nach 2 min (die Frist im Gerät ist 5 min).
+#[tokio::test]
+async fn gescheitertes_erneuern_wird_nach_30_s_wiederholt() {
+    let l = gesperrt("frist-wiederholt", 300).await;
+    l.spur.fail.lock().expect("Sperre").insert("wMaxLimPct".into(), ("modbus exception 4".into(), Some(4)));
+    assert_eq!(nach(&l, 121).await.len(), 2, "bricht ab");
+    l.spur.fail.lock().expect("Sperre").clear();
+    assert_eq!(nach(&l, 20).await, vec![]);
+    assert_eq!(nach(&l, 11).await.len(), 3);
+    assert_eq!(nach(&l, 60).await, vec![], "danach wieder alle 2 min");
 }

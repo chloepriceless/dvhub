@@ -179,8 +179,7 @@ Quellen (abgerufen 18.11.2026): AlphaESS „Modbus_RTU/TCP Protocol“ V1.17
 neuere Registerliste und Integration
 [ramonvanraaij/ha-alphaess-modbus](https://github.com/ramonvanraaij/ha-alphaess-modbus) (`all_registers.txt`,
 `integration_alpha_ess.yaml`), evcc
-[alpha-ess-smile.yaml](https://github.com/evcc-io/evcc/blob/master/templates/definition/meter/alpha-ess-smile.yaml),
-Zusammenfassung in `.planning/docs/research/2026-11-15-alphaess-modbus-control-spec.md` §2–3.
+[alpha-ess-smile.yaml](https://github.com/evcc-io/evcc/blob/master/templates/definition/meter/alpha-ess-smile.yaml).
 
 ## Was fehlt
 

@@ -71,8 +71,7 @@ Quellen (abgerufen 18.11.2026): [SMA-Modbus-general-TI-en-10](https://files.sma.
 (Unit-IDs §3.5.1, Datentypen und NaN §3.5.6/§3.5.7, Zeitverhalten §3.7, Flash-Hinweis §2), evcc
 [sma-hybrid.yaml](https://github.com/evcc-io/evcc/blob/master/templates/definition/meter/sma-hybrid.yaml),
 [sma-sbs-modbus.yaml](https://github.com/evcc-io/evcc/blob/master/templates/definition/meter/sma-sbs-modbus.yaml),
-[sma-datamanager.yaml](https://github.com/evcc-io/evcc/blob/master/templates/definition/meter/sma-datamanager.yaml),
-Zusammenfassung in `.planning/docs/research/2026-11-15-sma-modbus-control-spec.md` §2–3.
+[sma-datamanager.yaml](https://github.com/evcc-io/evcc/blob/master/templates/definition/meter/sma-datamanager.yaml).
 
 ## Was fehlt
 

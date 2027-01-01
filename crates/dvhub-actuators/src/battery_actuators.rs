@@ -374,6 +374,9 @@ impl RegIo {
     }
 }
 
+/// So oft in Folge darf die Geräteprüfung während der Steuerung unlesbar sein.
+const CHECK_FAILS_MAX: u8 = 3;
+
 #[derive(Default)]
 struct Target {
     setpoint_w: f64,
@@ -410,6 +413,10 @@ struct St {
     watch_mono: Option<f64>,
     /// Letzter gemeldeter Befund von `check_device`.
     checked: Option<String>,
+    /// Wie oft in Folge die Geräteprüfung während der Steuerung nicht lesbar war.
+    check_fails: u8,
+    /// Durfte DVhub im letzten Takt steuern? Beim Ausschalten verfallen die Hinweise.
+    switched_on: bool,
 }
 
 /// `createRegulatedBatteryActuator(deps, vendor)`.
@@ -465,6 +472,8 @@ impl RegulatedActuator {
             armed: false,
             watch_mono: None,
             checked: None,
+            check_fails: 0,
+            switched_on: false,
         };
         if owned {
             deps.push_log(
@@ -1123,11 +1132,26 @@ impl RegulatedActuator {
             // Frist-Geräte: Der Rückfall-Wert kann sich ändern, während DVhub steuert.
             if self.s().owned && self.vendor.watchdog().is_some() {
                 let chk = self.check_supported().await;
-                if let Err(out) = chk {
-                    if out.get("deferred").is_some() {
+                match chk {
+                    Ok(()) => self.s().check_fails = 0,
+                    Err(out) if out.get("deferred").is_some() => {
                         self.do_release("device_not_supported").await;
+                        return Err(out);
                     }
-                    return Err(out);
+                    // Nicht lesbar: Ein einzelner Fehler ändert nichts, beim dritten in Folge gibt DVhub zurück – ohne
+                    // den Wert ist offen, was ein stehender Befehl später tut.
+                    Err(out) => {
+                        let fails = {
+                            let mut s = self.s();
+                            s.check_fails = s.check_fails.saturating_add(1);
+                            s.check_fails
+                        };
+                        if fails >= CHECK_FAILS_MAX {
+                            self.s().check_fails = 0;
+                            self.do_release("device_unreadable").await;
+                            return Err(out);
+                        }
+                    }
                 }
             }
             if !self.s().owned {
@@ -1219,6 +1243,10 @@ impl RegulatedActuator {
         let o = self.opts();
         let m = self.mono();
         let disabled = self.disabled(&self.deps.get_cfg());
+        let switched_off = std::mem::replace(&mut self.s().switched_on, !disabled) && disabled;
+        if switched_off {
+            self.clear_warnings();
+        }
         let fresh = !disabled && self.s().target.as_ref().is_some_and(|t| m - t.mono_at <= js_num(get(&o, "targetMaxAgeMs")));
         if !fresh {
             let (owned, restart) = {
@@ -1257,8 +1285,16 @@ impl RegulatedActuator {
         self.do_release(reason).await
     }
 
+    /// Die Hinweise dieses Geräts entfernen (ausgeschaltet, anderes Profil, andere Verbindung).
+    pub fn clear_warnings(&self) {
+        let name = self.name();
+        self.deps.warning(&format!("battery_actuator_{name}_watchdog"), None);
+        self.deps.warning(&format!("battery_actuator_{name}_not_supported"), None);
+    }
+
     /// `abandon(reason)`: ohne Write aufgeben (Verbindung gewechselt).
     pub fn abandon(&self, reason: &str) {
+        self.clear_warnings();
         let name = self.name();
         let mut s = self.s();
         if s.owned {
