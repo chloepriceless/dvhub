@@ -45,8 +45,11 @@ Das läuft von selbst, es ist nichts einzustellen.
 - **Je Prognosedienst:** DVhub vergleicht die letzten 14 Tage. Lag ein Dienst dauerhaft zu hoch oder zu niedrig, wird seine
   Prognose entsprechend umgerechnet (höchstens halbiert, höchstens um 30 % angehoben). Dafür braucht es 5 auswertbare Tage.
 - **Gewichte der Mischung:** Ab 7 Tagen zählen die Fehler der letzten 28 Tage. Der genaueste Dienst wiegt am meisten.
-- **Am laufenden Tag:** Kommt in den letzten 3 Stunden weniger als 70 % der Prognose an, wird der Rest des Tages gekürzt.
-  Liegt Schnee, gilt die Kürzung auch am nächsten Tag (höchstens 48 Stunden).
+- **Am laufenden Tag:** Kommt in den letzten 90 Minuten weniger an als vorhergesagt (ab 10 % Abweichung), kürzt DVhub die
+  Prognose im selben Verhältnis, höchstens auf ein Fünftel. Nach oben wird nie korrigiert. Die Kürzung wird mit jeder Stunde in
+  die Zukunft schwächer (nach 2 Stunden halb).
+- **Bei Schnee:** Liegt Schnee und kommt weniger als 70 % an, bleibt die Kürzung für den ganzen Tag und gilt auch am nächsten
+  (höchstens 48 Stunden).
 
 Zeiten, in denen die Erzeugung begrenzt war, lernt DVhub nicht mit: Börsenpreis bei null oder darunter, Abregelung durch den
 Direktvermarkter oder Netzbetreiber, Einspeisegrenze, voller Akku, Wechselrichter oder Laderegler an der Leistungsgrenze.

@@ -84,6 +84,8 @@ pub fn plateau_slots(actual: &BTreeMap<i64, f64>) -> HashSet<i64> {
 pub struct Learned {
     pub factor: HashMap<String, f64>,
     pub weights: Option<Map<String, Value>>,
+    /// Gewichte aus den Fehlern ohne Faktor (gelten, wenn der Faktor abgeschaltet ist).
+    pub weights_raw: Option<Map<String, Value>>,
     pub days: HashMap<String, usize>,
 }
 
@@ -125,7 +127,7 @@ pub fn learn(h: &History<'_>) -> Learned {
     let oldest = |n: usize| tz::add_days(h.today, -(n as i64)).unwrap_or_default();
     let (bias_from, long_from) = (oldest(BIAS_DAYS), oldest(LONG_DAYS));
     let mut out = Learned::default();
-    let mut inverse = Vec::new();
+    let (mut inverse, mut inverse_raw) = (Vec::new(), Vec::new());
     for p in PROVIDERS {
         let Some(s) = h.snapshots.get(p) else { continue };
         // (Tag, freie Viertelstunden): nur Tage, an denen der Dienst alle davon vorhergesagt hat.
@@ -144,15 +146,19 @@ pub fn learn(h: &History<'_>) -> Learned {
         out.days.insert(p.to_string(), recent.len());
         let long: Vec<&(&String, Vec<i64>)> = usable.iter().filter(|(d, _)| **d >= long_from).collect();
         let n: usize = long.iter().map(|(_, f)| f.len()).sum();
-        let error: f64 = long.iter().flat_map(|(_, f)| f).map(|t| (s[t] * k - h.actual[t]).abs()).sum();
-        if long.len() >= LONG_MIN_DAYS && error > 0.0 {
-            inverse.push((p, (n as f64 / error).powi(2)));
+        let error = |k: f64| long.iter().flat_map(|(_, f)| f).map(|t| (s[t] * k - h.actual[t]).abs()).sum::<f64>();
+        for (k, list) in [(k, &mut inverse), (1.0, &mut inverse_raw)] {
+            let e = error(k);
+            if long.len() >= LONG_MIN_DAYS && e > 0.0 {
+                list.push((p, (n as f64 / e).powi(2)));
+            }
         }
     }
-    let total: f64 = inverse.iter().map(|(_, v)| v).sum();
-    if total > 0.0 {
-        out.weights = Some(inverse.into_iter().map(|(p, v)| (p.to_string(), js::jnum(v / total))).collect());
-    }
+    let shares = |list: Vec<(&str, f64)>| {
+        let total: f64 = list.iter().map(|(_, v)| v).sum();
+        (total > 0.0).then(|| list.into_iter().map(|(p, v)| (p.to_string(), js::jnum(v / total))).collect())
+    };
+    (out.weights, out.weights_raw) = (shares(inverse), shares(inverse_raw));
     out
 }
 
@@ -288,6 +294,7 @@ impl PvLearning {
         };
         if !bias {
             learned.factor.clear();
+            learned.weights = learned.weights_raw.take();
         }
         if !long {
             learned.weights = None;

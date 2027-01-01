@@ -445,7 +445,8 @@ async fn gelernt_und_am_ertrag_nachgefuehrt() {
         rows.iter().find(|r| dvhub_forecast::js::ts_of(r.get(key)) == Some(now + H)).and_then(|r| r[w].as_f64()).unwrap()
     };
     let ratio = at(resp["pv"]["slots"].as_array().unwrap(), "start", "powerW") / at(&state(&rt), "ts_utc", "power_w");
-    assert!((ratio - 0.5).abs() < 0.02, "{ratio}");
+    // Eine Stunde voraus ist die Kürzung halb abgeklungen (Halbwertszeit 2 h).
+    assert!((ratio - (1.0 - 0.5 * 0.5_f64.sqrt())).abs() < 0.02, "{ratio}");
 }
 
 #[test]

@@ -27,7 +27,6 @@
 //! | [`open_meteo_archive`] | `services/forecast/open-meteo-archive.js` |
 //! | [`open_meteo_solar`] | `services/forecast/open-meteo-solar.js` |
 //! | [`pv_forecast`] | `services/forecast/pv-forecast.js` |
-//! | [`pv_intraday_correction`] | `services/forecast/pv-intraday-correction.js` |
 //! | [`pv_provider_setup`] | `services/forecast/pv-provider-setup.js` |
 //! | [`pvnode_backfill`] | `services/forecast/pvnode-backfill.js` |
 //! | [`pvnode_client`] | `services/forecast/pvnode-client.js` |
@@ -66,11 +65,6 @@ pub mod open_meteo_solar;
 pub mod pv_forecast;
 pub mod pv_intraday_correction;
 pub mod pv_learning;
-// Anschluss-Absicht der Intraday-Korrektur: einziger korrekter Produktions-Aufrufer ist der Rust-Pendant von
-// services/forecast/index.js -> buildForecastResponse (crate::forecast; Node-Vorlage L19–20), der außerhalb der
-// Dateiliste des Auftrags liegt, der das Modul angelegt hat (Folgetag-Auftrag). Bis dahin öffentliche API,
-// hier re-exportiert (echte Referenz); Detail-Begründung im Modul-Header von pv_intraday_correction.
-pub use pv_intraday_correction::correct_pv_forecast;
 pub mod pv_provider_setup;
 pub mod pvlib;
 pub mod pvnode_backfill;
@@ -113,7 +107,6 @@ pub const NODE_SOURCES: &[(&str, &str)] = &[
     ("open_meteo_archive", "services/forecast/open-meteo-archive.js"),
     ("open_meteo_solar", "services/forecast/open-meteo-solar.js"),
     ("pv_forecast", "services/forecast/pv-forecast.js"),
-    ("pv_intraday_correction", "services/forecast/pv-intraday-correction.js"),
     ("pv_provider_setup", "services/forecast/pv-provider-setup.js"),
     ("pvnode_backfill", "services/forecast/pvnode-backfill.js"),
     ("pvnode_client", "services/forecast/pvnode-client.js"),

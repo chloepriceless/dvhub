@@ -531,7 +531,7 @@ impl ForecastRuntime {
     }
 
     /// PV-Tageskorrektur auf die ausgelieferten Viertelstunden; Rückgabe `meta.pvCorrection`.
-    async fn correct_intraday(&self, st: &Value, cfg: &Value, pv: &mut Value, actual: &[Value], cap_kwp: Option<f64>) -> Option<Value> {
+    async fn correct_intraday(&self, st: &Value, cfg: &Value, pv: &mut Value, actual: &[Value]) -> Option<Value> {
         use pv_intraday_correction::{Input, Slot, WeatherHour, correct_pv_forecast};
         let slot = |r: &Value, ts: &str, w: &str| Some(Slot { start_ms: js::ts_of(r.get(ts))?, power_w: r.get(w).and_then(Value::as_f64) });
         let ahead: Vec<Slot> = pv["slots"].as_array()?.iter().filter_map(|r| slot(r, "start", "powerW")).collect();
@@ -540,7 +540,9 @@ impl ForecastRuntime {
         }
         let now = self.env.now();
         // Das Messfenster vergleicht mit der gespeicherten Prognose derselben Quelle.
-        let from = now - 4 * 3_600_000;
+        // Die Regel braucht die Tagesspitze, also die Prognose seit Mitternacht.
+        let zone = dvhub_config::system_timezone::effective_time_zone(cfg);
+        let from = tz::set_local_hms(now, &zone, 0, 0, 0, 0);
         let model = st.pointer("/pv/model").and_then(Value::as_str).unwrap_or("combined");
         let rows = match self.store.get_latest_pv_forecast(&json!(js::iso(from)), &json!(js::iso(now))).await {
             Ok(r) => r,
@@ -562,7 +564,6 @@ impl ForecastRuntime {
         slots.extend(ahead);
         let measured: Vec<Slot> = actual.iter().filter_map(|r| slot(r, "start", "powerW")).collect();
         let mut curtailed = self.learning.curtailed_since(from).await.unwrap_or_default();
-        // Ein voller Akku sperrt nur, solange er voll ist (unten) oder vermerkt wurde.
         let price = (self.hooks.epex_data)();
         for r in price.as_array().into_iter().flatten() {
             if let Some(t) = r.get("ts").and_then(Value::as_i64)
@@ -589,12 +590,10 @@ impl ForecastRuntime {
                 })
             })
             .collect();
-        let zone = dvhub_config::system_timezone::effective_time_zone(cfg);
         let mut state = self.intraday.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let out = correct_pv_forecast(&Input {
             now_ms: now,
             time_zone: &zone,
-            installed_ac_w: cap_kwp.or_else(|| crate::effective_pv::effective_pv_kwp(cfg)).filter(|k| *k > 0.0).map_or(0.0, |k| k * 1000.0),
             forecast: &slots,
             measured: &measured,
             weather: &weather,
@@ -604,7 +603,7 @@ impl ForecastRuntime {
         });
         let meta = json!({
             "stage": out.info.stage, "ratio": js::jopt(out.info.ratio), "reason": out.info.reason,
-            "factor": js::jnum(out.state.factor),
+            "factor": js::jnum(out.state.factor), "carryFactor": out.state.carry.as_ref().map(|c| c.factor),
         });
         *state = Some(out.state);
         if out.info.stage != "none" {
@@ -787,7 +786,7 @@ impl ForecastRuntime {
 
         let cap_kwp = (self.hooks.cap_kwp)();
         // Nebel, Dunkelheit und Schnee am Ertrag erkennen; trifft Planung und Anzeige, Gespeichertes bleibt unverändert.
-        let intraday = self.correct_intraday(&st, &cfg, &mut pv, &actual, cap_kwp).await;
+        let intraday = self.correct_intraday(&st, &cfg, &mut pv, &actual).await;
         let solar = points(&pv);
         let cap_w = cap_kwp.filter(|c| c.is_finite() && *c > 0.0).map(|c| c * 1000.0);
         let cap = |arr: Vec<Value>, key: &str| -> Vec<Value> {
