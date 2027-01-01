@@ -141,8 +141,7 @@ U32 0xFFFFFFFF; wlcrs). evcc behandelt bei I32 zusätzlich 0x80000000 so. DVhub 
 
 Quellen (abgerufen 18.11.2026): Huawei „Solar Inverter Modbus Interface Definitions“ über die Registerkarte
 [wlcrs/huawei-solar-lib](https://github.com/wlcrs/huawei-solar-lib), evcc
-[huawei-sun2000-hybrid.yaml](https://github.com/evcc-io/evcc/blob/master/templates/definition/meter/huawei-sun2000-hybrid.yaml),
-Zusammenfassung in `.planning/docs/research/2026-11-15-huawei-modbus-control-spec.md` §2–3.
+[huawei-sun2000-hybrid.yaml](https://github.com/evcc-io/evcc/blob/master/templates/definition/meter/huawei-sun2000-hybrid.yaml).
 
 ## Was fehlt
 

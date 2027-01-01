@@ -81,7 +81,6 @@ Quellen (abgerufen 18./19.11.2026): LG veröffentlicht keine Modbus-Registerdoku
 evcc [SunSpec Battery (Model 802)](https://docs.evcc.io/en/meters/sunspec-battery-model-802) und
 [Vorzeichen-Konvention](https://docs.evcc.io/en/reference/configuration/meters) für die Akku-Richtung; evcc
 [LG ESS Home 8/10](https://docs.evcc.io/en/meters/lg-ess-home-8-10.md) für die HTTPS-Steuerung und die Freischaltung.
-Zusammenfassung in `.planning/docs/research/2026-11-15-lgess-modbus-control-spec.md` §2.
 
 ## Was fehlt
 

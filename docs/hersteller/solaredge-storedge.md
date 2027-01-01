@@ -162,8 +162,7 @@ oder Akku), ist auch PV unbekannt; die Hauslast wird dann nicht gerechnet.
 Quellen (abgerufen 18.11.2026): SolarEdge „SunSpec Implementation Technical Note“ v2.4 und „Power Control Protocol
 for SolarEdge Inverters“ v1.3 (Kopien im Repo [nmakel/solaredge_modbus](https://github.com/nmakel/solaredge_modbus)),
 evcc [solaredge-hybrid.yaml](https://github.com/evcc-io/evcc/blob/master/templates/definition/meter/solaredge-hybrid.yaml),
-[WillCodeForCats/solaredge-modbus-multi](https://github.com/WillCodeForCats/solaredge-modbus-multi) (Known Issues),
-Zusammenfassung in `.planning/docs/research/2026-11-15-solaredge-modbus-control-spec.md` §1–2.
+[WillCodeForCats/solaredge-modbus-multi](https://github.com/WillCodeForCats/solaredge-modbus-multi) (Known Issues).
 
 **Kennungsprobe:** DVhub liest vor dem ersten Wert und danach alle 10 Minuten den Hersteller im SunSpec-Common-Modell
 (40004, 16 Register). Beginnt er nicht mit „SolarEdge“, zeigt DVhub keinen Wert an — Akku-Bank, PV-Rechenweg und

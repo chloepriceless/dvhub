@@ -975,7 +975,7 @@ impl Kern {
                 have = self.reader().read(req).await.ok().and_then(|r| decode(&r, &p).ok());
             }
             match have {
-                Some(v) if v == 0.0 => {
+                Some(0.0) => {
                     self.ctx.state.warn(
                         DEADLINE_WARNING,
                         "Der Wechselrichter nimmt keine Ablaufzeit an: Fällt DVhub während der Abregelung aus, bleibt der Akku auf Laden.",

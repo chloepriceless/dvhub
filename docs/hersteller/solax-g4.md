@@ -92,8 +92,7 @@ als „kein Wert“, weil sie als Messwert unmöglich sind.
 
 Quellen (abgerufen 18.11.2026): SolaX „Hybrid-X1X3-G4-ModbusTCP/RTU“ V3.21 (06/2022, public version,
 [PDF](https://www.gbc-solino.cz/files/uploads/FAQ%20SolaX/Hybrid-X1X3-G4-ModbusTCPRTU-V3.21-English_0622-public-version.pdf)),
-evcc [solax.yaml](https://github.com/evcc-io/evcc/blob/master/templates/definition/meter/solax.yaml), Zusammenfassung in
-`.planning/docs/research/2026-11-15-solax-modbus-control-spec.md` §1, §3.
+evcc [solax.yaml](https://github.com/evcc-io/evcc/blob/master/templates/definition/meter/solax.yaml).
 
 ## Akku-Steuerung (Beta)
 
