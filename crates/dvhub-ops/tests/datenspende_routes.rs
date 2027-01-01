@@ -198,6 +198,11 @@ async fn routen_wie_node() {
     let tok = ctx.ports.ui_nonce.issue();
     let (s, b) = call(&t, &ctx, Method::POST, "/api/datenspende/unlink", &format!(r#"{{"uiToken":"{tok}"}}"#), true).await;
     assert_eq!((s, b["linked"].clone(), b["enabled"].clone()), (StatusCode::OK, json!(false), json!(false)));
+    // Den Zugang löscht der Schreiber im Hintergrund.
+    let t = std::time::Instant::now();
+    while dir.join(ds::SIDECAR_NAME).exists() && t.elapsed() < std::time::Duration::from_secs(20) {
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
     assert!(!dir.join(ds::SIDECAR_NAME).exists());
     let (_, ua) = last_event(&ctx, "datenspende_setting_changed").expect("log");
     assert!(ua.unwrap_or_default().starts_with("Support-Tunnel | "), "Akteur über den Tunnel markiert");

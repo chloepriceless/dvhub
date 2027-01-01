@@ -172,8 +172,13 @@ async fn entfernen_wirkt_sofort_und_ueber_den_neustart() {
     assert_eq!(ml2.remove_device(&id).expect("dritter Versuch")["saved"], true);
     assert_eq!(geraete_auf_platte(&dir), 0);
     assert_eq!(ml2.status()["pendingRemovals"], json!([]));
-    let rest: Vec<_> = std::fs::read_dir(&dir).expect("ordner").flatten().map(|e| e.file_name()).collect();
-    assert_eq!(rest, ["mobile-link.json"], "keine Reste");
+    // Den Merker löscht der Schreiber im Hintergrund.
+    let reste = || std::fs::read_dir(&dir).expect("ordner").flatten().map(|e| e.file_name()).collect::<Vec<_>>();
+    let t = std::time::Instant::now();
+    while reste().len() > 1 && t.elapsed() < std::time::Duration::from_secs(20) {
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert_eq!(reste(), ["mobile-link.json"], "keine Reste");
     // Dasselbe Handy lässt sich neu koppeln.
     let neu = pair(&ml2, &signer, c2.clone(), Some("mem".into()), json!(["read"])).await;
     assert!(connect_device(neu, signer, Some("mem"), &c2).await.is_ok());
