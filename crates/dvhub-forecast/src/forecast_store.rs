@@ -221,7 +221,45 @@ impl ForecastStore {
     ",
             values_groups(rows.len(), 5)
         );
-        self.q(&sql, &params).await.map(Some)
+        let done = self.q(&sql, &params).await?;
+        self.drop_finer_rows(rows).await?;
+        Ok(Some(done))
+    }
+
+    /// Liefert ein Anbieter jetzt ein gröberes Raster (Stunden statt Viertelstunden), bleiben sonst die alten Zwischenwerte
+    /// stehen und mischen sich mit den neuen. Gelöscht wird nur zwischen den Zeilen einer Reihe, deren kleinster Abstand über
+    /// einer Viertelstunde liegt; die Mischung (`combined`) ist immer viertelstündlich und schreibt auch Teilmengen.
+    pub async fn drop_finer_rows(&self, rows: &[Value]) -> DbResult<()> {
+        let mut by_model: std::collections::BTreeMap<String, Vec<i64>> = std::collections::BTreeMap::new();
+        for r in rows {
+            if let Some((model, t)) = r.get("model").and_then(Value::as_str).zip(js::ts_of(r.get("ts_utc"))) {
+                by_model.entry(model.to_string()).or_default().push(t);
+            }
+        }
+        let (mut groups, mut params) = (Vec::new(), Vec::new());
+        for (model, mut times) in by_model {
+            times.sort_unstable();
+            times.dedup();
+            let Some(step) = times.windows(2).map(|w| w[1] - w[0]).min() else { continue };
+            if model == "combined" || step <= 900_000 {
+                continue;
+            }
+            let step = step.min(3_600_000);
+            for (i, t) in times.iter().enumerate() {
+                let end = times.get(i + 1).copied().unwrap_or(t + step).min(t + step);
+                let n = params.len();
+                groups.push(format!("(${}::text, ${}::text::timestamptz, ${}::text::timestamptz)", n + 1, n + 2, n + 3));
+                params.extend([json!(model), json!(js::iso(*t)), json!(js::iso(end))]);
+            }
+        }
+        if groups.is_empty() {
+            return Ok(());
+        }
+        let sql = format!(
+            "DELETE FROM pv_forecasts p USING (VALUES {}) v(model, a, b) WHERE p.model = v.model AND p.ts_utc > v.a AND p.ts_utc < v.b",
+            groups.join(", ")
+        );
+        self.q(&sql, &params).await.map(|_| ())
     }
 
     /// `insertLoadForecast(row)`.

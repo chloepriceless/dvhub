@@ -21,6 +21,7 @@ verweist hierher.
 - **Wetter über MQTT ergab mit pvlib fast keine PV.** DVhub leitet Direkt- und Streulicht jetzt aus der Gesamtstrahlung ab.
 - Das gespeicherte Wetter wird beim ersten Start einmal umgestellt, es geht nichts verloren. Gelernte Werte der Abregelung rechnet DVhub danach
   von selbst neu.
+- **Liefert ein Prognose-Anbieter nur noch Stundenwerte**, bleiben keine alten Viertelstunden mehr dazwischen stehen.
 
 ## [1.1.1] - 2026-12-30
 

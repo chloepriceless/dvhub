@@ -210,24 +210,7 @@ async fn wetter_ohne_direkt_und_streuanteil_ergibt_trotzdem_eine_prognose() {
 /// Echte Datenbank: Zeilen des alten Stands werden genau einmal umgestellt. Läuft nur mit `DVHUB_TEST_PG`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn alter_stand_wird_einmal_umgestellt() {
-    let Ok(pgv) = std::env::var("DVHUB_TEST_PG") else {
-        eprintln!("übersprungen (DVHUB_TEST_PG fehlt)");
-        return;
-    };
-    let mut p = pgv.splitn(3, ':');
-    let (host, port, pw) = (p.next().unwrap(), p.next().unwrap(), p.next().unwrap());
-    let connect = |db: &str| {
-        let cs = format!("host={host} port={port} user=postgres password={pw} dbname={db}");
-        async move {
-            let (c, conn) = tokio_postgres::connect(&cs, tokio_postgres::NoTls).await.unwrap();
-            tokio::spawn(conn);
-            c
-        }
-    };
-    let admin = connect("postgres").await;
-    admin.batch_execute("DROP DATABASE IF EXISTS om_basis WITH (FORCE)").await.unwrap();
-    admin.batch_execute("CREATE DATABASE om_basis").await.unwrap();
-    let pool: Arc<dyn Sql> = Arc::new(ClientSql(connect("om_basis").await));
+    let Some(pool) = postgres("om_basis").await else { return };
     let (env, _logs) = test_env(cfg(180), DAY);
     let store = ForecastStore::new(env);
     store.ensure_schema(pool.clone()).await.unwrap();
@@ -264,6 +247,28 @@ async fn alter_stand_wird_einmal_umgestellt() {
     );
 }
 
+/// Frische Datenbank; `None` ohne `DVHUB_TEST_PG`.
+async fn postgres(name: &str) -> Option<Arc<dyn Sql>> {
+    let Ok(pgv) = std::env::var("DVHUB_TEST_PG") else {
+        eprintln!("übersprungen (DVHUB_TEST_PG fehlt)");
+        return None;
+    };
+    let mut p = pgv.splitn(3, ':');
+    let (host, port, pw) = (p.next()?, p.next()?, p.next()?);
+    let connect = |db: &str| {
+        let cs = format!("host={host} port={port} user=postgres password={pw} dbname={db}");
+        async move {
+            let (c, conn) = tokio_postgres::connect(&cs, tokio_postgres::NoTls).await.unwrap();
+            tokio::spawn(conn);
+            c
+        }
+    };
+    let admin = connect("postgres").await;
+    admin.batch_execute(&format!("DROP DATABASE IF EXISTS {name} WITH (FORCE)")).await.unwrap();
+    admin.batch_execute(&format!("CREATE DATABASE {name}")).await.unwrap();
+    Some(Arc::new(ClientSql(connect(name).await)))
+}
+
 struct ClientSql(tokio_postgres::Client);
 #[async_trait]
 impl Sql for ClientSql {
@@ -273,4 +278,26 @@ impl Sql for ClientSql {
     async fn batch(&self, sql: &str) -> DbResult<()> {
         self.0.batch_execute(sql).await.map_err(dvhub_forecast::sql::DbError::from)
     }
+}
+
+/// Echte Datenbank: Wechselt ein Anbieter von Viertelstunden auf Stunden, bleiben keine alten Zwischenwerte.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn grobes_raster_ersetzt_das_feine() {
+    let Some(pool) = postgres("om_takt").await else { return };
+    let (env, _logs) = test_env(cfg(180), DAY);
+    let store = ForecastStore::new(env);
+    store.ensure_schema(pool.clone()).await.unwrap();
+    let rows = |model: &str, step: i64, n: i64, w: i64| -> Vec<Value> {
+        (0..n).map(|i| json!({ "model": model, "ts_utc": dvhub_forecast::js::iso(DAY + 10 * H + i * step), "power_w": w })).collect()
+    };
+    for model in ["pvnode", "combined"] {
+        store.insert_pv_forecast_batch(&rows(model, H / 4, 12, 100)).await.unwrap();
+        store.insert_pv_forecast_batch(&rows(model, H, 3, 200)).await.unwrap();
+    }
+    let n = |model: &'static str| {
+        let pool = pool.clone();
+        async move { pool.query("SELECT ts_utc FROM pv_forecasts WHERE model = $1", &[json!(model)]).await.unwrap().rows.len() }
+    };
+    assert_eq!(n("pvnode").await, 3);
+    assert_eq!(n("combined").await, 12, "die Mischung schreibt auch Teilmengen");
 }
