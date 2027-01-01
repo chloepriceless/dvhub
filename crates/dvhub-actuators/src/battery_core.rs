@@ -191,6 +191,8 @@ pub struct GridGuard {
 
 #[async_trait]
 pub trait CoreDeps: Send + Sync {
+    /// Systemhinweis setzen (`Some`) oder entfernen (Rust-Zusatz).
+    fn warning(&self, _id: &str, _message: Option<&str>) {}
     fn has(&self, d: Dep) -> bool;
     fn now(&self) -> f64;
     fn mono_now(&self) -> f64;

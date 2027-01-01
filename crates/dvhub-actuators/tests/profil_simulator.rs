@@ -1599,7 +1599,7 @@ fn set_world(sim: &Sim, f: impl FnOnce(&mut World)) {
 
 #[tokio::test]
 async fn goodwe_entladen_laden_band_und_fremdbetrieb() {
-    let sim = reg_sim("goodwe-et", img(&[(47511, 1), (47512, 0)]), json!({"maxPowerW": 10000}));
+    let sim = reg_sim("goodwe-et", img(&[(47505, 10), (47511, 1), (47512, 0)]), json!({"maxPowerW": 10000}));
     let a = reg(&sim, Arc::new(goodwe_et::GoodweEt));
     let r = set(&a, -2000.0).await;
     assert_eq!(r["ok"], true, "{r}");
@@ -1618,7 +1618,7 @@ async fn goodwe_entladen_laden_band_und_fremdbetrieb() {
     assert_eq!(aw(&sim), vec![(16, 47511, vec![1, 0])], "Band → genau Auto/0 zurück");
     assert!(!a.owns());
     // App: Import-AC (0x04) → keine Übernahme.
-    let sim = reg_sim("goodwe-et", img(&[(47511, 4), (47512, 0)]), json!({}));
+    let sim = reg_sim("goodwe-et", img(&[(47505, 10), (47511, 4), (47512, 0)]), json!({}));
     let a = reg(&sim, Arc::new(goodwe_et::GoodweEt));
     let r = set(&a, -2000.0).await;
     assert_eq!(r["error"], "goodwe-et_foreign_control", "{r}");
@@ -1627,7 +1627,7 @@ async fn goodwe_entladen_laden_band_und_fremdbetrieb() {
 
 #[tokio::test]
 async fn goodwe_ohne_lebenszeichen_und_ablauf_des_sollwerts() {
-    let sim = reg_sim("goodwe-et", img(&[(47511, 1), (47512, 0)]), json!({}));
+    let sim = reg_sim("goodwe-et", img(&[(47505, 10), (47511, 1), (47512, 0)]), json!({}));
     let a = reg(&sim, Arc::new(goodwe_et::GoodweEt));
     set(&a, -2000.0).await;
     sim.clear_writes();
@@ -1640,7 +1640,9 @@ async fn goodwe_ohne_lebenszeichen_und_ablauf_des_sollwerts() {
         set(&a, -2000.0).await;
         a.tick().await;
     }
-    assert!(sim.writes().is_empty(), "gleicher Befehl schreibt nicht neu: {:?}", aw(&sim));
+    // Gleicher Befehl: alle 10 s aufgefrischt (GoodWe-Frist), nichts anderes.
+    assert_eq!(aw(&sim), vec![(16, 47511, vec![0x0c, 2450]); 3]);
+    sim.clear_writes();
     sim.advance(121_000.0);
     a.tick().await;
     assert_eq!(aw(&sim), vec![(16, 47511, vec![1, 0])], "Sollwert abgelaufen → zurück");
@@ -1948,7 +1950,7 @@ fn halt_cases() -> Vec<HaltCase> {
         c("solax-g4", solax_sim(0, true), Driver::A(Arc::new(solax_g4::SolaxG4::new())), -3000.0),
         r(
             "goodwe-et",
-            reg_sim("goodwe-et", img(&[(47511, 1), (47512, 0)]), json!({"maxPowerW": 10000})),
+            reg_sim("goodwe-et", img(&[(47505, 10), (47511, 1), (47512, 0)]), json!({"maxPowerW": 10000})),
             Arc::new(goodwe_et::GoodweEt),
             -2000.0,
         ),
@@ -2017,7 +2019,7 @@ async fn uebernahme_teilfehler_laesst_keinen_halben_zustand_alle_regler_herstell
     type Make = fn() -> (Arc<Sim>, Arc<dyn Vendor>);
     let makers: Vec<(&str, Make)> = vec![
         ("goodwe-et", || {
-            (reg_sim("goodwe-et", img(&[(47511, 1), (47512, 0)]), json!({"maxPowerW": 10000})), Arc::new(goodwe_et::GoodweEt))
+            (reg_sim("goodwe-et", img(&[(47505, 10), (47511, 1), (47512, 0)]), json!({"maxPowerW": 10000})), Arc::new(goodwe_et::GoodweEt))
         }),
         ("sofar", || (reg_sim("sofar", sofar_image(0), json!({"keepaliveMs": 45000})), Arc::new(sofar::Sofar))),
         ("foxess-h1", || (reg_sim("foxess-h1", fox_image(0), json!({})), Arc::new(foxess_h1::FoxessH1::default()))),

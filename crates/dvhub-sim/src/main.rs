@@ -45,6 +45,8 @@ fn reg(addr: u16, t: f64) -> u16 {
         35012 => 0x3130,
         35013 => 0x4b2d,
         35014 => 0x4554,
+        // GoodWe „EMS Fallback Mode“: ohne 3 oder 10 steuert DVhub nicht.
+        47505 => 10,
         _ => 0,
     }
 }

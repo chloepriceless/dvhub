@@ -12,7 +12,8 @@
 //! Reihenfolge: Register lesen (`transport.mbRequest`), `gate.setDevicePolicies`, `gate.setRelease`, `gate.submit`
 //! (die ganze Absicht samt Lauf) und `pushLog`.
 //!
-//! Nicht abgespielt: die Sitzungen aus `battery-actuator-orphan.test.js` – sie legen Sicherungsdateien vor dem
+//! Nicht abgespielt: die Sitzungen mit `goodwe-et` (Rust weicht bewusst ab: eigener Schalter, 47505 vor der Übernahme,
+//! Auffrischen alle 10 s – geprüft in `goodwe_frist.rs`, `host_sitzungen.rs`, `profil_simulator.rs`) und die Sitzungen aus `battery-actuator-orphan.test.js` – sie legen Sicherungsdateien vor dem
 //! Host-Start selbst an (`fs.writeFileSync`, nicht im Hook); die verwaisten Sicherungen prüft `host_sitzungen.rs`.
 
 use async_trait::async_trait;
@@ -299,7 +300,8 @@ async fn host_spur_wie_node() {
     for line in SPUR.lines().filter(|l| !l.trim().is_empty()) {
         let spur: Value = serde_json::from_str(line).unwrap();
         let src = spur["src"].as_str().unwrap().to_string();
-        if src.contains("battery-actuator-orphan") {
+        let goodwe = spur["cfg"]["controlWrite"]["gridSetpointW"]["emulate"] == "goodwe-et";
+        if goodwe || src.contains("battery-actuator-orphan") {
             continue;
         }
         match play(&spur).await {
@@ -311,7 +313,7 @@ async fn host_spur_wie_node() {
         }
     }
     assert!(errors.is_empty(), "{} Sitzungen abweichend:\n{}", errors.len(), errors.join("\n"));
-    assert_eq!(played, 26, "alle Sitzungen aus vendors + solis");
+    assert_eq!(played, 21, "alle Sitzungen aus vendors + solis ohne GoodWe");
     assert!(checks > 150, "zu wenig verglichen: {checks}");
     eprintln!("Host-Spur: {played} Sitzungen, {checks} Vergleiche");
 }

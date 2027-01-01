@@ -10,6 +10,14 @@ verweist hierher.
 
 ## [Unreleased]
 
+### Bitte vor dem Update lesen
+- **GoodWe ET/EH/BT/BH: Die Akku-Steuerung ist jetzt ab Werk aus.** Wer sie nutzt, schaltet sie unter „GoodWe-Akkusteuerung“ wieder ein. Vorher
+  die Anleitung lesen (docs/hersteller/goodwe-et.md): Auf manchen Firmwareständen bleibt die Anlage stehen, wenn DVhub nicht läuft.
+
+### Akku-Steuerung
+- GoodWe: DVhub frischt Befehle alle 10 s auf und holt einen stehen gebliebenen Wechselrichter mit „Auto“ zurück. Vor dem Steuern liest DVhub
+  den geräteeigenen Rückfall (47505) und steuert nicht, wenn das Gerät dann abschalten würde.
+
 ## [1.1.1] - 2026-12-30
 
 ### Bitte vor dem Update lesen
