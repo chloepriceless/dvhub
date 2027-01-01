@@ -86,6 +86,10 @@ pub trait HostEnv: Send + Sync {
     fn device_gate(&self) -> Option<String> {
         None
     }
+    /// Frist, in der die gespeicherten Stände früherer Läufe gelesen sein müssen; sonst bleibt der Punkt offen und wird wiederholt.
+    fn lookup_wait(&self) -> Duration {
+        LOOKUP_WAIT
+    }
     /// Sicherungsdatei je Aktuator (`<DATA_DIR>/battery_actuator_<name>.json`); `None` = nur im Speicher.
     fn state_path_for(&self, _name: &str) -> Option<PathBuf> {
         None
@@ -835,7 +839,7 @@ impl BatteryActuatorHost {
         for n in configured_battery_actuators(&cfg) {
             self.instance(&n);
         }
-        self.adopt_orphans(&cfg, LOOKUP_WAIT);
+        self.adopt_orphans(&cfg, self.env.lookup_wait());
         self.reconcile();
     }
 
@@ -943,7 +947,7 @@ impl BatteryActuatorHost {
             ok &= self.halt_release(inst, retry, gate_err.as_deref(), &mut results).await;
         }
         let cfg = self.env.cfg();
-        let end = Instant::now() + LOOKUP_WAIT;
+        let end = Instant::now() + self.env.lookup_wait();
         let mut unread = Vec::new();
         for n in configured_battery_actuators(&cfg) {
             if self.map().contains_key(&n) || !supports(&n) {

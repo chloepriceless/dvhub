@@ -38,6 +38,8 @@ struct Env {
     policies: Mutex<Vec<bool>>,
     /// Decke für den Netzbezug (Netzanschluss, §14a).
     guard: Mutex<GridGuard>,
+    /// Frist für die Suche nach gespeicherten Ständen. Großzügig: Unter Last reichen die 100 ms des Programms nicht immer.
+    lookup: Mutex<std::time::Duration>,
 }
 
 fn cfg(port: u16) -> Value {
@@ -55,6 +57,7 @@ impl Env {
             cfg: Mutex::new(cfg(sim.addr.port())),
             clients: Mutex::new(Default::default()),
             disable_on_batt_read: Mutex::new(false),
+            lookup: Mutex::new(std::time::Duration::from_secs(10)),
             // Nachts, 500 W Last aus dem Netz, Akku 30 %.
             tel: Mutex::new(json!({"gridImportW": 500, "batteryW": 0, "pvW": 0, "loadW": 500, "socPct": 30})),
             calls: Mutex::new(Vec::new()),
@@ -96,6 +99,9 @@ impl Env {
 
 #[async_trait]
 impl HostEnv for Env {
+    fn lookup_wait(&self) -> std::time::Duration {
+        *self.lookup.lock().unwrap()
+    }
     fn cfg(&self) -> dvhub_core::SharedConfig {
         self.cfg.lock().unwrap().clone().into()
     }
@@ -1785,6 +1791,7 @@ async fn haengende_ablage_beim_nachsehen_haelt_die_rueckgabe_nicht_auf() {
     grid_charge(&host).await;
     let fremd = env.state_path_for("sma-speedwire").unwrap();
     let frei = lesen_haengt(fremd);
+    *env.lookup.lock().unwrap() = std::time::Duration::from_millis(100);
     *env.halted.lock().unwrap() = true;
     let t = std::time::Instant::now();
     let r = host.emergency_stop().await;
@@ -1801,6 +1808,7 @@ async fn haengende_ablage_beim_nachsehen_haelt_die_rueckgabe_nicht_auf() {
     host.tick_all().await;
     assert!(t.elapsed() < Duration::from_millis(700), "Takt nach {:?}", t.elapsed());
 
+    *env.lookup.lock().unwrap() = std::time::Duration::from_secs(10);
     frei.send(()).unwrap();
     tokio::time::sleep(Duration::from_millis(300)).await;
     let r = host.emergency_stop_retry().await;
@@ -1817,6 +1825,7 @@ async fn not_halt_vor_dem_lesen_der_eigenen_ablage_antwortet_und_holt_nach() {
     grid_charge(&host).await;
     drop(host);
     let frei = lesen_haengt(env.state_path_for(NAME).unwrap());
+    *env.lookup.lock().unwrap() = std::time::Duration::from_millis(100);
     *env.halted.lock().unwrap() = true;
     let host = host_for(&env);
     let t = std::time::Instant::now();
@@ -1827,6 +1836,7 @@ async fn not_halt_vor_dem_lesen_der_eigenen_ablage_antwortet_und_holt_nach() {
     assert!(r["actuators"][NAME]["error"].as_str().unwrap_or_default().contains(dvhub_core::durable::HANGS), "{r}");
     assert_eq!(sets(&sim).len(), 1, "ohne den gespeicherten Stand geht nichts hinaus");
 
+    *env.lookup.lock().unwrap() = std::time::Duration::from_secs(10);
     frei.send(()).unwrap();
     tokio::time::sleep(Duration::from_millis(300)).await;
     let r = host.emergency_stop_retry().await;
@@ -1872,4 +1882,29 @@ async fn wieder_eingetragenes_lg_bekommt_seine_werte_zurueck() {
     env.cfg.lock().unwrap()["victron"]["host"] = adresse;
     minutes(&env, &host, 5).await;
     assert_eq!(sim_settings(&sim), settings(true, 20, false), "{:?}", env.logs.lock().unwrap());
+}
+
+/// Reicht die Frist nicht, um die gespeicherten Stände zu lesen, nennt der Not-Halt das als offen (der Kern wiederholt) und
+/// verliert nichts: Der nächste Aufruf findet den Besitz.
+#[tokio::test]
+async fn not_halt_mit_abgelaufener_suchfrist_bleibt_offen_und_findet_beim_naechsten_mal() {
+    let (sim, env, host) = setup_stored(SimState::default(), "halt-frist").await;
+    grid_charge(&host).await;
+    drop(host);
+    {
+        let mut c = env.cfg.lock().unwrap();
+        c["manufacturer"] = "fronius".into();
+        c["victron"]["host"] = "192.0.2.7".into();
+        c["controlWrite"] = json!({});
+    }
+    *env.halted.lock().unwrap() = true;
+    *env.lookup.lock().unwrap() = std::time::Duration::ZERO;
+    let host = host_for(&env);
+    let r = host.emergency_stop().await;
+    assert_eq!(r["ok"], false, "{r}");
+    assert!(r.to_string().contains("ließ sich nicht nachsehen"), "{r}");
+    *env.lookup.lock().unwrap() = std::time::Duration::from_secs(10);
+    let r = host.emergency_stop_retry().await;
+    assert!(r["actuators"][NAME]["error"].as_str().unwrap_or_default().contains("Backup-SoC 20 %"), "{r}");
+    assert_eq!(sets(&sim).len(), 1, "nichts gesendet");
 }

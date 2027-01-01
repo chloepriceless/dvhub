@@ -76,6 +76,10 @@ impl Env {
 
 #[async_trait]
 impl HostEnv for Env {
+    // Unter Last reichen die 100 ms des Programms nicht immer, um die gespeicherten Stände zu lesen.
+    fn lookup_wait(&self) -> std::time::Duration {
+        std::time::Duration::from_secs(10)
+    }
     fn cfg(&self) -> dvhub_core::SharedConfig {
         self.cfg.lock().unwrap().clone().into()
     }
