@@ -2114,8 +2114,19 @@ async fn nicht_erlaubter_netz_standard_beendet_die_regel_mit_null_watt() {
 #[tokio::test]
 async fn sungrow_netz_standard_deckt_die_last_statt_null() {
     let frisch = json!({"soc": NOON, "selfConsumptionW": NOON, "pvTotalW": NOON});
-    for (last, soll) in [(json!(3000), 2000), (json!(1300), 1000), (Value::Null, 0)] {
-        let l = lauf(&format!("sungrow-standard-{last}"), sungrow_cfg()).await;
+    // Puffer gegen Netzladen: 300 W, auch wenn die Vorgabe fürs Halten (50 W) in der Konfiguration steht; eigene Werte gelten.
+    for (last, abstand, soll) in [
+        (json!(3000), None, 2000),
+        (json!(1300), None, 1000),
+        (json!(1300), Some(50), 1000),
+        (json!(1300), Some(100), 1200),
+        (Value::Null, None, 0),
+    ] {
+        let mut c = sungrow_cfg();
+        if let Some(w) = abstand {
+            c["optimizer"]["eosGridHoldMarginW"] = json!(w);
+        }
+        let l = lauf(&format!("sungrow-standard-{last}-{abstand:?}"), c).await;
         let a = Arc::new(SungrowAttrappe::default());
         *a.antwort.lock().expect("Sperre") = dvhub_core::ports::ActuatorApply { ok: true, ..Default::default() };
         l.kern.ctx.ports.battery.install(a.clone());

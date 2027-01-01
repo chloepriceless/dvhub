@@ -51,10 +51,17 @@ pub fn defaults() -> Value {
     V.get_or_init(|| {
         let mut v: Value = parse("defaults.json", DEFAULTS_JSON);
         crate::js::normalize_numbers(&mut v);
+        for (group, key, n) in RUST_DEFAULTS {
+            v[*group][*key] = Value::from(*n);
+        }
         v
     })
     .clone()
 }
+
+/// Vorgaben, die in Rust anders sind als in Node (`defaults.json` wird aus Node erzeugt): Gruppe, Feld, Wert.
+/// - `optimizer.eosGridHoldMarginW`: beim Halten trägt der Akku 50 W der Last statt 300 W.
+pub const RUST_DEFAULTS: &[(&str, &str, i64)] = &[("optimizer", "eosGridHoldMarginW", 50)];
 
 /// Felder, die es nur in Rust gibt (nicht aus Node erzeugt, deshalb nicht in `fields.json`, das
 /// `tools/node-oracle/export-data.mjs` überschreibt). Ohne Vorgabewert in `defaults.json`: fehlt das Feld, bleibt
