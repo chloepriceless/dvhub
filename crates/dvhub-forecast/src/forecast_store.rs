@@ -69,13 +69,15 @@ fn month_key(now_ms: i64) -> String {
 pub struct ForecastStore {
     pool: RwLock<Option<Arc<dyn Sql>>>,
     env: Env,
+    /// Die Umstellung des gespeicherten Wetters steht noch aus: Solange geht kein Wetter in die Ablage.
+    weather_basis_open: std::sync::atomic::AtomicBool,
     /// Platz-Wache: freier Anteil in % (Node `getFreeDiskPct('/')`), in Tests ersetzbar.
     pub free_disk_pct: Arc<dyn Fn() -> Option<f64> + Send + Sync>,
 }
 
 impl ForecastStore {
     pub fn new(env: Env) -> Self {
-        Self { pool: RwLock::new(None), env, free_disk_pct: Arc::new(|| get_free_disk_pct("/")) }
+        Self { pool: RwLock::new(None), env, weather_basis_open: Default::default(), free_disk_pct: Arc::new(|| get_free_disk_pct("/")) }
     }
 
     fn pool(&self) -> DbResult<Arc<dyn Sql>> {
@@ -99,7 +101,27 @@ impl ForecastStore {
 
     /// Gespeichertes Wetter auf den heutigen Zeitbezug umstellen (einmalig, nur 1.1). Muss vor dem ersten Schreiben laufen.
     pub async fn ensure_weather_basis(&self) -> DbResult<()> {
-        self.pool()?.batch(WEATHER_BASIS_SQL).await
+        self.require_weather_basis();
+        self.pool()?.batch(WEATHER_BASIS_SQL).await?;
+        self.weather_basis_open.store(false, std::sync::atomic::Ordering::SeqCst);
+        Ok(())
+    }
+
+    /// Ab jetzt wird Wetter erst nach gelungener Umstellung geschrieben.
+    pub fn require_weather_basis(&self) {
+        self.weather_basis_open.store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
+    /// Vor jedem Schreiben von Wetter: eine ausstehende Umstellung erneut versuchen.
+    async fn weather_writable(&self) -> DbResult<()> {
+        if !self.weather_basis_open.load(std::sync::atomic::Ordering::SeqCst) {
+            return Ok(());
+        }
+        self.ensure_weather_basis().await.map_err(|e| {
+            let error = format!("Wetter wird nicht gespeichert, die Umstellung der Ablage scheitert: {}", e.message);
+            self.env.log("forecast_schema_error", json!({ "step": "weather_basis", "error": error }));
+            DbError::msg(error)
+        })
     }
 
     /// Tabellen des Nebelmodus und des pvnode-Wetters (nur 1.1, getrennt vom Node-Schema).
@@ -174,6 +196,7 @@ impl ForecastStore {
         for k in ["ghi_wm2", "dni_wm2", "dhi_wm2", "temperature_c", "wind_speed_ms", "cloud_cover_pct", "visibility_m", "humidity_pct"] {
             p.push(or_default(row.get(k), Value::Null));
         }
+        self.weather_writable().await?;
         self.q(sql, &p).await
     }
 
@@ -531,6 +554,9 @@ impl ForecastStore {
     /// `insertObservedWeatherBatch(rows)` in Teilen zu 5000 Zeilen.
     pub async fn insert_observed_weather_batch(&self, rows: &[Value]) -> DbResult<Value> {
         let mut written = 0usize;
+        if !rows.is_empty() {
+            self.weather_writable().await?;
+        }
         for chunk in rows.chunks(5000) {
             let mut params = Vec::with_capacity(chunk.len() * 5);
             for r in chunk {

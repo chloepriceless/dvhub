@@ -274,3 +274,42 @@ impl Sql for ClientSql {
         self.0.batch_execute(sql).await.map_err(dvhub_forecast::sql::DbError::from)
     }
 }
+
+/// Gelingt die Umstellung nicht, geht kein Wetter in die Ablage: Neue Zeilen würden sonst später mit verschoben.
+#[tokio::test]
+async fn ohne_umstellung_wird_kein_wetter_geschrieben() {
+    #[derive(Default)]
+    struct Stur {
+        heil: std::sync::atomic::AtomicBool,
+        inserts: std::sync::atomic::AtomicUsize,
+    }
+    #[async_trait]
+    impl Sql for Stur {
+        async fn query(&self, sql: &str, _p: &[Value]) -> DbResult<Rows> {
+            if sql.contains("INSERT INTO weather_") {
+                self.inserts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }
+            Ok(Rows::default())
+        }
+        async fn batch(&self, sql: &str) -> DbResult<()> {
+            if sql.contains("ts_basis") && !self.heil.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(dvhub_forecast::sql::DbError::msg("keine Rechte"));
+            }
+            Ok(())
+        }
+    }
+    let db = Arc::new(Stur::default());
+    let (env, _logs) = test_env(cfg(180), DAY);
+    let store = ForecastStore::new(env);
+    store.ensure_schema(db.clone()).await.unwrap();
+    assert!(store.ensure_weather_basis().await.is_err());
+    let row = json!({ "source": "loxone_measured", "ts_utc": "2027-06-20T13:00:00Z", "ghi_wm2": 400 });
+    let e = store.insert_weather(&row).await.expect_err("kein Wetter ohne Umstellung");
+    assert!(e.message.contains("keine Rechte"), "{}", e.message);
+    assert!(store.insert_observed_weather_batch(std::slice::from_ref(&row)).await.is_err());
+    assert_eq!(db.inserts.load(std::sync::atomic::Ordering::SeqCst), 0);
+    db.heil.store(true, std::sync::atomic::Ordering::SeqCst);
+    store.insert_weather(&row).await.unwrap();
+    store.insert_observed_weather_batch(std::slice::from_ref(&row)).await.unwrap();
+    assert_eq!(db.inserts.load(std::sync::atomic::Ordering::SeqCst), 2);
+}
