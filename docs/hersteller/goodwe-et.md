@@ -26,7 +26,8 @@ steht in Register **47505 „EMS Fallback Mode“** (GoodWe-Protokoll „Third-P
 | 10 (Vorgabe) | der letzte Befehl bleibt stehen | steuert |
 | anderer Wert oder nicht lesbar | unbekannt | steuert nicht |
 
-DVhub liest 47505 vor dem ersten Befehl und bei jeder Kontrolle während der Steuerung. DVhub schreibt es nie.
+DVhub liest 47505 vor dem ersten Befehl und bei jeder Kontrolle während der Steuerung. DVhub schreibt es nie. Ist es während
+der Steuerung dreimal in Folge nicht lesbar, gibt DVhub den Akku zurück („Auto“); ein einzelner Lesefehler ändert nichts.
 
 Ein Bericht aus dem Feld (<https://github.com/evcc-io/evcc/issues/36664>, GW15K-ET-20): 47511 sprang rund 40 s nach
 **jedem einzelnen** Write auf 255, der Wechselrichter ging in den „Wait Mode“ (Akku und PV standen, einmal 1,5 Tage),
@@ -98,6 +99,10 @@ Entlade-Boden (`optimizer.hardFloorSocPct`, Vorgabe 5 %) hält DVhub den Akku, s
 
 **Bei 47505 = 10 gibt es keinen Rückfall:** Fällt DVhub aus, bleibt der letzte Befehl stehen (auch Netzladen), bis DVhub
 wieder läuft oder der Wechselrichter neu startet. 47511 ist flüchtig.
+
+**Verbindung ändern:** Erst die Akku-Steuerung ausschalten und warten, bis das Gerät auf „Auto“ steht, dann IP, Port oder
+Unit-ID ändern. Sonst schreibt DVhub an die bisherige Verbindung nichts mehr: Bei ausgeschaltetem Schalter bleibt ein Gerät,
+das auf 255 steht, so stehen.
 
 **Feldtest Akku-Steuerung:**
 1. In der App notieren, welcher Betriebsmodus eingestellt ist.
@@ -185,8 +190,7 @@ die Alternative, falls ein Rohregister am Gerät fehlt.
 
 Quellen (abgerufen 18.11.2026): GoodWe „Third-Party EMS Protocol — MODBUS“
 ([PDF](https://en.goodwe.com/Ftp/EN/Downloads/GW_Third-Party-EMS-Protocol_MODBUS-EN.pdf)), evcc
-[goodwe-hybrid.yaml](https://github.com/evcc-io/evcc/blob/master/templates/definition/meter/goodwe-hybrid.yaml),
-Zusammenfassung in `.planning/docs/research/2026-11-15-goodwe-modbus-control-spec.md` §1–2.
+[goodwe-hybrid.yaml](https://github.com/evcc-io/evcc/blob/master/templates/definition/meter/goodwe-hybrid.yaml).
 
 ## Was fehlt
 

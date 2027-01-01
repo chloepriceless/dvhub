@@ -65,6 +65,8 @@ pub struct State {
     pub grid_guard: dvhub_actuators::battery_core::GridGuard,
     /// (Adresse, noch zu überspringende Lesungen, danach zu scheiternde Lesungen).
     pub fail_reads: Vec<(u32, usize, usize)>,
+    /// Gerade sichtbare Systemhinweise (Kennungen).
+    pub warnings: std::collections::BTreeSet<String>,
     /// `(Adresse, übersprungene Lesungen, Schalter)`: beim passenden Lesen geht `foxess.<Schalter>` aus.
     pub switch_off: Option<(u32, usize, String)>,
     /// Vom Poller veröffentlichte Messwerte statt der wahren (`None` = Messung ohne Verzug).
@@ -123,6 +125,7 @@ impl Sim {
                 feed_in_blocked: false,
                 grid_guard: Default::default(),
                 fail_reads: Vec::new(),
+                warnings: Default::default(),
                 switch_off: None,
                 measured: None,
                 no_battery: false,
@@ -240,6 +243,13 @@ impl CoreDeps for Sim {
     }
     fn grid_guard(&self) -> dvhub_actuators::battery_core::GridGuard {
         self.st.lock().unwrap().grid_guard
+    }
+    fn warning(&self, id: &str, message: Option<&str>) {
+        let w = &mut self.st.lock().unwrap().warnings;
+        match message {
+            Some(_) => w.insert(id.into()),
+            None => w.remove(id),
+        };
     }
     fn push_log(&self, event: &str, data: Value, level: Lv) {
         self.st.lock().unwrap().logs.push((event.into(), data, level.as_str()));

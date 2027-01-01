@@ -258,3 +258,37 @@ async fn fallback_2_waehrend_der_steuerung_gibt_zurueck() {
     assert_eq!(x.writes().last().unwrap().1, vec![1, 0]);
     assert!(x.writes().iter().all(|w| w.0 == 47511));
 }
+
+fn hinweise(x: &Anlage) -> Vec<String> {
+    x.sim.st.lock().unwrap().warnings.iter().cloned().collect()
+}
+
+#[tokio::test]
+async fn hinweise_verschwinden_mit_dem_ausschalten() {
+    // Beim Übernehmen steht das Gerät auf 255: zurückgeholt, Hinweis.
+    let mut x = anlage(sim(255, Value::Null), true);
+    x.lauf(20, Some(-2000.0)).await;
+    assert!(hinweise(&x).iter().any(|h| h.ends_with("_watchdog")), "{:?}", hinweise(&x));
+    // Rückfall, bei dem das Gerät abschalten würde.
+    x.frist = false;
+    x.sim.set(47505, 2);
+    x.lauf(45, Some(-2000.0)).await;
+    assert!(hinweise(&x).iter().any(|h| h.ends_with("_not_supported")), "{:?}", hinweise(&x));
+    x.sim.set_switch(false);
+    x.lauf(10, None).await;
+    assert_eq!(hinweise(&x), Vec::<String>::new());
+}
+
+#[tokio::test]
+async fn fallback_nicht_mehr_lesbar_gibt_nach_drei_versuchen_zurueck() {
+    let mut x = anlage(sim(1, Value::Null), false);
+    x.soll(-2000.0).await;
+    // Ein einzelner Lesefehler ändert nichts.
+    x.sim.fail_read(47505, 0, 1);
+    x.lauf(30, Some(-2000.0)).await;
+    assert!(x.a.owns());
+    x.sim.fail_read(47505, 0, 1000);
+    x.lauf(60, Some(-2000.0)).await;
+    assert!(!x.a.owns());
+    assert_eq!(x.sim.h(47511), 1, "zurück auf Auto, kein Netzladen ohne Aufsicht");
+}

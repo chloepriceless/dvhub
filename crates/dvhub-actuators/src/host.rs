@@ -259,6 +259,11 @@ impl Act {
             Self::Lp1(l) => l.release(),
         }
     }
+    fn clear_warnings(&self) {
+        if let Self::Reg(r) = self {
+            r.clear_warnings();
+        }
+    }
     fn abandon(&self, reason: &str) {
         match self {
             Self::Core(c) => c.abandon(Some(reason)),
@@ -889,6 +894,7 @@ impl BatteryActuatorHost {
                     && !is_true(get(&inst.act().status(), "owns"))
                     && !inst.act().follow_up().await
                 {
+                    inst.act().clear_warnings();
                     self.map().remove(&inst.name);
                 }
                 continue;
