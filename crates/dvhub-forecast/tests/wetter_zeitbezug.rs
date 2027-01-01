@@ -209,8 +209,9 @@ async fn wetter_ohne_direkt_und_streuanteil_ergibt_trotzdem_eine_prognose() {
 
 /// Echte Datenbank: Zeilen des alten Stands werden genau einmal umgestellt. Läuft nur mit `DVHUB_TEST_PG`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[cfg_attr(not(dvhub_test_pg), ignore = "braucht DVHUB_TEST_PG")]
 async fn alter_stand_wird_einmal_umgestellt() {
-    let Some(pool) = postgres("om_basis").await else { return };
+    let pool = postgres("om_basis").await;
     let (env, _logs) = test_env(cfg(180), DAY);
     let store = ForecastStore::new(env);
     store.ensure_schema(pool.clone()).await.unwrap();
@@ -227,6 +228,7 @@ async fn alter_stand_wird_einmal_umgestellt() {
     for _ in 0..2 {
         store.ensure_weather_basis().await.unwrap();
     }
+    eprintln!("PG: alter Stand zweimal umgestellt ({})", pool.query("SELECT version() AS x", &[]).await.unwrap().rows[0]["x"]);
     // Eine neue Zeile gilt von selbst als umgestellt.
     store.insert_weather(&json!({ "ts_utc": "2027-06-20T13:00:00Z", "ghi_wm2": 400, "wind_speed_ms": 4 })).await.unwrap();
     store.ensure_weather_basis().await.unwrap();
@@ -247,14 +249,11 @@ async fn alter_stand_wird_einmal_umgestellt() {
     );
 }
 
-/// Frische Datenbank; `None` ohne `DVHUB_TEST_PG`.
-async fn postgres(name: &str) -> Option<Arc<dyn Sql>> {
-    let Ok(pgv) = std::env::var("DVHUB_TEST_PG") else {
-        eprintln!("übersprungen (DVHUB_TEST_PG fehlt)");
-        return None;
-    };
+/// Frische Datenbank (`DVHUB_TEST_PG=host:port:passwort`).
+async fn postgres(name: &str) -> Arc<dyn Sql> {
+    let pgv = std::env::var("DVHUB_TEST_PG").expect("DVHUB_TEST_PG");
     let mut p = pgv.splitn(3, ':');
-    let (host, port, pw) = (p.next()?, p.next()?, p.next()?);
+    let (host, port, pw) = (p.next().unwrap(), p.next().unwrap(), p.next().unwrap());
     let connect = |db: &str| {
         let cs = format!("host={host} port={port} user=postgres password={pw} dbname={db}");
         async move {
@@ -266,7 +265,7 @@ async fn postgres(name: &str) -> Option<Arc<dyn Sql>> {
     let admin = connect("postgres").await;
     admin.batch_execute(&format!("DROP DATABASE IF EXISTS {name} WITH (FORCE)")).await.unwrap();
     admin.batch_execute(&format!("CREATE DATABASE {name}")).await.unwrap();
-    Some(Arc::new(ClientSql(connect(name).await)))
+    Arc::new(ClientSql(connect(name).await))
 }
 
 struct ClientSql(tokio_postgres::Client);
@@ -282,8 +281,9 @@ impl Sql for ClientSql {
 
 /// Echte Datenbank: Wechselt ein Anbieter von Viertelstunden auf Stunden, bleiben keine alten Zwischenwerte.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[cfg_attr(not(dvhub_test_pg), ignore = "braucht DVHUB_TEST_PG")]
 async fn grobes_raster_ersetzt_das_feine() {
-    let Some(pool) = postgres("om_takt").await else { return };
+    let pool = postgres("om_takt").await;
     let (env, _logs) = test_env(cfg(180), DAY);
     let store = ForecastStore::new(env);
     store.ensure_schema(pool.clone()).await.unwrap();
@@ -347,9 +347,10 @@ fn gruende_fuer_eine_begrenzung() {
 
 /// Echte Datenbank, ganzer Weg: gelernter Faktor in der Prognose, danach die Tageskorrektur am Ertrag von heute.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[cfg_attr(not(dvhub_test_pg), ignore = "braucht DVHUB_TEST_PG")]
 async fn gelernt_und_am_ertrag_nachgefuehrt() {
     use dvhub_forecast::forecast::{ForecastRuntime, Hooks};
-    let Some(db) = postgres("om_lernen").await else { return };
+    let db = postgres("om_lernen").await;
     let now = DAY + 10 * H;
     let mut c = cfg(180);
     c["forecast"]["pv"]["model"] = json!("open_meteo");
@@ -498,4 +499,54 @@ async fn periodenmittel_ohne_versatz() {
         println!("{name}: Schwerpunkt {late:+.1} min zum Sonnenhöchststand");
         assert!(late.abs() < 5.0, "{name}: {late}");
     }
+}
+
+/// Gelingt die Umstellung nicht, geht kein Wetter in die Ablage: Neue Zeilen würden sonst später mit verschoben.
+#[tokio::test]
+async fn ohne_umstellung_wird_kein_wetter_geschrieben() {
+    #[derive(Default)]
+    struct Stur {
+        heil: std::sync::atomic::AtomicBool,
+        inserts: std::sync::atomic::AtomicUsize,
+    }
+    #[async_trait]
+    impl Sql for Stur {
+        async fn query(&self, sql: &str, _p: &[Value]) -> DbResult<Rows> {
+            if sql.contains("INSERT INTO weather_") {
+                self.inserts.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            }
+            Ok(Rows::default())
+        }
+        async fn batch(&self, sql: &str) -> DbResult<()> {
+            if sql.contains("ts_basis") && !self.heil.load(std::sync::atomic::Ordering::SeqCst) {
+                return Err(dvhub_forecast::sql::DbError::msg("keine Rechte"));
+            }
+            Ok(())
+        }
+    }
+    let db = Arc::new(Stur::default());
+    let (env, _logs) = test_env(cfg(180), DAY);
+    let store = ForecastStore::new(env);
+    store.ensure_schema(db.clone()).await.unwrap();
+    assert!(store.ensure_weather_basis().await.is_err());
+    let row = json!({ "source": "loxone_measured", "ts_utc": "2027-06-20T13:00:00Z", "ghi_wm2": 400 });
+    let e = store.insert_weather(&row).await.expect_err("kein Wetter ohne Umstellung");
+    assert!(e.message.contains("keine Rechte"), "{}", e.message);
+    assert!(store.insert_observed_weather_batch(std::slice::from_ref(&row)).await.is_err());
+    assert_eq!(db.inserts.load(std::sync::atomic::Ordering::SeqCst), 0);
+    db.heil.store(true, std::sync::atomic::Ordering::SeqCst);
+    store.insert_weather(&row).await.unwrap();
+    store.insert_observed_weather_batch(std::slice::from_ref(&row)).await.unwrap();
+    assert_eq!(db.inserts.load(std::sync::atomic::Ordering::SeqCst), 2);
+}
+
+/// Weather4Lox: `sr` gilt für die Stunde bis `date`.
+#[test]
+fn weather4lox_strahlung_gehoert_zur_stunde_davor() {
+    use dvhub_forecast::mqtt_weather::{LOXONE_EPOCH_OFFSET_S, build_weather4lox_rows};
+    let epoch = |h: i64| 1_799_971_200 + h * 3600 - LOXONE_EPOCH_OFFSET_S as i64;
+    let raw = json!({ "hfc1_date": epoch(10), "hfc1_sr": 100, "hfc1_tt": 1, "hfc2_date": epoch(11), "hfc2_sr": 300, "hfc2_tt": 2 });
+    let rows = build_weather4lox_rows(Some(&raw), "t", 2);
+    assert_eq!((rows[0]["ts_utc"].as_str(), rows[0]["ghi_wm2"].as_f64()), (Some("2027-01-15T10:00:00.000Z"), Some(300.0)));
+    assert_eq!((rows[0]["temperature_c"].as_f64(), rows[1]["ghi_wm2"].as_f64()), (Some(1.0), None));
 }

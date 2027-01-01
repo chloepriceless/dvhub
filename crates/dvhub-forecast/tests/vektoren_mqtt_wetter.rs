@@ -22,6 +22,17 @@ fn payload(v: Option<&Value>) -> Option<Value> {
     }
 }
 
+/// Abweichung von Node: `sr` ist das Mittel der Stunde bis `date`, die Zeile bekommt also den Wert der folgenden Stunde.
+fn folgestunde<'a>(rows: impl Iterator<Item = &'a mut Value>) {
+    let mut rows: Vec<&mut Value> = rows.filter(|r| r.get("ghi_wm2").is_some()).collect();
+    let means: std::collections::BTreeMap<i64, Value> =
+        rows.iter().filter_map(|r| Some((dvhub_forecast::js::ts_of(r.get("ts_utc"))?, r["ghi_wm2"].clone()))).collect();
+    for r in &mut rows {
+        let next = dvhub_forecast::js::ts_of(r.get("ts_utc")).and_then(|t| means.get(&(t + 3_600_000)));
+        r["ghi_wm2"] = next.cloned().unwrap_or(Value::Null);
+    }
+}
+
 #[test]
 fn reine_funktionen_wie_node() {
     replay(M, "loxoneEpochToUnixMs", 5, |v| {
@@ -33,7 +44,12 @@ fn reine_funktionen_wie_node() {
         ok(mw::topic_suffix(arg(v, 0).and_then(Value::as_str), arg(v, 1).and_then(Value::as_str).unwrap_or(""))
             .map_or(Value::Null, Value::String))
     });
-    replay(M, "buildWeather4loxRows", 5, |v| ok(Value::Array(mw::build_weather4lox_rows(payload(arg(v, 0)).as_ref(), "mqtt", 48))));
+    for v in load(M, "buildWeather4loxRows") {
+        let Outcome::Returns(mut want) = v.outcome.clone() else { panic!("{}", v.src) };
+        folgestunde(want.as_array_mut().unwrap().iter_mut());
+        let got = Value::Array(mw::build_weather4lox_rows(payload(arg(&v, 0)).as_ref(), "mqtt", 48));
+        assert!(dvhub_vectors::same(&want, &got), "{}: soll {want} ist {got}", v.src);
+    }
     replay(M, "buildCustomNowcastRow", 3, |v| {
         ok(mw::build_custom_nowcast_row(arg(v, 0), arg(v, 1).and_then(Value::as_f64).unwrap(), "mqtt").unwrap_or(Value::Null))
     });
@@ -73,7 +89,13 @@ impl mw::WeatherSink for FeedSink {
 async fn sitzungen_wie_node() {
     let mut n = 0;
     for v in load(M, "createMqttWeather").iter().filter(|v| v.replayable()) {
-        let all: Vec<_> = v.events.as_ref().unwrap().iter().flat_map(|e| e.ext.clone()).collect();
+        let mut all: Vec<_> = v.events.as_ref().unwrap().iter().flat_map(|e| e.ext.clone()).collect();
+        // Nur die Stundenprognose von weather4lox; der eigene Messwert (`custom`) gilt für seine Stunde.
+        let stunden = v.events.as_ref().unwrap().iter().any(|e| e.args.first().and_then(Value::as_str).is_some_and(|t| t.contains("/hfc")));
+        folgestunde(all.iter_mut().filter_map(|x| match x {
+            dvhub_vectors::Ext::Callback { label, args, .. } if stunden && label.ends_with("store.insertWeather") => args.first_mut(),
+            _ => None,
+        }));
         let feed = Feed::of(&all);
         let has_obs = arg(v, 1).and_then(|a| a.pointer("/store/insertObservedWeatherBatch")).is_some();
         let state = Arc::new(Mutex::new(initial_forecast_state(0)));

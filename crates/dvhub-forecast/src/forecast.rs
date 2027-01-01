@@ -362,6 +362,8 @@ impl ForecastRuntime {
             tokio::time::sleep(std::time::Duration::from_millis(500)).await;
         }
         if let Some(db) = (self.db)() {
+            // Auch wenn schon das Schema scheitert: kein Wetter vor der Umstellung.
+            self.store.require_weather_basis();
             match self.store.ensure_schema(db).await {
                 Ok(()) => {
                     self.env.log("forecast_schema_ready", json!({}));

@@ -1,6 +1,8 @@
 -- Gespeichertes Wetter einmalig umstellen. Bisher trug eine Zeile von Open-Meteo die Einstrahlung der Stunde VOR ihrem
 -- Zeitpunkt, jetzt die der Stunde danach; Wind lag in km/h in `wind_speed_ms`. `ts_basis` NULL = alter Stand. Die Werte
 -- werden verschoben bzw. umgerechnet, nichts geht verloren. Neue Zeilen bekommen die 1 von selbst.
+-- Rückweg auf 1.1.1: Was die alte Version dann schreibt, bekommt ebenfalls die 1 und behält den alten Zeitbezug. Die
+-- Prognose ab heute ersetzt der nächste Abruf der neuen Version; falsch bleibt nur die Vergangenheit aus dieser Zeit.
 ALTER TABLE weather_forecasts ADD COLUMN IF NOT EXISTS ts_basis SMALLINT;
 ALTER TABLE weather_forecasts ALTER COLUMN ts_basis SET DEFAULT 1;
 ALTER TABLE weather_observed ADD COLUMN IF NOT EXISTS ts_basis SMALLINT;

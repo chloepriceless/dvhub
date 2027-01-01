@@ -44,7 +44,16 @@ impl pf::PvlibEngine for FeedPvlib {
             .find(|c| c.0.ends_with("pythonBridge.call"))
             .map(|c| c.1[0].clone())
             .unwrap_or(Value::Null);
-        rows_of(self.0.next_cb("pythonBridge.call", &[path, input.clone()]))
+        // Strahlung auf ganze W/m², wie die Erwartung in `quarter_weather`.
+        let mut seen = input.clone();
+        for w in seen.get_mut("weather").and_then(Value::as_array_mut).into_iter().flatten() {
+            for k in ["ghi", "dni", "dhi"] {
+                if let Some(v) = w[k].as_f64() {
+                    w[k] = json!(v.round() as i64);
+                }
+            }
+        }
+        rows_of(self.0.next_cb("pythonBridge.call", &[path, seen]))
     }
 }
 
@@ -134,26 +143,29 @@ async fn gewichtetes_mischen_wie_node() {
     assert!(n >= 4, "{n}");
 }
 
-/// Gewollte Abweichung von Node: pvlib bekommt die Stunden als Viertelstunden (Sonnenstand je Abschnittsmitte).
+/// Gewollte Abweichung von Node: pvlib bekommt die Stunde als vier Viertelstunden. Die einzige Wetterzeile der Vektoren
+/// (3.4.2026 ab 10:00 UTC, Standort wie in den Vektoren; global 500, direkt 400, diffus 100 W/m²) mit getrennt gerechneten Werten:
+/// Sonnenstand nach den NOAA-Reihen in der Mitte der Viertelstunde, global und diffus nach Haurwitz, direkt nach Meinel mit
+/// Luftmasse nach Kasten-Young, je auf das Stundenmittel gebracht, auf ganze W/m² gerundet.
 fn quarter_weather(feed: &Feed) {
-    let keys = [("ts_utc", "timestamp"), ("ghi_wm2", "ghi"), ("dni_wm2", "dni"), ("dhi_wm2", "dhi")];
-    let rest = [("temperature_c", "temperature"), ("wind_speed_ms", "wind_speed")];
+    const QUARTERS: [(&str, &str, u32, u32, u32); 4] = [
+        ("10:00", "10:07:30", 487, 397, 97),
+        ("10:15", "10:22:30", 497, 399, 99),
+        ("10:30", "10:37:30", 505, 401, 101),
+        ("10:45", "10:52:30", 511, 402, 102),
+    ];
     for (label, args, _) in feed.callbacks.lock().unwrap().iter_mut() {
         let Some(input) = args.get_mut(1).filter(|_| label.ends_with("pythonBridge.call")) else { continue };
-        let location = input["lat"].as_f64().zip(input["lon"].as_f64());
         let Some(weather) = input.get_mut("weather").and_then(Value::as_array_mut).filter(|w| !w.is_empty()) else { continue };
-        let rows: Vec<Value> = weather
+        assert_eq!(
+            *weather,
+            [json!({ "timestamp": "2026-04-03T10:00:00Z", "ghi": 500, "dni": 400, "dhi": 100, "temperature": 15, "wind_speed": 3 })]
+        );
+        *weather = QUARTERS
             .iter()
-            .map(|w| Value::Object(keys.iter().chain(&rest).map(|(a, b)| ((*a).to_string(), w[*b].clone())).collect()))
-            .collect();
-        *weather = dvhub_forecast::radiation::quarter_rows(&rows, location, true)
-            .rows
-            .iter()
-            .map(|q| {
-                let mut w: serde_json::Map<String, Value> =
-                    keys.iter().chain(&rest).map(|(a, b)| ((*b).to_string(), q[*a].clone())).collect();
-                w.insert("sun_timestamp".into(), q["sun_ts"].clone());
-                Value::Object(w)
+            .map(|(from, sun, ghi, dni, dhi)| {
+                json!({ "timestamp": format!("2026-04-03T{from}:00.000Z"), "sun_timestamp": format!("2026-04-03T{sun}.000Z"),
+                        "ghi": ghi, "dni": dni, "dhi": dhi, "temperature": 15, "wind_speed": 3 })
             })
             .collect();
     }
