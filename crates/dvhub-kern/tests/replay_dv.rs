@@ -855,7 +855,8 @@ async fn fall(teil: &str, name_case: &str, start: &Value, echt: Option<&EchtLog>
                                 let _ = t.enter_halt("rig", Tick { loop_: Loop::Event, seq: 0 }).await;
                             }
                         } else {
-                            ctl_res = Some(mit_status(wl.kern.set_emergency_stop(true, &Actor::default()).await));
+                            let r = wl.kern.set_emergency_stop(true, &Actor::default()).await;
+                            ctl_res = Some(gespeichert(mit_status(r), &wl.kern));
                         }
                     }
                     ("control", "resume") => {
@@ -869,7 +870,8 @@ async fn fall(teil: &str, name_case: &str, start: &Value, echt: Option<&EchtLog>
                                 let _ = t.resume("rig").await;
                             }
                         } else {
-                            ctl_res = Some(mit_status(wl.kern.set_emergency_stop(false, &Actor::default()).await));
+                            let r = wl.kern.set_emergency_stop(false, &Actor::default()).await;
+                            ctl_res = Some(gespeichert(mit_status(r), &wl.kern));
                         }
                     }
                     ("node-fn", f) => {
@@ -1066,6 +1068,16 @@ fn arbiter_im_halt(events: &[Value], idx: usize) -> bool {
 }
 
 /// Node `setEmergencyStop` gibt den HTTP-Status im Ergebnis mit (`status: 200`), Rust als eigenes Feld.
+/// `persisted: null` heißt „noch nicht bestätigt“: DVhub antwortet nach 50 ms und schreibt weiter. Node schreibt vor der
+/// Antwort; verglichen wird deshalb der Ausgang des Schreibens.
+fn gespeichert(mut body: Value, kern: &dvhub_kern::regeltakt::Kern) -> Value {
+    if body.get("persisted") == Some(&Value::Null) {
+        let file = kern.ctx.paths.state_file("control_state.json");
+        body["persisted"] = json!(dvhub_core::durable::outcome(&file, std::time::Duration::from_secs(60)).is_ok());
+    }
+    body
+}
+
 fn mit_status((status, mut body): (u16, Value)) -> Value {
     body["status"] = json!(status);
     // Eigenes Feld von 1.1 (Rücknahme je Gerät), Node kennt es nicht.

@@ -72,22 +72,24 @@ pub fn save_optimizer(file: &Path, all: &[Value], now_ms: i64, last: &LastSaved)
 fn write_rules(file: &Path, rules: Vec<Value>, now_ms: i64, last: &LastSaved, force: bool) -> Result<bool, String> {
     let text = dvhub_core::http::json_text(&Value::Array(rules.clone()));
     let mut l = last.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    if !force && l.as_deref() == Some(text.as_str()) {
+    use dvhub_core::durable::{HALT_WAIT, HANGS, Saved, outcome, save};
+    // Scheiterte der vorige Stand erst im Hintergrund (träge und kaputte Platte), zählt das jetzt als gescheitertes Speichern.
+    let failed = || outcome(file, std::time::Duration::ZERO).err().filter(|e| e != HANGS);
+    let before = failed();
+    if !force && before.is_none() && l.as_deref() == Some(text.as_str()) {
         return Ok(false);
     }
     let iso = dvhub_types::tz::iso_string(now_ms as f64).unwrap_or_default();
     let body = json!({"savedAt": iso, "rules": rules});
     // Der Aufrufer hält die Kern-Sperre: Hängt die Platte, warten Takt und Not-Halt sonst mit. Den Rest schreibt der Hintergrundfaden, der
     // jüngste Stand gewinnt; ob es gelang, sagt [`dvhub_core::durable::outcome`].
-    use dvhub_core::durable::{HALT_WAIT, Saved, outcome, save};
     // Scheitert es, gilt nichts als gespeichert: Auch der vorige Stand muss dann neu geschrieben werden, der Hintergrundfaden hält diesen.
     *l = None;
     let r = save(file, Some(dvhub_core::http::json_text(&body).into_bytes()), false, &|| Some(HALT_WAIT)).map_err(|e| e.to_string())?;
-    if r == Saved::Later {
-        match outcome(file, std::time::Duration::ZERO) {
-            Err(e) if e != dvhub_core::durable::HANGS => return Err(e),
-            _ => {}
-        }
+    if r == Saved::Later
+        && let Some(e) = failed().or(before)
+    {
+        return Err(e);
     }
     *l = Some(text);
     Ok(true)
@@ -101,6 +103,11 @@ pub fn prime(rules: &[Value], last: &LastSaved) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Wartet, bis der Hintergrundfaden den ausstehenden Stand geschrieben hat (auf einem vollen Rechner nach dem Aufruf).
+    fn liegt(f: &Path) -> Result<(), String> {
+        dvhub_core::durable::outcome(f, std::time::Duration::from_secs(60))
+    }
 
     #[test]
     fn rundlauf_ohne_plan_und_laufzeitfelder() {
@@ -116,6 +123,7 @@ mod tests {
         ];
         assert_eq!(save(&f, &rules, 0, &last), Ok(true));
         assert_eq!(save(&f, &rules, 0, &last), Ok(false), "unverändert");
+        liegt(&f).expect("gespeichert");
         let back = read(&f).expect("da").expect("lesbar");
         assert_eq!(back, vec![json!({"id": "a", "target": "gridSetpointW", "value": 5})]);
         std::fs::write(&f, "kaputt").expect("schreiben");
@@ -132,13 +140,20 @@ mod tests {
         let last = LastSaved::default();
         let night = [json!({"id": "nacht", "target": "gridSetpointW", "value": 5000})];
         assert_eq!(save(&f, &[], 0, &last), Ok(true));
+        liegt(&f).expect("gespeichert");
         std::fs::remove_dir_all(&d).expect("weg");
         std::fs::write(&d, "kein Ordner").expect("schreiben");
-        assert!(save(&f, &night, 0, &last).is_err(), "nicht gespeichert");
-        assert!(save(&f, &[], 0, &last).is_err(), "gelöscht, auch das noch nicht gespeichert");
+        assert!(save(&f, &night, 0, &last).and_then(|_| liegt(&f)).is_err(), "nicht gespeichert");
+        assert!(save(&f, &[], 0, &last).and_then(|_| liegt(&f)).is_err(), "gelöscht, auch das noch nicht gespeichert");
         std::fs::remove_file(&d).expect("Platz");
-        assert_eq!(save(&f, &[], 0, &last), Ok(true));
-        assert_eq!(dvhub_core::durable::outcome(&f, std::time::Duration::from_secs(20)), Ok(()));
+        std::fs::create_dir_all(&d).expect("Ordner");
+        // Ein noch ausstehender Stand wird alle 5 s wiederholt.
+        let t = std::time::Instant::now();
+        while liegt(&f).is_err() && t.elapsed() < std::time::Duration::from_secs(60) {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        save(&f, &[], 0, &last).expect("gespeichert");
+        assert_eq!(liegt(&f), Ok(()));
         assert_eq!(read(&f), Some(Ok(vec![])));
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -152,6 +167,7 @@ mod tests {
         let last = LastSaved::default();
         let rules = vec![json!({"id": "a", "target": "gridSetpointW", "value": 1500.0, "big": 1e21})];
         assert_eq!(save(&f, &rules, 0, &last), Ok(true));
+        liegt(&f).expect("gespeichert");
         let text = std::fs::read_to_string(&f).expect("Datei");
         assert!(text.contains(r#""value":1500,"big":1e+21"#), "{text}");
         assert_eq!(last.lock().expect("Sperre").as_deref(), Some(r#"[{"id":"a","target":"gridSetpointW","value":1500,"big":1e+21}]"#));
