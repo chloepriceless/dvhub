@@ -164,16 +164,16 @@ test('Karten-Picker: Übernehmen schreibt in die Eingabefelder, Entwurf und Spei
   const apply = page.document.getElementById('location-picker-apply');
   assert.equal(apply.disabled, true, 'ohne Standort erst nach einem Klick auf die Karte übernehmbar');
 
-  page.leaflet.clickMap(48.125611, 9.432794);
+  page.leaflet.clickMap(52.505558, 13.410959);
   assert.equal(apply.disabled, false);
   apply.click();
 
-  assert.equal(input(page, 'forecast.location.latitude').value, '48.125611');
-  assert.equal(input(page, 'forecast.location.longitude').value, '9.432794');
+  assert.equal(input(page, 'forecast.location.latitude').value, '52.505558');
+  assert.equal(input(page, 'forecast.location.longitude').value, '13.410959');
   assert.deepEqual([...new Set(page.changes)], ['forecast.location.latitude', 'forecast.location.longitude']);
   const draft = vm.runInContext('currentDraftConfig', page.context);
-  assert.equal(draft.forecast.location.latitude, 48.125611);
-  assert.equal(draft.forecast.location.longitude, 9.432794);
+  assert.equal(draft.forecast.location.latitude, 52.505558);
+  assert.equal(draft.forecast.location.longitude, 13.410959);
   assert.equal(page.bodyClasses.has('has-changes'), true, 'Speichern-Leiste sichtbar');
   assert.equal(page.document.getElementById('location-picker-apply'), null, 'Fenster geschlossen');
 });
