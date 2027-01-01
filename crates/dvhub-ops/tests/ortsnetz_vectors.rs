@@ -241,3 +241,28 @@ async fn routen_wie_node() {
     assert!(post.1.lock().expect("l").is_empty());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Die gemeldete Tagesprognose ist die korrigierte aus der Prognose-Antwort, nicht die Reihe im Zustand.
+#[tokio::test]
+async fn tagesprognose_wie_planung_und_anzeige() {
+    use dvhub_core::ports::{ForecastKind, ForecastSlot, ForecastSource};
+    struct Fc(i64);
+    #[async_trait::async_trait]
+    impl ForecastSource for Fc {
+        fn slots(&self, _k: ForecastKind, from: i64, _to: i64) -> Vec<ForecastSlot> {
+            vec![ForecastSlot { ts_ms: from, end_ts_ms: from + 3_600_000, w: 9000.0, source: "roh".into(), confidence: None }]
+        }
+        async fn forecast_response(&self) -> Option<Value> {
+            let start = |ms: i64| dvhub_types::tz::iso_string(ms as f64);
+            Some(serde_json::json!({ "pv": { "slots": [
+                { "start": start(self.0), "powerW": 4000 }, { "start": start(self.0 + 900_000), "powerW": 2000 },
+                { "start": start(self.0 + 48 * 3_600_000), "powerW": 8000 },
+            ] } }))
+        }
+    }
+    let dir = std::env::temp_dir().join(format!("dvhub-p16-ortsnetz-pv-{}", std::process::id()));
+    let now = 1_799_971_200_000 + 12 * 3_600_000;
+    let (ctx, _clock) = mk(&dir, now);
+    ctx.ports.forecast.install(Arc::new(Fc(now)));
+    assert_eq!(dvhub_ops::ortsnetz::pv_today_from_forecast(&ctx).await, Some(1.5));
+}

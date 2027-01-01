@@ -21,6 +21,7 @@ verweist hierher.
   und DVhub vermerkt es im Protokoll.
 - **Wetter über MQTT ergab mit pvlib fast keine PV.** DVhub leitet Direkt- und Streulicht jetzt aus der Gesamtstrahlung ab.
 - **Die Werte von pvnode lagen eine Viertelstunde zu spät.** pvnode stempelt eine Viertelstunde mit ihrem Ende.
+- Die Ortsnetz-Funktion rechnet mit derselben Tagesprognose wie Planung und Anzeige.
 - Das gespeicherte Wetter wird beim ersten Start einmal umgestellt, es geht nichts verloren. Gelernte Werte der Abregelung rechnet DVhub danach
   von selbst neu.
 - **Liefert ein Prognose-Anbieter nur noch Stundenwerte**, bleiben keine alten Viertelstunden mehr dazwischen stehen.

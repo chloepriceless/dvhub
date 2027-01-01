@@ -131,15 +131,32 @@ pub struct Ortsnetz {
     poster: Arc<dyn Poster>,
     running: tokio::sync::Mutex<()>,
     st: Mutex<St>,
-    pv_today: RwLock<PvFn>,
+    /// Test-Naht: ersetzt die Prognose.
+    pv_today: RwLock<Option<PvFn>>,
 }
 
-/// PV-Tagesprognose aus `ctx.ports.forecast`: Summe der PV-Abschnitte des Berliner Tages in kWh.
-pub fn pv_today_from_forecast(ctx: &Ctx) -> Option<f64> {
+/// PV-Tagesprognose aus `ctx.ports.forecast`: Summe der PV-Abschnitte des Berliner Tages in kWh. Wie Planung und Anzeige
+/// (mit Tageskorrektur und Lizenzgrenze); ohne Antwort die Abschnitte aus dem Zustand.
+pub async fn pv_today_from_forecast(ctx: &Ctx) -> Option<f64> {
     let now = ctx.clock.now_ms();
     let off = dvhub_types::tz::berlin_offset_ms(now);
     let day0 = (now + off).div_euclid(86_400_000) * 86_400_000 - off;
-    let slots = ctx.ports.forecast.get().slots(ForecastKind::Pv, day0, day0 + 86_400_000);
+    let port = ctx.ports.forecast.get();
+    let day = day0..day0 + 86_400_000;
+    if let Some(resp) = port.forecast_response().await {
+        let own: Vec<f64> = resp
+            .pointer("/pv/slots")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter(|s| s.get("start").and_then(Value::as_str).and_then(crate::jsdate::date_parse).is_some_and(|t| day.contains(&t)))
+            .filter_map(|s| s.get("powerW").and_then(Value::as_f64))
+            .collect();
+        if !own.is_empty() {
+            return Some(own.iter().sum::<f64>() / 4000.0);
+        }
+    }
+    let slots = port.slots(ForecastKind::Pv, day.start, day.end);
     if slots.is_empty() {
         return None;
     }
@@ -158,13 +175,13 @@ impl Ortsnetz {
             poster,
             running: tokio::sync::Mutex::new(()),
             st: Mutex::new(St { v, forecast_at: i64::MIN / 2, forecast_kwh: None }),
-            pv_today: RwLock::new(Arc::new(pv_today_from_forecast)),
+            pv_today: RwLock::new(None),
         })
     }
 
     /// Test-Naht: Quelle der PV-Tagesprognose.
     pub fn set_pv_today(&self, f: PvFn) {
-        *self.pv_today.write().unwrap_or_else(std::sync::PoisonError::into_inner) = f;
+        *self.pv_today.write().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(f);
     }
 
     fn settings(&self) -> Value {
@@ -205,7 +222,7 @@ impl Ortsnetz {
         (sum > 0.0).then_some(sum)
     }
 
-    fn pv_forecast_kwh(&self) -> Option<f64> {
+    async fn pv_forecast_kwh(&self) -> Option<f64> {
         if self.settings().get("sendPvForecast") == Some(&Value::Bool(false)) {
             return None;
         }
@@ -217,7 +234,11 @@ impl Ortsnetz {
             }
         }
         let f = self.pv_today.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone();
-        let kwh = f(&self.ctx).filter(|k| k.is_finite());
+        let kwh = match f {
+            Some(f) => f(&self.ctx),
+            None => pv_today_from_forecast(&self.ctx).await,
+        }
+        .filter(|k| k.is_finite());
         let mut s = self.st();
         s.forecast_at = now;
         s.forecast_kwh = kwh;
@@ -261,7 +282,7 @@ impl Ortsnetz {
             l3: src.get("l3").cloned(),
             frequency_hz: src.get("frequencyHz").cloned(),
             plant_kwp: self.plant_kwp(),
-            pv_forecast_kwh: self.pv_forecast_kwh(),
+            pv_forecast_kwh: self.pv_forecast_kwh().await,
             model: Some(smartmeter_model(src.get("source").and_then(Value::as_str).unwrap_or("")).into()),
             version: Some(format!("dvhub-{}", crate::app_version::version(&self.ctx))),
         };
