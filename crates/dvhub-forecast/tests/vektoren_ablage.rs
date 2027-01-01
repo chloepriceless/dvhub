@@ -10,6 +10,20 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 use support::*;
 
+/// Gewollte Abweichung von Node: Eine Wetterzeile ohne Einstrahlung überschreibt die gespeicherte nicht.
+fn keep_radiation(feed: &Feed) {
+    const NODE: &str = "ghi_wm2 = EXCLUDED.ghi_wm2, dni_wm2 = EXCLUDED.dni_wm2, dhi_wm2 = EXCLUDED.dhi_wm2,";
+    const HERE: &str = "ghi_wm2 = COALESCE(EXCLUDED.ghi_wm2, weather_forecasts.ghi_wm2), dni_wm2 = CASE WHEN EXCLUDED.ghi_wm2 IS NULL THEN COALESCE(EXCLUDED.dni_wm2, weather_forecasts.dni_wm2) ELSE EXCLUDED.dni_wm2 END, dhi_wm2 = CASE WHEN EXCLUDED.ghi_wm2 IS NULL THEN COALESCE(EXCLUDED.dhi_wm2, weather_forecasts.dhi_wm2) ELSE EXCLUDED.dhi_wm2 END,";
+    const NODE_SEEN: &str = "ghi_wm2 = EXCLUDED.ghi_wm2, temperature_c = EXCLUDED.temperature_c, resolution_seconds";
+    const HERE_SEEN: &str =
+        "ghi_wm2 = COALESCE(EXCLUDED.ghi_wm2, weather_observed.ghi_wm2), temperature_c = EXCLUDED.temperature_c, resolution_seconds";
+    for (_, args, _) in feed.callbacks.lock().unwrap().iter_mut() {
+        if let Some(Value::String(sql)) = args.first_mut() {
+            *sql = squash(sql).replace(NODE, HERE).replace(NODE_SEEN, HERE_SEEN);
+        }
+    }
+}
+
 #[tokio::test]
 async fn ablage_wie_node() {
     let list = load("services/forecast/forecast-store.js", "createForecastStore");
@@ -19,6 +33,7 @@ async fn ablage_wie_node() {
         let feed = Feed::of(&all_ext);
         let cfg = support::arg(v, 0).and_then(|c| c.get("getCfg")).cloned();
         let _ = cfg;
+        keep_radiation(&feed);
         let f2 = Arc::clone(&feed);
         let f3 = Arc::clone(&feed);
         let store = ForecastStore::new(Env {

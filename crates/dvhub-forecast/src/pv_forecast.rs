@@ -7,6 +7,7 @@ use crate::env::{Bump, Env, SharedState, Tasks, lock, spawn_every};
 use crate::fog_guard::FogGuard;
 use crate::js;
 use crate::pv_provider_setup::{PvPlan, plan_pv_providers};
+use crate::radiation;
 use crate::tz;
 use async_trait::async_trait;
 use serde_json::{Map, Value, json};
@@ -395,9 +396,10 @@ fn weather_to_input(rows: &[Value]) -> Vec<Value> {
         .map(|w| {
             json!({
                 "timestamp": w.get("ts_utc").cloned().unwrap_or(Value::Null),
-                "ghi": nn(w, "ghi_wm2", 0.0),
-                "dni": nn(w, "dni_wm2", 0.0),
-                "dhi": nn(w, "dhi_wm2", 0.0),
+                "sun_timestamp": w.get("sun_ts").cloned().unwrap_or(Value::Null),
+                "ghi": w["ghi_wm2"],
+                "dni": w["dni_wm2"],
+                "dhi": w["dhi_wm2"],
                 "temperature": nn(w, "temperature_c", 15.0),
                 "wind_speed": nn(w, "wind_speed_ms", 3.0),
             })
@@ -436,6 +438,7 @@ pub struct PvForecast {
     snapshots: Mutex<Option<Arc<dyn SnapshotSink>>>,
     fog: std::sync::OnceLock<Arc<FogGuard>>,
     inner: Mutex<Inner>,
+    radiation_gap: radiation::GapNotice,
     /// Ein Lauf zur Zeit. Wer es hält, ruft nie selbst einen Weg, der darauf wartet; bei Abbruch oder Absturz wird es frei.
     running: tokio::sync::Mutex<()>,
     /// Laufende Nummer der Anlässe für einen vollen Lauf.
@@ -467,6 +470,7 @@ impl PvForecast {
             snapshots: Mutex::new(None),
             fog: std::sync::OnceLock::new(),
             inner: Mutex::new(Inner::default()),
+            radiation_gap: Default::default(),
             running: tokio::sync::Mutex::new(()),
             wanted: AtomicU64::new(0),
             covered: AtomicU64::new(0),
@@ -707,8 +711,11 @@ impl PvForecast {
                 let now = self.env.now();
                 let end = now + 72 * 3600 * 1000;
                 let w = self.store.get_latest_weather(&js::iso(hour_start(now)), &js::iso(end)).await?;
-                if !w.is_empty() {
-                    input["weather"] = Value::Array(weather_to_input(&w));
+                let location = input["lat"].as_f64().zip(input["lon"].as_f64());
+                let quarters = radiation::quarter_rows(&w, location, true);
+                self.radiation_gap.note(&self.env, "pvlib", quarters.gap);
+                if !quarters.rows.is_empty() {
+                    input["weather"] = Value::Array(weather_to_input(&quarters.rows));
                 }
                 Ok(engine.call(&input).await?.unwrap_or_default())
             }

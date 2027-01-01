@@ -16,6 +16,18 @@ verweist hierher.
 - Ist der Akku voll und die Einspeisung gesperrt (zum Beispiel bei negativen Preisen), lässt DVhub der PV mindestens 100 W
   Platz. Bisher konnte sie gedrosselt bleiben, obwohl das Haus sie gebraucht hätte.
 
+### PV-Prognose und Wetter
+- **Die Prognose aus Open-Meteo lag rund eine halbe Stunde zu spät.** Morgens war sie zu niedrig, nachmittags zu hoch. Betroffen waren pvlib und
+  Open-Meteo, auch als Teil der Mischung.
+- **Das Open-Meteo-Modell rechnet jetzt die Richtung deiner Dachflächen mit**, nicht nur die Neigung. Die Werte können sich deutlich ändern,
+  bei Südflächen im Herbst und Winter nach oben.
+- **Der Wind wurde 3,6-fach zu hoch gespeichert** (km/h als m/s, auch bei Wetter von Weather4Lox). Die Familienseite zeigte ihn entsprechend falsch.
+- **Fehlende Einstrahlung zählt nicht mehr als Nacht.** DVhub behält die letzten Werte. Gibt es für eine Stunde keine, endet die Prognose dort
+  und DVhub vermerkt es im Protokoll.
+- **Wetter über MQTT ergab mit pvlib fast keine PV.** DVhub leitet Direkt- und Streulicht jetzt aus der Gesamtstrahlung ab.
+- Das gespeicherte Wetter wird beim ersten Start einmal umgestellt, es geht nichts verloren. Gelernte Werte der Abregelung rechnet DVhub danach
+  von selbst neu.
+
 ## [1.1.1] - 2026-12-30
 
 ### Bitte vor dem Update lesen

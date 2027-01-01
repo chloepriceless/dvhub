@@ -76,6 +76,7 @@ pub mod pvnode_backfill;
 pub mod pvnode_client;
 pub mod pvnode_plans;
 pub mod pvnode_quota;
+pub mod radiation;
 pub mod routes;
 pub mod solcast_client;
 #[allow(clippy::all)]
