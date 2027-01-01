@@ -22,6 +22,9 @@ verweist hierher.
 - Das gespeicherte Wetter wird beim ersten Start einmal umgestellt, es geht nichts verloren. Gelernte Werte der Abregelung rechnet DVhub danach
   von selbst neu.
 - **Liefert ein Prognose-Anbieter nur noch Stundenwerte**, bleiben keine alten Viertelstunden mehr dazwischen stehen.
+- **Die PV-Prognose lernt jetzt von deiner Anlage.** Je Dienst gleicht DVhub dauerhafte Abweichungen aus und gewichtet die
+  Mischung nach den letzten 28 Tagen. Abgeregelte Zeiten zählen nicht mit.
+- **Kommt am laufenden Tag deutlich weniger an als vorhergesagt**, kürzt DVhub den Rest des Tages. Liegt Schnee, auch den nächsten.
 
 ## [1.1.1] - 2026-12-30
 

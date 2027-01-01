@@ -439,6 +439,8 @@ pub struct PvForecast {
     fog: std::sync::OnceLock<Arc<FogGuard>>,
     inner: Mutex<Inner>,
     radiation_gap: radiation::GapNotice,
+    /// Lernende Korrektur; ohne sie gehen die Dienste unverändert in die Mischung.
+    learning: std::sync::OnceLock<Arc<crate::pv_learning::PvLearning>>,
     /// Ein Lauf zur Zeit. Wer es hält, ruft nie selbst einen Weg, der darauf wartet; bei Abbruch oder Absturz wird es frei.
     running: tokio::sync::Mutex<()>,
     /// Laufende Nummer der Anlässe für einen vollen Lauf.
@@ -471,6 +473,7 @@ impl PvForecast {
             fog: std::sync::OnceLock::new(),
             inner: Mutex::new(Inner::default()),
             radiation_gap: Default::default(),
+            learning: std::sync::OnceLock::new(),
             running: tokio::sync::Mutex::new(()),
             wanted: AtomicU64::new(0),
             covered: AtomicU64::new(0),
@@ -489,6 +492,41 @@ impl PvForecast {
     }
 
     /// Einzige Stelle, an der gedämpft wird: ungedämpfte Reihe hinein, auszuliefernde Reihe heraus.
+    pub fn set_learning(&self, l: Arc<crate::pv_learning::PvLearning>) {
+        let _ = self.learning.set(l);
+    }
+
+    /// Reihen mal gelerntem Faktor, dazu die gelernten Gewichte.
+    async fn corrected(&self, by_slot: &Map<String, Value>) -> (Map<String, Value>, Option<Map<String, Value>>) {
+        let Some(l) = self.learning.get() else { return (by_slot.clone(), None) };
+        let learned = l.current().await;
+        let rows = by_slot
+            .iter()
+            .map(|(k, v)| {
+                let f = learned.factor.get(k).copied().unwrap_or(1.0);
+                let v = v.as_array().map_or_else(|| v.clone(), |a| Value::Array(crate::pv_learning::scaled(a, f)));
+                (k.clone(), v)
+            })
+            .collect();
+        (rows, learned.weights)
+    }
+
+    /// Mischung mit den gelernten Gewichten; Viertelstunden, für die sie keinen Dienst haben, mit den üblichen.
+    async fn merged(&self, by_slot: &Map<String, Value>, weights: Option<Map<String, Value>>) -> (Vec<Value>, Value) {
+        let all = Value::Object(by_slot.clone());
+        let (merged, used) = merge_pv_forecasts_weighted(&all, Some(self.store.as_ref()), Some(&self.env)).await;
+        let Some(long) = weights else { return (merged, used) };
+        let long = Value::Object(long);
+        let mut by_ts: std::collections::BTreeMap<i64, Value> =
+            merged.into_iter().filter_map(|r| Some((js::ts_of(r.get("ts_utc"))?, r))).collect();
+        let learned = crate::ensemble::merge_forecasts(Some(&all), Some(&long));
+        if learned.is_empty() {
+            return (by_ts.into_values().collect(), used);
+        }
+        by_ts.extend(learned.into_iter().filter_map(|r| Some((js::ts_of(r.get("ts_utc"))?, r))));
+        (by_ts.into_values().collect(), long)
+    }
+
     async fn served(&self, raw: &[Value]) -> Vec<Value> {
         match self.fog.get() {
             Some(f) => f.evaluate(raw).await.apply(raw),
@@ -646,12 +684,15 @@ impl PvForecast {
             i.last_provider_slots = Some(by_slot.clone());
         }
         let present = slots.iter().filter(|(_, v)| !v.is_empty()).count();
+        // Ab hier korrigiert; Schnappschüsse und `last_provider_slots` behalten die Reihen der Dienste.
+        let (corrected, long) = self.corrected(&by_slot).await;
+        let slots: Vec<(&str, Vec<Value>)> =
+            slots.iter().map(|(k, _)| (*k, corrected.get(*k).and_then(Value::as_array).cloned().unwrap_or_default())).collect();
 
         let mut weights: Option<Value> = None;
         let mut updated = false;
         if present >= 2 {
-            let (merged, w) =
-                merge_pv_forecasts_weighted(&Value::Object(by_slot.clone()), Some(self.store.as_ref()), Some(&self.env)).await;
+            let (merged, w) = self.merged(&corrected, long).await;
             weights = Some(w);
             if !merged.is_empty() {
                 let served = self.served(&merged).await;
@@ -956,6 +997,8 @@ impl PvForecast {
             .collect();
         if present < 2 {
             self.store.insert_pv_forecast_batch(&pvnode_rows).await?;
+            let (corrected, _) = self.corrected(&by_slot).await;
+            let slots = corrected.get("pvnode").and_then(Value::as_array).cloned().unwrap_or_default();
             let served = self.served(&slots).await;
             self.publish(Published::single("pvnode", 0.5, &slots), &served);
             {
@@ -967,8 +1010,8 @@ impl PvForecast {
             self.env.log("pvnode_refresh_single", json!({ "slots": slots.len() }));
             return Ok(());
         }
-        let (merged, weights) =
-            merge_pv_forecasts_weighted(&Value::Object(by_slot.clone()), Some(self.store.as_ref()), Some(&self.env)).await;
+        let (corrected, long) = self.corrected(&by_slot).await;
+        let (merged, weights) = self.merged(&corrected, long).await;
         if !merged.is_empty() {
             let served = self.served(&merged).await;
             self.store.insert_pv_forecast_batch(&combined_rows(&served)).await?;

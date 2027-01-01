@@ -301,3 +301,160 @@ async fn grobes_raster_ersetzt_das_feine() {
     assert_eq!(n("pvnode").await, 3);
     assert_eq!(n("combined").await, 12, "die Mischung schreibt auch Teilmengen");
 }
+
+/// Nichts Begrenztes wird gelernt: weder vermerkte Abregelung noch ein voller Akku noch eine flache Kappe.
+#[test]
+fn lernen_ohne_begrenzte_zeiten() {
+    use dvhub_forecast::pv_learning::{History, learn, plateau_slots};
+    use std::collections::{HashMap, HashSet};
+    let (mut forecast, mut actual) = (BTreeMap::new(), BTreeMap::new());
+    for d in 1..=20 {
+        for q in 0..96 {
+            let t = DAY - d * 24 * H + q * H / 4;
+            // Glockenförmig wie ein klarer Tag; der Ertrag ist 80 % davon, der Laderegler kappt bei 3,2 kW.
+            let w = (5000.0 * mu(t)).max(0.0);
+            forecast.insert(t, w);
+            actual.insert(t, (0.8 * w).min(2400.0));
+        }
+    }
+    let snapshots = HashMap::from([("open_meteo".to_string(), forecast)]);
+    let factor = |actual: &BTreeMap<i64, f64>, curtailed: &HashSet<i64>| {
+        learn(&History { snapshots: &snapshots, actual, curtailed, today: "2027-06-21", zone: "UTC", location: (LAT, LON) }).factor["open_meteo"]
+    };
+    let flat = plateau_slots(&actual);
+    let (with, without) = (factor(&actual, &flat), factor(&actual, &HashSet::new()));
+    println!("Faktor mit Leistungsgrenze ausgenommen {with:.3}, mitgelernt {without:.3} (richtig 0,800)");
+    assert!((with - 0.8).abs() < 0.005, "{with}");
+    assert!(without < 0.77, "{without}");
+    // Ohne Kappung gilt ein klarer Tag nirgends als begrenzt.
+    let free: BTreeMap<i64, f64> = snapshots["open_meteo"].iter().map(|(t, w)| (*t, 0.8 * w)).collect();
+    assert!(plateau_slots(&free).is_empty());
+}
+
+#[test]
+fn gruende_fuer_eine_begrenzung() {
+    use dvhub_forecast::pv_learning::curtail_reason;
+    let cfg = json!({ "optimizer": { "inverterMaxPowerW": 10000 } });
+    let r = |live: Value| curtail_reason(&live, &cfg);
+    assert_eq!(r(json!({ "ctrl": { "forcedOff": true } })), Some("Direktvermarkter-Abregelung"));
+    assert_eq!(r(json!({ "victron": { "soc": 97 } })), Some("Akku fast voll"));
+    assert_eq!(r(json!({ "feedInLimitW": 7000, "victron": { "gridExportW": 6950 } })), Some("Einspeisegrenze erreicht"));
+    assert_eq!(r(json!({ "eebus": { "applied": { "productionBlock": true } } })), Some("Erzeugungsgrenze des Netzbetreibers"));
+    assert_eq!(r(json!({ "victron": { "pvTotalW": 11000, "batteryChargeW": 1100 } })), Some("Wechselrichter an der Leistungsgrenze"));
+    assert_eq!(r(json!({ "victron": { "pvTotalW": 11000, "batteryChargeW": 5000, "soc": 60 } })), None);
+    assert_eq!(r(Value::Null), None);
+}
+
+/// Echte Datenbank, ganzer Weg: gelernter Faktor in der Prognose, danach die Tageskorrektur am Ertrag von heute.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn gelernt_und_am_ertrag_nachgefuehrt() {
+    use dvhub_forecast::forecast::{ForecastRuntime, Hooks};
+    let Some(db) = postgres("om_lernen").await else { return };
+    let now = DAY + 10 * H;
+    let mut c = cfg(180);
+    c["forecast"]["pv"]["model"] = json!("open_meteo");
+    // Die Tabellen der Messwerte legt sonst die Ablage an.
+    db.batch(
+        "CREATE TABLE energy_slots_15m (slot_start_utc TIMESTAMPTZ, series_key TEXT, source_kind TEXT, value_num DOUBLE PRECISION, unit TEXT);
+         CREATE TABLE timeseries_samples (ts_utc TIMESTAMPTZ, series_key TEXT, value_num DOUBLE PRECISION)",
+    )
+    .await
+    .unwrap();
+    let build = |c: Value| {
+        let (env, _logs) = test_env(c, now);
+        let d = db.clone();
+        let fetch = ScriptedFetch::new(|_, _| Err(dvhub_forecast::fetch::FetchError::Network("kein Netz".into())));
+        let hooks = Hooks { has_telemetry: Arc::new(|| true), ..Hooks::default() };
+        let sites = Arc::new(dvhub_forecast::vrm_forecast::NumericSiteOnly);
+        ForecastRuntime::new(env, Arc::new(move || Some(d.clone())), Arc::new(fetch), 1, sites, hooks)
+    };
+    let rt = build(c.clone());
+    rt.store.ensure_schema(db.clone()).await.unwrap();
+    rt.store.ensure_weather_basis().await.unwrap();
+    for i in 0..48 {
+        let (g, n, d) = hour_mean(DAY + (i + 1) * H);
+        let row = json!({ "provider": "open_meteo", "ts_utc": dvhub_forecast::js::iso(DAY + i * H), "ghi_wm2": g, "dni_wm2": n, "dhi_wm2": d, "temperature_c": 15 });
+        rt.store.insert_weather(&row).await.unwrap();
+    }
+    let day = |rows: &[Value]| first_day(rows).into_iter().filter(|(t, _)| *t >= now).map(|(_, w)| w).sum::<f64>();
+    let state = |rt: &ForecastRuntime| rt.state.lock().unwrap().pointer("/pv/data").and_then(Value::as_array).cloned().unwrap();
+    rt.pv.run_forecast().await.unwrap();
+    let raw = day(&state(&rt));
+
+    // 20 Tage: geliefert werden 80 % der Vorhersage; jeden zweiten Tag mittags abgeregelt (200 W, vermerkt oder Akku voll).
+    let from = dvhub_forecast::js::iso(DAY - 20 * 24 * H);
+    let to = dvhub_forecast::js::iso(DAY - H / 4);
+    let slots = format!(
+        "SELECT t, extract(hour FROM t AT TIME ZONE 'UTC') BETWEEN 2 AND 19 AS light,
+                extract(hour FROM t AT TIME ZONE 'UTC') IN (10, 11) AND extract(day FROM t AT TIME ZONE 'UTC')::int % 2 = 0 AS cut,
+                extract(day FROM t AT TIME ZONE 'UTC')::int % 4 = 0 AS full_battery,
+                -- Glockenförmig wie ein klarer Tag (eine flache Reihe gälte als gekappt).
+                greatest(20, 1000 * sin(pi() * (extract(epoch FROM (t AT TIME ZONE 'UTC')::time) / 3600 - 2) / 18)) AS shape
+         FROM generate_series('{from}'::timestamptz, '{to}'::timestamptz, interval '15 min') t"
+    );
+    db.batch(&format!(
+        "INSERT INTO forecast_snapshots (forecast_date, target_date, slot_utc, layer, power_w, fetched_at)
+           SELECT t::date, t::date, t, 'open_meteo', CASE WHEN light THEN shape ELSE 0 END, t - interval '1 day' FROM ({slots}) s;
+         INSERT INTO energy_slots_15m
+           SELECT t, 'pv_total_w', 'local_live', (CASE WHEN cut THEN 200 WHEN light THEN 0.8 * shape ELSE 0 END) / 4000.0, 'kWh' FROM ({slots}) s;
+         INSERT INTO pv_curtailed_slots SELECT t, 'Test' FROM ({slots}) s WHERE cut AND NOT full_battery;
+         INSERT INTO timeseries_samples SELECT t, 'battery_soc_pct', 99 FROM ({slots}) s WHERE cut AND full_battery"
+    ))
+    .await
+    .unwrap();
+
+    // Schnappschüsse von vor der Umstellung des Wetters zählen nicht.
+    db.batch("UPDATE pv_learning_basis SET at = '2027-06-22'").await.unwrap();
+    let rt = build(c.clone());
+    rt.store.ensure_schema(db.clone()).await.unwrap();
+    rt.pv.run_forecast().await.unwrap();
+    assert!((day(&state(&rt)) / raw - 1.0).abs() < 0.001, "alte Schnappschüsse");
+    db.batch("UPDATE pv_learning_basis SET at = '2000-01-01'").await.unwrap();
+
+    let rt = build(c.clone());
+    rt.store.ensure_schema(db.clone()).await.unwrap();
+    rt.pv.run_forecast().await.unwrap();
+    let learned = day(&state(&rt)) / raw;
+    assert!((learned - 0.8).abs() < 0.002, "{learned}");
+    let mut off = c.clone();
+    off["forecast"]["pv"]["correction"] = json!({ "biasEnabled": false });
+    let plain = build(off);
+    plain.store.ensure_schema(db.clone()).await.unwrap();
+    plain.pv.run_forecast().await.unwrap();
+    assert!((day(&state(&plain)) / raw - 1.0).abs() < 0.001, "abgeschaltet");
+
+    // Heute kommt in den letzten drei Stunden nur halb so viel wie (gelernt korrigiert) vorhergesagt: 3000 W × 0,8 × 0,5.
+    let past = format!(
+        "SELECT t FROM generate_series('{}'::timestamptz, '{}'::timestamptz, interval '15 min') t",
+        dvhub_forecast::js::iso(now - 3 * H),
+        dvhub_forecast::js::iso(now - H / 4)
+    );
+    db.batch(&format!(
+        "DELETE FROM pv_forecasts WHERE ts_utc < '{}';
+         INSERT INTO pv_forecasts (model, ts_utc, power_w) SELECT 'open_meteo', t, 3000 FROM ({past}) p;
+         INSERT INTO energy_slots_15m SELECT t, 'pv_total_w', 'local_live', 1200 / 4000.0, 'kWh' FROM ({past}) p",
+        dvhub_forecast::js::iso(now)
+    ))
+    .await
+    .unwrap();
+    let resp = rt.build_forecast_response().await;
+    let meta = &resp["meta"]["pvCorrection"];
+    assert_eq!(meta["stage"], "stage1", "{meta}");
+    assert!((meta["factor"].as_f64().unwrap() - 0.5).abs() < 0.02, "{meta}");
+    let at = |rows: &[Value], key: &str, w: &str| {
+        rows.iter().find(|r| dvhub_forecast::js::ts_of(r.get(key)) == Some(now + H)).and_then(|r| r[w].as_f64()).unwrap()
+    };
+    let ratio = at(resp["pv"]["slots"].as_array().unwrap(), "start", "powerW") / at(&state(&rt), "ts_utc", "power_w");
+    assert!((ratio - 0.5).abs() < 0.02, "{ratio}");
+}
+
+#[test]
+fn schnee_kommt_mit_dem_wetter() {
+    use dvhub_forecast::weather_fetch::{add_snow, request_url, to_slot_start};
+    assert!(request_url(Some(&json!(LAT)), Some(&json!(LON))).contains(",snowfall,snow_depth&"));
+    let mut rows: Vec<Value> = (0..3).map(|i| json!({ "ts_utc": dvhub_forecast::js::iso(DAY + i * H) })).collect();
+    add_snow(&mut rows, &json!({ "hourly": { "snowfall": [0.0, 1.5, 0.0], "snow_depth": [0.01, 0.02, 0.03] } }));
+    let rows = to_slot_start(&rows);
+    // Der Schneefall gilt wie die Einstrahlung für die Stunde davor, die Schneehöhe für den Zeitpunkt.
+    assert_eq!((rows[0]["snowfall_cm"].as_f64(), rows[0]["snow_depth_cm"].as_f64()), (Some(1.5), Some(1.0)));
+}

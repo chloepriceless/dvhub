@@ -37,3 +37,19 @@ PV-Prognose für morgen um 45 % gesenkt“. Statt 20 kWh plant DVhub mit 11 kWh.
 Prognose unverändert.
 
 **Wann ausschalten?** Wenn deine Anlage oft über dem Nebel liegt, zum Beispiel am Berg.
+
+## Die Prognose lernt von deiner Anlage
+
+Das läuft von selbst, es ist nichts einzustellen.
+
+- **Je Prognosedienst:** DVhub vergleicht die letzten 14 Tage. Lag ein Dienst dauerhaft zu hoch oder zu niedrig, wird seine
+  Prognose entsprechend umgerechnet (höchstens halbiert, höchstens um 30 % angehoben). Dafür braucht es 5 auswertbare Tage.
+- **Gewichte der Mischung:** Ab 7 Tagen zählen die Fehler der letzten 28 Tage. Der genaueste Dienst wiegt am meisten.
+- **Am laufenden Tag:** Kommt in den letzten 3 Stunden weniger als 70 % der Prognose an, wird der Rest des Tages gekürzt.
+  Liegt Schnee, gilt die Kürzung auch am nächsten Tag (höchstens 48 Stunden).
+
+Zeiten, in denen die Erzeugung begrenzt war, lernt DVhub nicht mit: Börsenpreis bei null oder darunter, Abregelung durch den
+Direktvermarkter oder Netzbetreiber, Einspeisegrenze, voller Akku, Wechselrichter oder Laderegler an der Leistungsgrenze.
+
+Abschalten lässt sich das Lernen nur in der Konfigurationsdatei: `forecast.pv.correction.biasEnabled` (Umrechnung je Dienst)
+und `forecast.pv.correction.longWeightsEnabled` (Gewichte), beide ab Werk an.

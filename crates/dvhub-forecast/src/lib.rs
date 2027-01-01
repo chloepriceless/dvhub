@@ -65,6 +65,7 @@ pub mod open_meteo_archive;
 pub mod open_meteo_solar;
 pub mod pv_forecast;
 pub mod pv_intraday_correction;
+pub mod pv_learning;
 // Anschluss-Absicht der Intraday-Korrektur: einziger korrekter Produktions-Aufrufer ist der Rust-Pendant von
 // services/forecast/index.js -> buildForecastResponse (crate::forecast; Node-Vorlage L19–20), der außerhalb der
 // Dateiliste des Auftrags liegt, der das Modul angelegt hat (Folgetag-Auftrag). Bis dahin öffentliche API,

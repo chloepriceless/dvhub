@@ -12,14 +12,8 @@
 //! — Node fängt jeden Pfad in `try/catch` (L147, L256–259); in Rust gibt es keine werfenden Pfade:
 //! kein `unwrap`, keine ungeprüften Indizes, zeitkritische Arithmetik rechnet mit `checked`/`saturating`/`i128`.
 //!
-//! Anschluss (Begründung): [`correct_pv_forecast`] ist ein reines Rechenmodul ohne Seiteneffekte (Node-Vorlage
-//! L13–17: „keine Abhängigkeiten, keine Konsolenausgaben, keine Seiteneffekte“; Zustand wird als `Input::state`
-//! hinein- und als `Output::state` herausgereicht). Einziger korrekter Produktions-Aufrufer ist der Node-Pendant
-//! `services/forecast/index.js` → `buildForecastResponse` (Node-Vorlage L19–20) — in Rust [`crate::forecast`] —,
-//! der außerhalb der Dateiliste des Auftrags liegt, der dieses Modul angelegt hat (erlaubt waren nur
-//! `pv_intraday_correction.rs` und `lib.rs`); dort andocken ist ein Folgetag-Auftrag. Bis dahin öffentliche API,
-//! aus `lib.rs` re-exportiert (`pub use pv_intraday_correction::correct_pv_forecast;`), ohne interne Abhängigkeiten,
-//! und vollständig durch `tests/vektoren_pv_tageskorrektur.rs` abgedeckt (5380 Vektoren inkl. der `toFixed(2)`-Kanten).
+//! Angeschlossen in [`crate::forecast`] (`buildForecastResponse`): trifft Planung und Anzeige, Gespeichertes bleibt
+//! unverändert. Rechnung abgedeckt durch `tests/vektoren_pv_tageskorrektur.rs`.
 
 use crate::tz;
 use std::collections::{HashMap, HashSet};

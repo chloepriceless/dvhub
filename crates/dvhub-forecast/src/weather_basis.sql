@@ -39,3 +39,9 @@ WITH old AS (
 )
 UPDATE weather_observed w SET ghi_wm2 = m.ghi_wm2, ts_basis = 1
 FROM moved m WHERE w.source = m.source AND w.ts_utc = m.ts_utc;
+
+-- Ab wann die Schnappschüsse der wettergerechneten Dienste zur neuen Zeitlage passen.
+CREATE TABLE IF NOT EXISTS pv_learning_basis (key TEXT PRIMARY KEY, at TIMESTAMPTZ NOT NULL DEFAULT NOW());
+INSERT INTO pv_learning_basis (key) VALUES ('weather') ON CONFLICT (key) DO NOTHING;
+-- Viertelstunden, in denen die Erzeugung begrenzt war: weder gelernt noch als Wetter gewertet.
+CREATE TABLE IF NOT EXISTS pv_curtailed_slots (slot_utc TIMESTAMPTZ PRIMARY KEY, reason TEXT NOT NULL);
