@@ -244,6 +244,16 @@ async fn lauf(n: usize, case: &Value) -> Option<String> {
     srv.start().await;
     let mut sock = tokio::net::TcpStream::connect(("127.0.0.1", port)).await.ok();
     tokio::time::sleep(Duration::from_millis(30)).await;
+    // Ein nicht erlaubter Client wird beim Annehmen protokolliert, das gehört nicht zum ersten Schritt. Auf einem vollen Rechner
+    // dauert das Annehmen länger als 30 ms.
+    if sock.is_some() && !sc["allow"].is_null() && case["out"][0]["closed"] == json!(true) {
+        let t = std::time::Instant::now();
+        while !env.logs.lock().expect("Sperre").iter().any(|l| l[0] == "modbus_unauthorized_client")
+            && t.elapsed() < Duration::from_secs(20)
+        {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
     let mut zu = false;
     let mut fehler = None;
     let mut soll = BTreeMap::new();

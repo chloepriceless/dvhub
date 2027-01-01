@@ -105,8 +105,7 @@ Quellen (abgerufen 18.11.2026): evcc
 [growatt-hybrid.yaml](https://github.com/evcc-io/evcc/blob/master/templates/definition/meter/growatt-hybrid.yaml),
 [8none1/growatt_sph_nodered registers.md](https://github.com/8none1/growatt_sph_nodered/blob/main/registers.md),
 Growatt „Modbus RTU Protocol II“ V1.24 (Spiegel im Repo [johanmeijer/grott](https://github.com/johanmeijer/grott)),
-Plexlog-Treiber `GrowattProtocollA` als Strukturhinweis (nur gelesen, kein Code übernommen), Zusammenfassung in
-`.planning/docs/research/2026-11-15-growatt-modbus-control-spec.md` §1–2.
+Plexlog-Treiber `GrowattProtocollA` als Strukturhinweis (nur gelesen, kein Code übernommen).
 
 ## Akku-Steuerung (eingeschränkt, Beta)
 

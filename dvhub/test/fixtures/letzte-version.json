@@ -1,5 +1,5 @@
 {
-  "version": "1.1.0",
+  "version": "1.1.1",
   "roots": [
     "allowedHosts",
     "apiToken",
@@ -21,6 +21,7 @@
     "family",
     "feedInCap",
     "forecast",
+    "foxess",
     "gridConnection",
     "gridPositiveMeans",
     "httpPort",
@@ -29,6 +30,7 @@
     "installerPortal",
     "integrations",
     "keepalivePulseSec",
+    "lgEss",
     "licensing",
     "llm",
     "loadSeparation",
@@ -61,6 +63,7 @@
     "security",
     "setupCompleted",
     "shelly",
+    "sma",
     "snapshotIntervalSec",
     "sungrow",
     "support",

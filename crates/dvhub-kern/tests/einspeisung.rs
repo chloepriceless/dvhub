@@ -484,3 +484,233 @@ async fn ohne_gespeicherte_kundenwerte_keine_sperre() {
     assert_eq!(l.spur.take(), vec![]);
     assert_eq!(c["_dvSeqSaved"], json!({}));
 }
+
+/// Sperre mit Ablaufzeit im Gerät (Fronius): erneuert vor Ablauf, ohne Annahme durch das Gerät gemeldet und nicht weiter.
+#[tokio::test]
+async fn sperre_mit_ablaufzeit_wird_erneuert() {
+    for nimmt_an in [true, false] {
+        let mut cfg = seq_cfg();
+        cfg["controlWrite"]["inOutWRteRvrtTms"] = json!({"enabled": true, "address": 40260});
+        cfg["dvControl"]["feedExcessDcPv"]["refreshEveryMs"] = json!(120_000);
+        cfg["dvControl"]["feedExcessDcPv"]["sequence"]["0"] = json!([
+            {"point": "inOutWRteRvrtTms", "value": 300, "saveBefore": true, "optional": true, "confirm": true},
+            {"point": "wMaxLimPct", "value": 0, "saveBefore": true}
+        ]);
+        let l = lauf(if nimmt_an { "ablauf" } else { "ohne-ablauf" }, cfg).await;
+        l.leser.set(40260, &[if nimmt_an { 300 } else { 0 }]);
+        l.leser.set(40242, &[8000]);
+        dv(&l, false, false, Some("negative_price_protection")).await;
+        assert_eq!(l.spur.take().len(), 2);
+        if !nimmt_an {
+            l.clock.advance(121_000);
+            dv(&l, false, false, Some("negative_price_protection")).await;
+            assert!(l.spur.take().is_empty(), "ohne Frist nicht weiter nachschreiben");
+            continue;
+        }
+        l.clock.advance(60_000);
+        dv(&l, false, false, Some("negative_price_protection")).await;
+        assert!(l.spur.take().is_empty(), "noch nicht fällig");
+        l.clock.advance(61_000);
+        dv(&l, false, false, Some("negative_price_protection")).await;
+        let ops: Vec<String> = l.spur.take().into_iter().map(|o| o.0).collect();
+        assert_eq!(ops, vec!["inOutWRteRvrtTms", "wMaxLimPct"]);
+        l.clock.advance(121_000);
+        dv(&l, false, false, Some("negative_price_protection")).await;
+        assert_eq!(l.spur.take().len(), 2);
+    }
+}
+
+/// Sperr-Folge wie beim ausgelieferten Profil: erst die Ablaufzeit im Gerät, dann die Sperre selbst.
+fn ablauf_cfg() -> Value {
+    let mut cfg = seq_cfg();
+    cfg["controlWrite"]["inOutWRteRvrtTms"] = json!({"enabled": true, "address": 40260});
+    cfg["dvControl"]["feedExcessDcPv"]["refreshEveryMs"] = json!(120_000);
+    cfg["dvControl"]["feedExcessDcPv"]["sequence"] = json!({
+        "0": [
+            {"point": "inOutWRteRvrtTms", "value": 300, "saveBefore": true, "optional": true, "confirm": true},
+            {"point": "wMaxLimPct", "value": 0, "saveBefore": true},
+            {"point": "wMaxLimEna", "value": 1}
+        ],
+        "1": [
+            {"point": "wMaxLimPct", "restore": true, "restoreDefault": 100},
+            {"point": "inOutWRteRvrtTms", "restore": true, "optional": true},
+            {"point": "wMaxLimEna", "value": 0}
+        ]
+    });
+    cfg
+}
+
+fn punkte(l: &Lauf) -> Vec<(String, f64)> {
+    l.spur.take().into_iter().map(|o| (o.0, o.1)).collect()
+}
+
+fn p(name: &str, v: f64) -> (String, f64) {
+    (name.to_string(), v)
+}
+
+/// Lehnt das Gerät die Ablaufzeit ab, wird trotzdem abgeregelt.
+#[tokio::test]
+async fn abgelehnte_ablaufzeit_verhindert_die_sperre_nicht() {
+    let l = lauf("ablauf-abgelehnt", ablauf_cfg()).await;
+    l.leser.set(40260, &[0]);
+    l.leser.set(40242, &[8000]);
+    l.spur.fail.lock().expect("Sperre").insert("inOutWRteRvrtTms".into(), ("modbus exception 3".into(), Some(3)));
+    let c = dv(&l, false, false, Some("negative_price_protection")).await;
+    assert_eq!(c["dvControl"]["feedExcessDcPv"]["ok"], true, "{c}");
+    assert_eq!(punkte(&l), vec![p("inOutWRteRvrtTms", 300.0), p("wMaxLimPct", 0.0), p("wMaxLimEna", 1.0)]);
+}
+
+/// Bricht die Sperre nach der Ablaufzeit oder mitten in der Folge ab, stellt die Freigabe die Kundenwerte her.
+#[tokio::test]
+async fn teilsperre_mit_ablaufzeit_wird_zurueckgestellt() {
+    for bricht in ["wMaxLimPct", "wMaxLimEna"] {
+        let l = lauf(&format!("ablauf-teil-{bricht}"), ablauf_cfg()).await;
+        l.leser.set(40260, &[0]);
+        l.leser.set(40242, &[8000]);
+        l.spur.fail.lock().expect("Sperre").insert(bricht.into(), ("modbus exception 4".into(), Some(4)));
+        dv(&l, false, false, Some("negative_price_protection")).await;
+        l.spur.take();
+        l.spur.fail.lock().expect("Sperre").clear();
+        let c = dv(&l, true, true, None).await;
+        assert_eq!(punkte(&l), vec![p("wMaxLimPct", 80.0), p("inOutWRteRvrtTms", 0.0), p("wMaxLimEna", 0.0)], "{bricht}");
+        assert_eq!(c["_dvSeqSaved"], json!({}), "{bricht}");
+    }
+}
+
+/// Lesefehler mitten im Vorab-Lesen: nichts schreiben, keine halbe Sicherung.
+#[tokio::test]
+async fn lesefehler_beim_sichern_mit_ablaufzeit() {
+    let l = lauf("ablauf-lesefehler", ablauf_cfg()).await;
+    l.leser.set(40260, &[0]);
+    let c = dv(&l, false, false, Some("negative_price_protection")).await;
+    assert_eq!(punkte(&l), vec![]);
+    assert_eq!(c["_dvSeqSaved"], json!({}));
+}
+
+/// Sicherung aus der Vorversion (ohne Ablaufzeit): Freigabe lässt das Register in Ruhe, das Nachschreiben sichert es erst.
+#[tokio::test]
+async fn alte_sicherung_ohne_ablaufzeit() {
+    for freigeben in [true, false] {
+        let l = lauf(if freigeben { "alt-frei" } else { "alt-neu" }, ablauf_cfg()).await;
+        l.leser.set(40260, &[if freigeben { 0 } else { 300 }]);
+        {
+            let mut st = l.kern.st.lock().await;
+            st.ctrl["_lastDvFeedIn"] = json!(false);
+            st.ctrl["_dvSeqSaved"] = json!({"wMaxLimPct": 80});
+        }
+        if freigeben {
+            let c = dv(&l, true, true, None).await;
+            assert_eq!(punkte(&l), vec![p("wMaxLimPct", 80.0), p("wMaxLimEna", 0.0)]);
+            assert_eq!(c["_dvSeqSaved"], json!({}));
+        } else {
+            let c = dv(&l, false, false, Some("negative_price_protection")).await;
+            assert_eq!(punkte(&l), vec![p("inOutWRteRvrtTms", 300.0), p("wMaxLimPct", 0.0), p("wMaxLimEna", 1.0)]);
+            assert_eq!(c["_dvSeqSaved"]["wMaxLimPct"], 80, "Kundenwert bleibt");
+        }
+    }
+}
+
+/// Das Tagesbudget hält weder das Sperren noch das Nachschreiben auf; die Freigabe bleibt gebremst.
+#[tokio::test]
+async fn erschoepftes_budget_haelt_das_nachschreiben_nicht_auf() {
+    let l = lauf("ablauf-budget", ablauf_cfg()).await;
+    l.leser.set(40260, &[300]);
+    l.leser.set(40242, &[8000]);
+    {
+        let mut st = l.kern.st.lock().await;
+        st.ctrl["_dvSeqWriteDay"] = json!({"key": "Tue Dec 08 2026", "count": 20});
+    }
+    dv(&l, false, false, Some("negative_price_protection")).await;
+    assert_eq!(punkte(&l).len(), 3);
+    l.clock.advance(121_000);
+    dv(&l, false, false, Some("negative_price_protection")).await;
+    assert_eq!(punkte(&l).len(), 3);
+    let c = dv(&l, true, false, None).await;
+    assert_eq!(punkte(&l), vec![]);
+    assert_eq!(c["dvControl"]["feedExcessDcPv"]["budgetHold"], true);
+}
+
+fn ohne_frist_gemeldet(l: &Lauf) -> bool {
+    l.kern.ctx.state.warnings_json().to_string().contains("dv_block_without_deadline")
+}
+
+async fn sperre(l: &Lauf) {
+    dv(l, false, false, Some("negative_price_protection")).await;
+}
+
+/// Ablaufzeit-Lauf mit Werten am Gerät, bereits gesperrt.
+async fn gesperrt(name: &str, ablauf: u16) -> Lauf {
+    let l = lauf(name, ablauf_cfg()).await;
+    l.leser.set(40260, &[ablauf]);
+    l.leser.set(40242, &[8000]);
+    sperre(&l).await;
+    l.spur.take();
+    l
+}
+
+async fn nach(l: &Lauf, s: u64) -> Vec<(String, f64)> {
+    l.clock.advance(s as i64 * 1000);
+    sperre(l).await;
+    punkte(l)
+}
+
+/// Ein Lesefehler bei der Nachkontrolle sagt nichts über das Gerät: weiter erneuern, nichts melden.
+#[tokio::test]
+async fn lesefehler_bei_der_nachkontrolle_erneuert_weiter() {
+    let l2 = gesperrt("frist-lesefehler-2", 300).await;
+    l2.leser.fail.lock().expect("Sperre").insert(40260, "timeout".into());
+    assert_eq!(nach(&l2, 121).await.len(), 3);
+    assert_eq!(nach(&l2, 121).await.len(), 3);
+    assert!(!ohne_frist_gemeldet(&l2));
+}
+
+/// Zählt das Gerät die Zeit herunter, ist sie angenommen.
+#[tokio::test]
+async fn herunterzaehlende_ablaufzeit_gilt_als_angenommen() {
+    let l = gesperrt("frist-zaehlt", 300).await;
+    l.leser.set(40260, &[250]);
+    assert_eq!(nach(&l, 121).await.len(), 3);
+    assert_eq!(nach(&l, 121).await.len(), 3);
+    assert!(!ohne_frist_gemeldet(&l));
+}
+
+/// Kontrolle gleich beim Sperren; 0 heißt: keine Frist, nicht weiter nachschreiben.
+#[tokio::test]
+async fn ohne_frist_steht_der_hinweis_sofort_und_verschwindet_mit_der_sperre() {
+    let l = gesperrt("frist-null", 0).await;
+    assert!(ohne_frist_gemeldet(&l));
+    assert_eq!(nach(&l, 121).await, vec![]);
+    dv(&l, true, true, None).await;
+    assert!(!ohne_frist_gemeldet(&l), "Sperre zu Ende");
+    l.spur.take();
+    // Die nächste Sperre prüft neu.
+    l.leser.set(40260, &[300]);
+    sperre(&l).await;
+    l.spur.take();
+    assert_eq!(nach(&l, 121).await.len(), 3);
+}
+
+/// Abgelehntes Schreiben: melden und nicht weiter nachschreiben.
+#[tokio::test]
+async fn abgelehnte_ablaufzeit_wird_gleich_gemeldet() {
+    let l = lauf("frist-abgelehnt", ablauf_cfg()).await;
+    l.leser.set(40260, &[300]);
+    l.leser.set(40242, &[8000]);
+    l.spur.fail.lock().expect("Sperre").insert("inOutWRteRvrtTms".into(), ("modbus exception 3".into(), Some(3)));
+    sperre(&l).await;
+    assert!(ohne_frist_gemeldet(&l));
+    l.spur.take();
+    assert_eq!(nach(&l, 121).await, vec![]);
+}
+
+/// Scheitert das Erneuern, wird nach 30 s wiederholt, nicht erst nach 2 min (die Frist im Gerät ist 5 min).
+#[tokio::test]
+async fn gescheitertes_erneuern_wird_nach_30_s_wiederholt() {
+    let l = gesperrt("frist-wiederholt", 300).await;
+    l.spur.fail.lock().expect("Sperre").insert("wMaxLimPct".into(), ("modbus exception 4".into(), Some(4)));
+    assert_eq!(nach(&l, 121).await.len(), 2, "bricht ab");
+    l.spur.fail.lock().expect("Sperre").clear();
+    assert_eq!(nach(&l, 20).await, vec![]);
+    assert_eq!(nach(&l, 11).await.len(), 3);
+    assert_eq!(nach(&l, 60).await, vec![], "danach wieder alle 2 min");
+}

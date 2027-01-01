@@ -507,7 +507,8 @@ async fn regeln_speichern_dc_regeln_und_datei() {
     assert_eq!(c, 404);
     let (c, r) = l.kern.set_schedule_config(&json!({"defaultFeedExcessDcPv": 2})).await;
     assert_eq!((c, r["error"].clone()), (400, json!("defaultFeedExcessDcPv must be 0 or 1")));
-    // Neustart liest die Datei
+    // Neustart liest die Datei (DVhub wartet beim Beenden auf sie, `durable::settle`).
+    liegt(&l.dir.join("schedule-rules.json"));
     let l2 = lauf_in(l.dir.clone(), grund_cfg()).await;
     let s = l2.kern.ctx.state.get(Slice::Schedule);
     assert_eq!(s["rules"][0]["id"], "b");
@@ -612,6 +613,8 @@ async fn gescheitertes_speichern_wird_nachgeholt() {
     std::fs::create_dir(&sperre).expect("Ordner");
     let regel = |v: i32| json!({"rules": [{"id": "a", "target": "gridSetpointW", "value": v, "start": "10:00", "end": "11:00"}]});
     l.kern.set_schedule_rules(&regel(1)).await;
+    // Auf einem vollen Rechner scheitert das Schreiben erst nach der Antwort.
+    let _ = dvhub_core::durable::outcome(&file, std::time::Duration::from_secs(60));
     l.kern.set_schedule_rules(&regel(2)).await;
     assert_eq!(events(&l.kern, "schedule_rules_store_error").len(), 1, "nur der erste Fehler einer Störung");
     std::fs::remove_dir(&sperre).expect("Ordner weg");
@@ -2114,8 +2117,19 @@ async fn nicht_erlaubter_netz_standard_beendet_die_regel_mit_null_watt() {
 #[tokio::test]
 async fn sungrow_netz_standard_deckt_die_last_statt_null() {
     let frisch = json!({"soc": NOON, "selfConsumptionW": NOON, "pvTotalW": NOON});
-    for (last, soll) in [(json!(3000), 2000), (json!(1300), 1000), (Value::Null, 0)] {
-        let l = lauf(&format!("sungrow-standard-{last}"), sungrow_cfg()).await;
+    // Puffer gegen Netzladen: 300 W, auch wenn die Vorgabe fürs Halten (50 W) in der Konfiguration steht; eigene Werte gelten.
+    for (last, abstand, soll) in [
+        (json!(3000), None, 2000),
+        (json!(1300), None, 1000),
+        (json!(1300), Some(50), 1000),
+        (json!(1300), Some(100), 1200),
+        (Value::Null, None, 0),
+    ] {
+        let mut c = sungrow_cfg();
+        if let Some(w) = abstand {
+            c["optimizer"]["eosGridHoldMarginW"] = json!(w);
+        }
+        let l = lauf(&format!("sungrow-standard-{last}-{abstand:?}"), c).await;
         let a = Arc::new(SungrowAttrappe::default());
         *a.antwort.lock().expect("Sperre") = dvhub_core::ports::ActuatorApply { ok: true, ..Default::default() };
         l.kern.ctx.ports.battery.install(a.clone());
@@ -2232,8 +2246,16 @@ async fn ruecknahme_ohne_netzstandard_sungrow_gibt_zurueck() {
 #[tokio::test]
 async fn nicht_gespeicherte_regeln_und_standards_melden_es() {
     let l = lauf("quer20", grund_cfg()).await;
+    // Über das Postfach wie im Betrieb: Erst dort wartet die Antwort auf die Platte.
+    let dienst = Arc::new(dvhub_kern::service::Scheduler::default());
+    dvhub_core::Service::start(dienst.clone(), l.kern.ctx.clone()).await.expect("Start");
+    let kern = dienst.kern().expect("Kern");
+    let ruf = async |name: &str, body: Value| {
+        let cmd = dvhub_core::bus::Command::new(name, json!({"body": body}), dvhub_core::bus::CommandOrigin::Internal("test"));
+        l.kern.ctx.bus.call("scheduler", cmd, std::time::Duration::from_secs(30)).await.expect("Antwort")["body"].clone()
+    };
     let regel = |id: &str| json!({"id": id, "target": "gridSetpointW", "value": 5, "start": "10:00", "end": "11:00"});
-    let (_, r) = l.kern.set_schedule_rules(&json!({"rules": [regel("a")]})).await;
+    let r = ruf("rules_set", json!({"rules": [regel("a")]})).await;
     assert!(r.get("persisted").is_none(), "{r}");
     liegt(&l.dir.join("schedule-rules.json"));
     let sperre = l.dir.join("schedule-rules.json.tmp");
@@ -2242,16 +2264,22 @@ async fn nicht_gespeicherte_regeln_und_standards_melden_es() {
         assert_eq!((&r["ok"], &r["persisted"]), (&json!(true), &json!(false)), "{r}");
         assert!(r["notice"].as_str().is_some_and(|t| t.contains("bis zum Neustart")), "{r}");
     };
-    unsicher(&l.kern.set_schedule_rules(&json!({"rules": [regel("b")]})).await.1);
-    unsicher(&l.kern.set_schedule_rules(&json!({"rules": [regel("b")]})).await.1);
-    unsicher(&l.kern.toggle_schedule_rules(&json!({"ids": ["b"], "enabled": false})).await.1);
-    let port = l.kern.ctx.ports.schedule_rules.get();
+    unsicher(&ruf("rules_set", json!({"rules": [regel("b")]})).await);
+    unsicher(&ruf("rules_set", json!({"rules": [regel("b")]})).await);
+    unsicher(&ruf("rules_toggle", json!({"ids": ["b"], "enabled": false})).await);
+    let port = kern.ctx.ports.schedule_rules.get();
     let r = port.replace_manual_rules(&[regel("c")]).await.expect("Dienst");
     assert_eq!((r.count, r.persisted), (1, false));
     std::fs::remove_dir(&sperre).expect("frei");
+    // Ein noch ausstehender Stand wird alle 5 s wiederholt.
+    let datei = l.dir.join("schedule-rules.json");
+    let t = std::time::Instant::now();
+    while dvhub_core::durable::outcome(&datei, std::time::Duration::from_secs(60)).is_err() && t.elapsed().as_secs() < 60 {
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
     let r = port.replace_manual_rules(&[regel("c")]).await.expect("Dienst");
     assert_eq!((r.count, r.persisted), (1, true));
-    let (_, r) = l.kern.toggle_schedule_rules(&json!({"ids": ["c"], "enabled": false})).await;
+    let r = ruf("rules_toggle", json!({"ids": ["c"], "enabled": false})).await;
     assert!(r.get("persisted").is_none(), "{r}");
 
     struct Kaputt;
@@ -2262,7 +2290,8 @@ async fn nicht_gespeicherte_regeln_und_standards_melden_es() {
         }
     }
     l.kern.ctx.ports.config_writer.install(Arc::new(Kaputt));
-    unsicher(&l.kern.set_schedule_config(&json!({"defaultGridSetpointW": -70})).await.1);
+    unsicher(&kern.set_schedule_config(&json!({"defaultGridSetpointW": -70})).await.1);
+    dvhub_core::Service::stop(&*dienst).await;
 }
 
 /// `chargeReserveW` (Lade-Vorrang) einer Handregel mit `dcExportMode` übersteht Speichern und Import.

@@ -143,7 +143,7 @@ Quellen (abgerufen 18.11.2026): KOSTAL „Interface description MODBUS (TCP) & S
 evcc [kostal-plenticore-gen2.yaml](https://github.com/evcc-io/evcc/blob/master/templates/definition/meter/kostal-plenticore-gen2.yaml)
 (Port, Unit, CDAB als Standard), [TapHome](https://taphome.com/en/compatibility/plentycoreinverter/) und
 [Schneider Wiser KNX](https://www.productinfo.schneider-electric.com/wiser-knx/0000956364-wiser-knx-aug/English/Wiser_KNX_app_0001139974.xml/$/KOSTALPlenticore-1675FA57)
-(PV aus 1066), Zusammenfassung in `.planning/docs/research/2026-11-15-kostal-modbus-control-spec.md` §1–2, §4.
+(PV aus 1066).
 
 **Byte-Reihenfolge:** DVhub liest vor dem ersten Wert und danach alle 10 Minuten Register 0x05 (Kennungsprobe). Steht
 es nicht auf 0 (CDAB, Werkseinstellung), wären alle Float-Werte falsch: DVhub zeigt dann Netz, PV, die beiden

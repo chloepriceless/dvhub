@@ -270,14 +270,14 @@ async fn eos_akku_halten_netz_deckt_die_last() {
     let l = lauf("eos-hold", eos_hold_cfg()).await;
     live(&l, json!({"soc": 60, "pvTotalW": 1000, "selfConsumptionW": 3000}));
     l.kern.evaluate_schedule().await;
-    // Netto-Last 2000 − Abstand 300 → 1700 W Bezug, Akku ≈ 0
-    assert_eq!(sources(&l), vec![(1700.0, "eos_grid_hold".into())]);
+    // Netto-Last 2000 − Abstand 50 → 1950 W Bezug, Akku ≈ 0
+    assert_eq!(sources(&l), vec![(1950.0, "eos_grid_hold".into())]);
     assert_eq!(
         events(&l.kern, "eos_grid_hold"),
-        vec![json!({"known": true, "loadW": 3000, "pvW": 1000, "marginW": 300, "gridSetpointW": 1700, "evPlanned": false})]
+        vec![json!({"known": true, "loadW": 3000, "pvW": 1000, "marginW": 50, "gridSetpointW": 1950, "evPlanned": false})]
     );
     let c = l.kern.ctx.state.get(Slice::Ctrl);
-    assert_eq!(c["eosGridHold"]["valueW"], 1700);
+    assert_eq!(c["eosGridHold"]["valueW"], 1950);
     assert_eq!(c["eosGridHold"]["ruleId"], "eos-1");
     // Last unbekannt → 0 W (kein Netzladen auf Verdacht)
     l.clock.advance(15_000);
@@ -310,6 +310,86 @@ async fn eos_akku_halten_mit_auto_groesserer_abstand() {
     live(&l, json!({"soc": 60, "pvTotalW": 0, "selfConsumptionW": 3000}));
     l.kern.evaluate_schedule().await;
     assert_eq!(sources(&l), vec![(2000.0, "eos_grid_hold".into())]);
+}
+
+/// Voller Akku und gesperrte Einspeisung: Die Solarregler liefern nur, was abgenommen wird. Ohne Abstand nähme das Netz die
+/// ganze Last, und die PV bliebe gedrosselt. Deshalb mindestens 100 W, auch wenn kleiner eingestellt.
+#[tokio::test]
+async fn eos_akku_halten_voll_ohne_einspeisung_laesst_der_pv_platz() {
+    for (name, eigen, auto, einspeisung, soc, alt, abstand) in [
+        ("voll-zu", None, false, json!(false), json!(99), false, 100.0),
+        ("voll-offen", None, false, json!(true), json!(99), false, 50.0),
+        ("nicht-voll", None, false, json!(false), json!(94), false, 50.0),
+        ("ab-95", None, false, json!(false), json!(95), false, 100.0),
+        ("eingestellt-0", Some(0), false, json!(false), json!(99), false, 100.0),
+        ("eingestellt-0-offen", Some(0), false, json!(true), json!(99), false, 0.0),
+        ("eingestellt-400", Some(400), false, json!(false), json!(99), false, 400.0),
+        ("auto", None, true, json!(false), json!(99), false, 1000.0),
+        // Ladestand oder Einspeisung unbekannt: lieber Platz lassen
+        ("soc-fehlt", None, false, json!(false), json!(null), false, 100.0),
+        ("soc-alt", None, false, json!(false), json!(60), true, 100.0),
+        ("einspeisung-unbekannt", None, false, json!(null), json!(99), false, 100.0),
+    ] {
+        let mut c = eos_hold_cfg();
+        if let Some(w) = eigen {
+            c["optimizer"]["eosGridHoldMarginW"] = json!(w);
+        }
+        c["schedule"]["rules"][0]["evPlanned"] = json!(auto);
+        let l = lauf(&format!("eos-hold-{name}"), c).await;
+        l.kern.st.lock().await.ctrl["_lastDvFeedIn"] = einspeisung;
+        let werte = json!({"soc": soc, "pvTotalW": 1000, "selfConsumptionW": 3000});
+        live(&l, werte.clone());
+        if alt {
+            let mut v = werte;
+            v["fieldUpdatedAt"] = json!({"soc": NOON - 600_000, "selfConsumptionW": NOON, "pvTotalW": NOON});
+            l.victron.set(v);
+        }
+        l.kern.evaluate_schedule().await;
+        assert_eq!(sources(&l), vec![(2000.0 - abstand, "eos_grid_hold".into())], "{name}");
+    }
+}
+
+/// Im Betrieb stehen die Vorgaben schon in der Konfiguration; sie müssen zu denen des Kerns passen.
+#[tokio::test]
+async fn eos_akku_halten_mit_den_ausgelieferten_vorgaben() {
+    let mut c = eos_hold_cfg();
+    c["optimizer"]["eosGridHoldMarginW"] = dvhub_config::data::defaults()["optimizer"]["eosGridHoldMarginW"].clone();
+    let l = lauf("eos-hold-vorgabe", c).await;
+    live(&l, json!({"soc": 60, "pvTotalW": 1000, "selfConsumptionW": 3000}));
+    l.kern.evaluate_schedule().await;
+    assert_eq!(sources(&l), vec![(1950.0, "eos_grid_hold".into())]);
+    let liste: serde_json::Value = serde_json::from_str(include_str!("../../dvhub-api/data/config-definition.json")).expect("Liste");
+    let text = liste.to_string();
+    assert!(
+        text.contains("\"eosGridHoldMarginW\":50") && !text.contains("\"eosGridHoldMarginW\":300"),
+        "Oberfläche zeigt eine andere Vorgabe"
+    );
+}
+
+/// Derselbe Fall als Regelkreis: Aus der Drosselung (0 W) arbeitet sich die PV wieder hoch, bis sie die Last trägt.
+#[tokio::test]
+async fn eos_akku_halten_gedrosselte_pv_kommt_zurueck() {
+    for eigen in [None, Some(0)] {
+        let mut c = eos_hold_cfg();
+        if let Some(w) = eigen {
+            c["optimizer"]["eosGridHoldMarginW"] = json!(w);
+        }
+        // Die Sperre kommt hier auf dem echten Weg: negativer Börsenpreis.
+        c["dvControl"] = json!({"enabled": true, "negativePriceProtection": {"enabled": true}});
+        let l = lauf(&format!("eos-hold-hoch-{}", eigen.is_some()), c).await;
+        l.kern.ctx.ports.prices.install(Arc::new(Preis(-0.5)));
+        let (last, sonne) = (1500.0_f64, 5000.0_f64);
+        let mut pv = 0.0_f64;
+        for _ in 0..30 {
+            live(&l, json!({"soc": 100, "pvTotalW": pv, "selfConsumptionW": last}));
+            l.kern.evaluate_schedule().await;
+            let netz = l.kern.ctx.state.get(Slice::Ctrl)["eosGridHold"]["valueW"].as_f64().expect("Halten");
+            // Voller Akku nimmt nichts: Die PV liefert genau den Rest der Last.
+            pv = (last - netz).clamp(0.0, sonne);
+            l.clock.advance(15_000);
+        }
+        assert!(pv >= 1400.0, "PV bleibt bei {pv} W hängen (eingestellt: {eigen:?})");
+    }
 }
 
 #[tokio::test]

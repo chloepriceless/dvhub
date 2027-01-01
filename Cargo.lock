@@ -655,7 +655,7 @@ dependencies = [
 
 [[package]]
 name = "dvhub"
-version = "1.1.1"
+version = "1.1.2-dev"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -699,7 +699,7 @@ dependencies = [
 
 [[package]]
 name = "dvhub-actuators"
-version = "1.1.1"
+version = "1.1.2-dev"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -726,7 +726,7 @@ dependencies = [
 
 [[package]]
 name = "dvhub-api"
-version = "1.1.1"
+version = "1.1.2-dev"
 dependencies = [
  "aes-gcm",
  "anyhow",
@@ -760,7 +760,7 @@ dependencies = [
 
 [[package]]
 name = "dvhub-config"
-version = "1.1.1"
+version = "1.1.2-dev"
 dependencies = [
  "dvhub-types",
  "jsonschema",
@@ -774,7 +774,7 @@ dependencies = [
 
 [[package]]
 name = "dvhub-control"
-version = "1.1.1"
+version = "1.1.2-dev"
 dependencies = [
  "dvhub-config",
  "dvhub-types",
@@ -785,7 +785,7 @@ dependencies = [
 
 [[package]]
 name = "dvhub-core"
-version = "1.1.1"
+version = "1.1.2-dev"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -815,7 +815,7 @@ dependencies = [
 
 [[package]]
 name = "dvhub-devices"
-version = "1.1.1"
+version = "1.1.2-dev"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -844,7 +844,7 @@ dependencies = [
 
 [[package]]
 name = "dvhub-drivers"
-version = "1.1.1"
+version = "1.1.2-dev"
 dependencies = [
  "dvhub-config",
  "dvhub-io",
@@ -858,7 +858,7 @@ dependencies = [
 
 [[package]]
 name = "dvhub-ev"
-version = "1.1.1"
+version = "1.1.2-dev"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -880,7 +880,7 @@ dependencies = [
 
 [[package]]
 name = "dvhub-forecast"
-version = "1.1.1"
+version = "1.1.2-dev"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -910,7 +910,7 @@ dependencies = [
 
 [[package]]
 name = "dvhub-gate"
-version = "1.1.1"
+version = "1.1.2-dev"
 dependencies = [
  "dvhub-config",
  "dvhub-drivers",
@@ -926,7 +926,7 @@ dependencies = [
 
 [[package]]
 name = "dvhub-grid"
-version = "1.1.1"
+version = "1.1.2-dev"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -956,7 +956,7 @@ dependencies = [
 
 [[package]]
 name = "dvhub-history"
-version = "1.1.1"
+version = "1.1.2-dev"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -988,7 +988,7 @@ dependencies = [
 
 [[package]]
 name = "dvhub-iface"
-version = "1.1.1"
+version = "1.1.2-dev"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1011,7 +1011,7 @@ dependencies = [
 
 [[package]]
 name = "dvhub-io"
-version = "1.1.1"
+version = "1.1.2-dev"
 dependencies = [
  "dvhub-io",
  "dvhub-types",
@@ -1030,7 +1030,7 @@ dependencies = [
 
 [[package]]
 name = "dvhub-kern"
-version = "1.1.1"
+version = "1.1.2-dev"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1054,7 +1054,7 @@ dependencies = [
 
 [[package]]
 name = "dvhub-mobile"
-version = "1.1.1"
+version = "1.1.2-dev"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1088,7 +1088,7 @@ dependencies = [
 
 [[package]]
 name = "dvhub-ops"
-version = "1.1.1"
+version = "1.1.2-dev"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1119,7 +1119,7 @@ dependencies = [
 
 [[package]]
 name = "dvhub-optimizer"
-version = "1.1.1"
+version = "1.1.2-dev"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1153,7 +1153,7 @@ dependencies = [
 
 [[package]]
 name = "dvhub-prices"
-version = "1.1.1"
+version = "1.1.2-dev"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1185,7 +1185,7 @@ dependencies = [
 
 [[package]]
 name = "dvhub-read"
-version = "1.1.1"
+version = "1.1.2-dev"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1215,7 +1215,7 @@ dependencies = [
 
 [[package]]
 name = "dvhub-record"
-version = "1.1.1"
+version = "1.1.2-dev"
 dependencies = [
  "jsonschema",
  "schemars",
@@ -1226,7 +1226,7 @@ dependencies = [
 
 [[package]]
 name = "dvhub-replay"
-version = "1.1.1"
+version = "1.1.2-dev"
 dependencies = [
  "dvhub-config",
  "dvhub-drivers",
@@ -1241,7 +1241,7 @@ dependencies = [
 
 [[package]]
 name = "dvhub-shadow"
-version = "1.1.1"
+version = "1.1.2-dev"
 dependencies = [
  "dvhub-record",
  "serde",
@@ -1250,14 +1250,14 @@ dependencies = [
 
 [[package]]
 name = "dvhub-sim"
-version = "1.1.1"
+version = "1.1.2-dev"
 dependencies = [
  "tokio",
 ]
 
 [[package]]
 name = "dvhub-sql"
-version = "1.1.1"
+version = "1.1.2-dev"
 dependencies = [
  "async-trait",
  "brotli",
@@ -1273,7 +1273,7 @@ dependencies = [
 
 [[package]]
 name = "dvhub-store"
-version = "1.1.1"
+version = "1.1.2-dev"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1305,7 +1305,7 @@ dependencies = [
 
 [[package]]
 name = "dvhub-sungrow"
-version = "1.1.1"
+version = "1.1.2-dev"
 dependencies = [
  "anyhow",
  "async-trait",
@@ -1329,7 +1329,7 @@ dependencies = [
 
 [[package]]
 name = "dvhub-types"
-version = "1.1.1"
+version = "1.1.2-dev"
 dependencies = [
  "serde",
  "serde_json",
@@ -1338,7 +1338,7 @@ dependencies = [
 
 [[package]]
 name = "dvhub-vectors"
-version = "1.1.1"
+version = "1.1.2-dev"
 dependencies = [
  "dvhub-gate",
  "dvhub-io",
@@ -1350,7 +1350,7 @@ dependencies = [
 
 [[package]]
 name = "dvhub-watch"
-version = "1.1.1"
+version = "1.1.2-dev"
 dependencies = [
  "anyhow",
  "async-trait",

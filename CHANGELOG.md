@@ -10,6 +10,30 @@ verweist hierher.
 
 ## [Unreleased]
 
+### Bitte vor dem Update lesen
+- **GoodWe ET/EH/BT/BH: Die Akku-Steuerung ist jetzt ab Werk aus.** Wer sie nutzt, schaltet sie unter „GoodWe-Akkusteuerung“ wieder ein. Vorher
+  die Anleitung lesen (docs/hersteller/goodwe-et.md): Auf manchen Firmwareständen bleibt die Anlage stehen, wenn DVhub nicht läuft.
+- **Zurück auf 1.1.1, Fronius:** vorher die Abregelung enden lassen. Sonst bleiben im Gerät 300 s statt Ihres eigenen Werts stehen (1.1.1 kennt das
+  Register nicht).
+- **Zurück auf 1.1.1, GoodWe:** Steht in der Konfigurationsdatei ein Block `goodwe`, vorher die GoodWe-Akkusteuerung ausschalten, warten, bis der Akku
+  wieder selbst regelt, und den Block löschen. 1.1.1 kennt ihn nicht und speichert sonst keine Einstellungen mehr. 1.1.1 steuert GoodWe ohne Schalter.
+
+### Abregelung
+- Fronius: Das Zwangsladen beim Abregeln bekommt eine Ablaufzeit von 5 min im Gerät und wird alle 2 min erneuert. Fällt DVhub aus, soll es
+  von selbst enden (am Gerät noch ungeprüft).
+  Nimmt der Wechselrichter die Ablaufzeit nicht an, meldet DVhub das.
+
+### Akku-Steuerung
+- GoodWe: DVhub frischt Befehle alle 10 s auf und holt einen stehen gebliebenen Wechselrichter mit „Auto“ zurück. Vor dem Steuern liest DVhub
+  den geräteeigenen Rückfall (47505) und steuert nicht, wenn das Gerät dann abschalten würde. Ist er während der Steuerung dreimal in Folge nicht
+  lesbar, gibt DVhub den Akku zurück.
+
+### EOS „Akku halten“
+- Der Puffer ist ab Werk kleiner: Beim Halten trägt der Akku nur noch 50 W der Last statt 300 W. Eigene Werte bleiben.
+  Bei Sungrow mit gesperrtem Netzladen bleibt der Sicherheitsabstand für alle anderen Sollwerte ohne eigenen Wert bei 300 W.
+- Ist der Akku voll und die Einspeisung gesperrt (zum Beispiel bei negativen Preisen), lässt DVhub der PV mindestens 100 W
+  Platz. Bisher konnte sie gedrosselt bleiben, obwohl das Haus sie gebraucht hätte.
+
 ### PV-Prognose und Wetter
 - **Die Prognose aus Open-Meteo lag rund eine halbe Stunde zu spät.** Morgens war sie zu niedrig, nachmittags zu hoch. Betroffen waren pvlib und
   Open-Meteo, auch als Teil der Mischung.

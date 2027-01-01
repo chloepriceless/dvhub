@@ -198,7 +198,18 @@ pub fn compare_load(tag: &str, want: &Value, got: &LoadedConfig, dir: &Path, sho
     for (key, val) in
         [("rawConfig", &got.raw_config), ("persistedConfig", &got.persisted_config), ("effectiveConfig", &got.effective_config)]
     {
-        diff(key, want.get(key).unwrap_or(&Value::Null), val, show, &mut d);
+        let mut w = want.get(key).cloned().unwrap_or(Value::Null);
+        if key != "rawConfig" {
+            // Gewollt andere Vorgaben: nur wo der Kunde nichts eingetragen hat.
+            for (group, field, n) in dvhub_config::data::RUST_DEFAULTS {
+                if got.raw_config.get(*group).and_then(|g| g.get(*field)).is_none()
+                    && let Some(v) = w.get_mut(*group).and_then(|g| g.get_mut(*field))
+                {
+                    *v = Value::from(*n);
+                }
+            }
+        }
+        diff(key, &w, val, show, &mut d);
     }
     let ww: Vec<String> = want
         .get("warnings")

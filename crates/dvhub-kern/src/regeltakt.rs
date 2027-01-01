@@ -35,6 +35,16 @@ pub const CURTAILMENT_BUFFER_LIMIT_W: f64 = FORCED_EXPORT_THRESHOLD_W;
 pub const KEEPALIVE_LOG_THROTTLE_MS: f64 = 60_000.0;
 /// Abstand unter der gemessenen Netto-Last beim Halten der Reserve (A-P09-43).
 const RESERVE_HOLD_MARGIN_W: f64 = 50.0;
+/// Vorgabe für `optimizer.eosGridHoldMarginW`: so viel der Last trägt beim Halten der Akku.
+const HOLD_MARGIN_W: f64 = 50.0;
+/// Dieselbe Einstellung als Puffer gegen Netzladen, wo es verboten ist (Sungrow): ohne eigenen Wert größer, weil die Last
+/// zwischen zwei Takten fallen kann und der Rest sonst aus dem Netz in den Akku liefe.
+const NO_GRID_CHARGE_MARGIN_W: f64 = 300.0;
+/// Mindestabstand beim Halten, wenn der Akku voll und die Einspeisung gesperrt ist: Die Solarregler liefern dann nur, was
+/// abgenommen wird. Nähme das Netz die ganze Last, bliebe die PV gedrosselt.
+const HOLD_MARGIN_FULL_W: f64 = 100.0;
+/// Ab diesem Ladestand gilt der Akku beim Halten als voll (kurz vor 100 % nimmt er schon weniger auf).
+const HOLD_FULL_SOC_PCT: f64 = 95.0;
 /// Flüchtiges ESS-Register (Victron 2716): nur mit Keepalive ≤ 60 s.
 pub const VOLATILE_SETPOINT_ADDR: f64 = 2716.0;
 /// Gerätename im Schreibtor (Node `INVERTER_GATE_DEVICE`).
@@ -1547,7 +1557,8 @@ impl Kern {
                 return Ok(());
             }
             if num > 0.0 && !charge_ok && source != "eos_grid_hold" {
-                let margin = dvhub_control::js::max(0.0, cfg_num(cfg, &["optimizer", "eosGridHoldMarginW"], 300.0));
+                let set = cfg_num(cfg, &["optimizer", "eosGridHoldMarginW"], HOLD_MARGIN_W);
+                let margin = if set == HOLD_MARGIN_W { NO_GRID_CHARGE_MARGIN_W } else { dvhub_control::js::max(0.0, set) };
                 let nl = se::live_net_load_hold_w(cfg, victron, margin, now as f64);
                 if !sungrow_ems_conf(cfg) || !nl.known {
                     self.info(
@@ -2260,9 +2271,9 @@ impl Kern {
         self.retry_failed_rule_save(st);
         self.persist_own_setpoint(st);
 
-        // FoxESS (Rust-Zusatz): abgeschalteter Netz-Sollwert (Schalter aus) hat keinen „aktiven“ Wert mehr.
+        // FoxESS, GoodWe (Rust-Zusatz): abgeschalteter Netz-Sollwert (Schalter aus) hat keinen „aktiven“ Wert mehr.
         let gs = cfg_get(&cfg, &["controlWrite", "gridSetpointW"]);
-        if gs.and_then(|g| g.get("emulate")).and_then(Value::as_str) == Some("foxess-h1")
+        if matches!(gs.and_then(|g| g.get("emulate")).and_then(Value::as_str), Some("foxess-h1" | "goodwe-et"))
             && !is_true(gs.and_then(|g| g.get("enabled")))
             && st.schedule.get("active").and_then(|a| a.get("gridSetpointW")).is_some_and(|v| !v.is_null())
         {
@@ -2676,8 +2687,12 @@ impl Kern {
             let margin = if ev {
                 dvhub_control::js::max(0.0, cfg_num(cfg, &["optimizer", "eosGridHoldEvMarginW"], 1000.0))
             } else {
-                dvhub_control::js::max(0.0, cfg_num(cfg, &["optimizer", "eosGridHoldMarginW"], 300.0))
+                dvhub_control::js::max(0.0, cfg_num(cfg, &["optimizer", "eosGridHoldMarginW"], HOLD_MARGIN_W))
             };
+            // Akku voll und Einspeisung zu: der PV Platz lassen. Unbekannter Ladestand oder Zustand zählt wie „voll“ und „zu“.
+            let soc = tk.soc_value.as_ref().filter(|v| !v.is_null() && !tk.soc_stale).map_or(f64::NAN, |v| to_number(Some(v)));
+            let room = (soc.is_nan() || soc >= HOLD_FULL_SOC_PCT) && st.ctrl_get("_lastDvFeedIn") != Some(&Value::Bool(true));
+            let margin = if room { margin.max(HOLD_MARGIN_FULL_W) } else { margin };
             // An der Reserve (A-P09-43) höchstens der geplante Bezug (`value` der Regel); unvorhergesehener Verbrauch
             // darüber kommt aus dem Akku. Kleiner Abstand, sonst zehrt er selbst die Reserve auf.
             let at_reserve = is_true(rule.get("reserveHold"));

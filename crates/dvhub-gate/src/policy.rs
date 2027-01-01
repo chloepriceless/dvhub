@@ -110,7 +110,7 @@ pub struct PolicyCore {
 
 const BATTERY_POINTS: [(&str, &str); 4] = [("gridSetpointW", "W"), ("maxDischargeW", "W"), ("chargeCurrentA", "A"), ("minSocPct", "%")];
 const PV_RELEASE_LITERALS: [(&str, f64); 3] = [("feedExcessDcPv", 1.0), ("dontFeedExcessAcPv", 0.0), ("wMaxLimEna", 0.0)];
-const PV_UNITS: [(&str, &str); 3] = [("dvFeedInLimitW", "W"), ("wMaxLimPct", "%"), ("wMaxLimPctRvrtTms", "s")];
+const PV_UNITS: [(&str, &str); 4] = [("dvFeedInLimitW", "W"), ("wMaxLimPct", "%"), ("wMaxLimPctRvrtTms", "s"), ("inOutWRteRvrtTms", "s")];
 
 /// Richtlinie eines Punkts am Gerät `inverter` (allgemeiner WR-Transport), wie Node
 /// `inverterLegacyPolicy` (`services/gate/legacy.js@8c0f34ea`):

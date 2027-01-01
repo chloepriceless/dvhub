@@ -35,7 +35,8 @@ struct Geraet {
 #[async_trait]
 impl HostEnv for Geraet {
     fn cfg(&self) -> dvhub_core::SharedConfig {
-        json!({"manufacturer": "goodwe-et", "victron": {"host": "127.0.0.1", "port": 1, "unitId": 247, "timeoutMs": 1000},
+        json!({"manufacturer": "goodwe-et", "goodwe": {"controlEnabled": true},
+            "victron": {"host": "127.0.0.1", "port": 1, "unitId": 247, "timeoutMs": 1000},
             "optimizer": {"maxChargeW": 8000, "maxDischargeW": 8000, "hardFloorSocPct": 10},
             "controlWrite": {"gridSetpointW": {"enabled": true, "emulate": "goodwe-et", "batteryActuator": {"maxPowerW": 10000}}}})
         .into()
@@ -137,7 +138,7 @@ async fn start(dir: &Path, regs: BTreeMap<u32, u16>) -> Anlage {
 }
 
 fn goodwe() -> BTreeMap<u32, u16> {
-    [(47511, 1), (47512, 0)].into()
+    [(47505, 10), (47511, 1), (47512, 0)].into()
 }
 
 /// Anlage, deren Akku DVhub gerade steuert.

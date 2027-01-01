@@ -209,7 +209,9 @@ fn goodwe() -> (Value, Value) {
                 && r["events"].as_array().unwrap().iter().any(|e| e["m"] == "applySetpoint" && e["result"] == json!({"ok": true}))
         })
         .unwrap();
-    (row["cfg"].clone(), row["state"].clone())
+    let mut cfg = row["cfg"].clone();
+    cfg["goodwe"] = json!({"controlEnabled": true});
+    (cfg, row["state"].clone())
 }
 
 struct Bench {
@@ -232,7 +234,7 @@ fn bench() -> Bench {
     // Datenordner wie auf der Box vorhanden (Node legt ihn für die Sicherung auch nicht an).
     std::fs::create_dir_all(&ctx.paths.data_dir).unwrap();
     let regs = Arc::new(Regs::default());
-    regs.0.lock().unwrap().extend([(47511, 1), (47512, 0)]);
+    regs.0.lock().unwrap().extend([(47505, 10), (47511, 1), (47512, 0)]);
     let gate = Arc::new(Gate {
         calls: Mutex::new(Vec::new()),
         halted: AtomicBool::new(false),

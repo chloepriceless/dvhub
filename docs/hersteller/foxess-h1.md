@@ -131,6 +131,5 @@ Ergebnisse bitte an info@bikinibottom.capital.
 - nathanmarlor/foxess_modbus, `remote_control_manager.py`, `modbus_remote_control_config.py`, `remote_control_description.py`:
   Bedeutung Active Power (+ = Ausgabe, − = Eingangsleistung), Schreibweise FC 06/FC 16, Reihenfolge, Werkswerte, H1 LAN ohne Work-Mode.
 - https://github.com/nathanmarlor/foxess_modbus/discussions/513: Timer wird nur durch 44002 neu gestartet, Reason-Codes, Max-SoC.
-- `.planning/docs/research/2026-11-15-foxess-modbus-control-spec.md` §5–6 (Register, Flash/Volatil), Matrix `2026-11-15-vendor-control-entscheidungsmatrix.md`.
 - Plexlog-Gegenprobe (nur gelesen): Block stimmt, Nutzung binär.
 - Merkel: „FoxESS H1 Remote-Control 44000-44002: Bedeutung Active Power, Timer, Schreibweise“ (21.12.2026).

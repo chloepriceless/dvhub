@@ -16,13 +16,14 @@ import { fileURLToPath } from 'node:url';
 
 import { loadConfigFile } from '../config-model.js';
 import { createScheduleEvaluator } from '../schedule-eval.js';
+import { profilPfad } from './helpers/profil-stand.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 function loadProfile(manufacturer) {
   const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), `dvhub-seqsave-${manufacturer}-`));
   fs.mkdirSync(path.join(rootDir, 'hersteller'), { recursive: true });
-  fs.copyFileSync(path.join(__dirname, '..', 'hersteller', `${manufacturer}.json`),
+  fs.copyFileSync(profilPfad(manufacturer),
     path.join(rootDir, 'hersteller', `${manufacturer}.json`));
   const configPath = path.join(rootDir, 'config.json');
   fs.writeFileSync(configPath, JSON.stringify({ manufacturer, victron: { host: '192.0.2.10' } }));

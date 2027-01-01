@@ -9,12 +9,12 @@ import * as ortsnetzModule from '../services/ortsnetz/index.js';
 import { buildPayload, createOrtsnetz, ORTSNETZ_API_URL } from '../services/ortsnetz/index.js';
 
 const NOW = Date.parse('2026-10-01T08:00:00.123Z');
-const base = { nowMs: NOW, latitude: 48.125611, longitude: 9.432794, l1: 237.6, l2: 236.8, l3: 236.5 };
+const base = { nowMs: NOW, latitude: 52.505558, longitude: 13.410959, l1: 237.6, l2: 236.8, l3: 236.5 };
 
 test('buildPayload: Pflichtfelder, Rundung, optionale Felder nur gültig', () => {
   const r = buildPayload({ ...base, frequencyHz: 50.04, plantKwp: 29.7, pvForecastKwh: 60.26, model: 'Victron GX Netzzähler', version: 'dvhub-1.0.6' });
   assert.deepEqual(r.payload, {
-    observed_at: '2026-10-01T08:00:00Z', latitude: 48.125611, longitude: 9.432794,
+    observed_at: '2026-10-01T08:00:00Z', latitude: 52.505558, longitude: 13.410959,
     l1_v: 237.6, l2_v: 236.8, l3_v: 236.5, grid_frequency_hz: 50.04, plant_capacity_kwp: 29.7,
     pv_forecast_kwh: 60.26, smartmeter_model: 'Victron GX Netzzähler', integration_version: 'dvhub-1.0.6',
   });

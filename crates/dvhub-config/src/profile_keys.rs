@@ -384,7 +384,11 @@ const WRITE: &[Field] = &[
 pub const WRITE_NAMES: &[(&str, Support)] =
     &[("gridSetpointW", OK), ("chargeCurrentA", OK), ("minSocPct", OK), ("maxDischargeW", OK), ("dvFeedInLimitW", OK)];
 
-const DV_SEQUENCE: &[Field] = &[w("sequence", Ty::Sequence, "Hersteller-Sequenz der DV-Abregelung (M3)")];
+const DV_SEQUENCE: &[Field] = &[
+    w("sequence", Ty::Sequence, "Hersteller-Sequenz der DV-Abregelung (M3)"),
+    // Rust-eigen: Abstand, in dem die Sperr-Folge erneut geschrieben wird (Ablaufzeit im Gerät).
+    f("refreshEveryMs", Ty::Num),
+];
 
 const SEQ_STEP: &[Field] = &[
     f("point", Ty::Str),
@@ -393,6 +397,8 @@ const SEQ_STEP: &[Field] = &[
     f("restore", Ty::Any),
     f("restoreDefault", Ty::Any),
     f("optional", Ty::Truthy),
+    // Rust-eigen: Wert nach dem Auffrischen zurücklesen (Ablaufzeit im Gerät).
+    f("confirm", Ty::Truthy),
 ];
 
 const DV_CONTROL: &[Field] = &[

@@ -1810,8 +1810,15 @@ async fn haengende_ablage_beim_nachsehen_haelt_die_rueckgabe_nicht_auf() {
 
     *env.lookup.lock().unwrap() = std::time::Duration::from_secs(10);
     frei.send(()).unwrap();
-    tokio::time::sleep(Duration::from_millis(300)).await;
-    let r = host.emergency_stop_retry().await;
+    // Wie im Betrieb: wiederholen, bis der Datenträger wieder antwortet. Auf einem vollen Rechner dauert das länger als einen Versuch.
+    let t = std::time::Instant::now();
+    let r = loop {
+        tokio::time::sleep(Duration::from_millis(300)).await;
+        let r = host.emergency_stop_retry().await;
+        if r["ok"] == true || t.elapsed() > Duration::from_secs(20) {
+            break r;
+        }
+    };
     assert_eq!(r["ok"], true, "{r}");
     assert!(r["actuators"]["batteryActuators"].is_null(), "{r}");
 }

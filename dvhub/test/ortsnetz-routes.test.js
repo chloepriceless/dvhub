@@ -110,9 +110,9 @@ describe('/api/ortsnetz', () => {
   it('Opt-in + Standort (Komma erlaubt) landen in der Config; ungültige Werte → 400', async () => {
     const t = setup();
     const { j } = await t.call('/api/ortsnetz/status');
-    const ok = await t.call('/api/ortsnetz/settings', 'POST', { uiToken: j.uiToken, enabled: true, latitude: '48,125611', longitude: 9.432794, sendPvForecast: false });
+    const ok = await t.call('/api/ortsnetz/settings', 'POST', { uiToken: j.uiToken, enabled: true, latitude: '52,505558', longitude: 13.410959, sendPvForecast: false });
     assert.equal(ok.status, 200, JSON.stringify(ok.j));
-    assert.deepEqual(t.saved().ortsnetz, { enabled: true, latitude: 48.125611, longitude: 9.432794, sendPvForecast: false });
+    assert.deepEqual(t.saved().ortsnetz, { enabled: true, latitude: 52.505558, longitude: 13.410959, sendPvForecast: false });
     assert.equal((await t.call('/api/ortsnetz/settings', 'POST', { uiToken: j.uiToken, latitude: 95 })).j.error, 'latitude_invalid');
     assert.equal((await t.call('/api/ortsnetz/settings', 'POST', { uiToken: j.uiToken, enabled: 'ja' })).status, 400);
     const cleared = await t.call('/api/ortsnetz/settings', 'POST', { uiToken: j.uiToken, latitude: '', longitude: null });

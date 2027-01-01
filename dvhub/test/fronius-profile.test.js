@@ -130,12 +130,15 @@ test('shipped fronius.json loads: modbus, scan-Punkte, Model-124-Abregelung stat
   // saveBefore (Kundenwerte sichern); freigeben (1) = restore der gesicherten
   // Kundenwerte, Fallback restoreDefault 0/+100 (save/restore, Feldtest 554bbdfd).
   const seq = cfg.dvControl.feedExcessDcPv.sequence;
-  assert.deepEqual(seq['0'].map((s) => s.point), ['storCtlMod', 'outWRte']);
-  assert.deepEqual(seq['0'].map((s) => s.value), [2, -100]);
-  assert.deepEqual(seq['0'].map((s) => s.saveBefore), [true, true]);
-  assert.deepEqual(seq['1'].map((s) => s.point), ['storCtlMod', 'outWRte']);
-  assert.deepEqual(seq['1'].map((s) => s.restore), [true, true]);
-  assert.deepEqual(seq['1'].map((s) => s.restoreDefault), [0, 100]);
+  // Davor die Ablaufzeit im Gerät (InOutWRte_RvrtTms), ohne Werksvorgabe beim Freigeben: nur der gesicherte Wert zurück.
+  assert.deepEqual(cfg.controlWrite.inOutWRteRvrtTms.sunspec, { model: 124, offset: 13 });
+  assert.equal(cfg.dvControl.feedExcessDcPv.refreshEveryMs, 120000);
+  assert.deepEqual(seq['0'].map((s) => s.point), ['inOutWRteRvrtTms', 'storCtlMod', 'outWRte']);
+  assert.deepEqual(seq['0'].map((s) => s.value), [300, 2, -100]);
+  assert.deepEqual(seq['0'].map((s) => s.saveBefore), [true, true, true]);
+  assert.deepEqual(seq['1'].map((s) => s.point), ['storCtlMod', 'inOutWRteRvrtTms', 'outWRte']);
+  assert.deepEqual(seq['1'].map((s) => s.restore), [true, true, true]);
+  assert.deepEqual(seq['1'].map((s) => s.restoreDefault), [0, undefined, 100]);
   // Meter: Float32-Block @ Unit 200, host fällt auf die Anlagenadresse zurück.
   assert.equal(cfg.meter.readType, 'float32');
   assert.equal(cfg.meter.unitId, 200);
@@ -209,6 +212,7 @@ test('Model-124-Sequenz: sperren = StorCtl_Mod:=2 dann OutWRte:=-100, freigeben 
   // Adressen wie nach erfolgtem Scan.
   cfg.controlWrite.storCtlMod.address = 40191;
   cfg.controlWrite.outWRte.address = 40198;
+  cfg.controlWrite.inOutWRteRvrtTms.address = 40201;
 
   const state = {
     victron: { soc: 50 },
@@ -231,6 +235,7 @@ test('Model-124-Sequenz: sperren = StorCtl_Mod:=2 dann OutWRte:=-100, freigeben 
   // Sperren (feedIn=false → feedExcessDcPv val=0): Force-Charge.
   await evaluator.applyDvVictronControl(false);
   assert.deepEqual(transport.writes, [
+    { fc: 6, address: 40201, value: 300 },                     // InOutWRte_RvrtTms = 300 s (Ablaufzeit im Gerät)
     { fc: 6, address: 40191, value: 2 },                       // StorCtl_Mod = 2 (Entlade-Control an)
     { fc: 6, address: 40198, value: OUTWRTE_FORCE_CHARGE_RAW } // OutWRte = -100 % (Laden)
   ]);
@@ -244,6 +249,7 @@ test('Model-124-Sequenz: sperren = StorCtl_Mod:=2 dann OutWRte:=-100, freigeben 
   await evaluator.applyDvVictronControl(true);
   assert.deepEqual(transport.writes, [
     { fc: 6, address: 40191, value: 0 },  // StorCtl_Mod: Kundenwert 0 restauriert
+    { fc: 6, address: 40201, value: 0 },  // Ablaufzeit: Kundenwert zurück
     { fc: 6, address: 40198, value: 0 }   // OutWRte: Kundenwert 0 % restauriert (raw 0)
   ]);
   assert.equal(state.ctrl._lastDvFeedIn, true);
@@ -287,6 +293,7 @@ test('Vinzent82-Anti-Regression: Abregelung fährt den Akku (Force-Charge), NIE 
   const cfg = loaded.effectiveConfig; // AUSGELIEFERTES Profil, unverändert
   cfg.controlWrite.storCtlMod.address = 40191;
   cfg.controlWrite.outWRte.address = 40198;
+  cfg.controlWrite.inOutWRteRvrtTms.address = 40201;
 
   // Die Abregelungs-SEQUENZ darf NIE einen WMaxLim-Punkt enthalten — das
   // statische Kappen der Gesamt-Wirkleistung war der Vinzent82-Bug. (Die
