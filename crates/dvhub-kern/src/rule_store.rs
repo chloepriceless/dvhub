@@ -102,6 +102,11 @@ pub fn prime(rules: &[Value], last: &LastSaved) {
 mod tests {
     use super::*;
 
+    /// [`save`] wartet nur `HALT_WAIT`, dann schreibt der Hintergrundfaden weiter: geprüft wird der fertige Stand, auch bei ausgelasteter Platte.
+    fn settled(f: &Path) -> Result<(), String> {
+        dvhub_core::durable::outcome(f, std::time::Duration::from_secs(60))
+    }
+
     #[test]
     fn rundlauf_ohne_plan_und_laufzeitfelder() {
         let d = std::env::temp_dir().join(format!("dvhub-kern-rules-{}", std::process::id()));
@@ -116,6 +121,7 @@ mod tests {
         ];
         assert_eq!(save(&f, &rules, 0, &last), Ok(true));
         assert_eq!(save(&f, &rules, 0, &last), Ok(false), "unverändert");
+        assert_eq!(settled(&f), Ok(()));
         let back = read(&f).expect("da").expect("lesbar");
         assert_eq!(back, vec![json!({"id": "a", "target": "gridSetpointW", "value": 5})]);
         std::fs::write(&f, "kaputt").expect("schreiben");
@@ -132,13 +138,18 @@ mod tests {
         let last = LastSaved::default();
         let night = [json!({"id": "nacht", "target": "gridSetpointW", "value": 5000})];
         assert_eq!(save(&f, &[], 0, &last), Ok(true));
+        assert_eq!(settled(&f), Ok(()));
         std::fs::remove_dir_all(&d).expect("weg");
         std::fs::write(&d, "kein Ordner").expect("schreiben");
-        assert!(save(&f, &night, 0, &last).is_err(), "nicht gespeichert");
-        assert!(save(&f, &[], 0, &last).is_err(), "gelöscht, auch das noch nicht gespeichert");
+        assert!(save(&f, &night, 0, &last).is_err() || settled(&f).is_err(), "nicht gespeichert");
+        assert!(save(&f, &[], 0, &last).is_err() || settled(&f).is_err(), "gelöscht, auch das noch nicht gespeichert");
         std::fs::remove_file(&d).expect("Platz");
-        assert_eq!(save(&f, &[], 0, &last), Ok(true));
-        assert_eq!(dvhub_core::durable::outcome(&f, std::time::Duration::from_secs(20)), Ok(()));
+        assert!(save(&f, &[], 0, &last).is_ok());
+        // War der Stand schon vorgemerkt, schreibt ihn erst der nächste Versuch des Hintergrundfadens.
+        let begun = std::time::Instant::now();
+        while settled(&f).is_err() && begun.elapsed().as_secs() < 30 {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
         assert_eq!(read(&f), Some(Ok(vec![])));
         let _ = std::fs::remove_dir_all(&d);
     }
@@ -152,6 +163,7 @@ mod tests {
         let last = LastSaved::default();
         let rules = vec![json!({"id": "a", "target": "gridSetpointW", "value": 1500.0, "big": 1e21})];
         assert_eq!(save(&f, &rules, 0, &last), Ok(true));
+        assert_eq!(settled(&f), Ok(()));
         let text = std::fs::read_to_string(&f).expect("Datei");
         assert!(text.contains(r#""value":1500,"big":1e+21"#), "{text}");
         assert_eq!(last.lock().expect("Sperre").as_deref(), Some(r#"[{"id":"a","target":"gridSetpointW","value":1500,"big":1e+21}]"#));
