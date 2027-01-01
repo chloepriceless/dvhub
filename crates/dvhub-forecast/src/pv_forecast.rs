@@ -255,6 +255,31 @@ fn resample(rows: &[Value]) -> Vec<Value> {
     resample_to_15min(Some(&Value::Array(rows)))
 }
 
+/// Solcast (30 min) und VRM (1 h) liefern Mittelwerte ab dem Zeitstempel. Linear zwischen den Stempeln verbunden läge die
+/// Erzeugung um eine halbe Periode zu spät; deshalb gilt ein Wert für seine Periode, die Stunde im Verlauf eines klaren
+/// Himmels (Stundenmittel bleibt). Reihen im 15-min-Raster bleiben, wie sie sind.
+fn period_means(rows: &[Value], location: Option<(f64, f64)>) -> Vec<Value> {
+    let mut points: Vec<(i64, f64)> = normalize_provider_rows(Some(&Value::Array(rows.to_vec())))
+        .iter()
+        .filter_map(|r| Some((js::ts_of(r.get("ts_utc"))?, r.get("power_w")?.as_f64()?)))
+        .collect();
+    points.sort_by_key(|p| p.0);
+    let Some(step) = points.windows(2).map(|w| w[1].0 - w[0].0).filter(|d| *d > 0).min().filter(|d| *d > 900_000) else {
+        return rows.to_vec();
+    };
+    let step = step.min(3_600_000);
+    points
+        .iter()
+        .flat_map(|(t, w)| {
+            let shares = if step == 3_600_000 { radiation::quarter_shares(*t, location) } else { [1.0; 4] };
+            (0..step / 900_000).map(move |q| {
+                let w = (w * shares[q as usize] * 10.0).round() / 10.0;
+                json!({ "ts_utc": js::iso(t + q * 900_000), "power_w": js::jnum(w) })
+            })
+        })
+        .collect()
+}
+
 const MAE_KEYS: [(&str, &str); 6] = [
     ("pvnode", "mae_7d_pvnode"),
     ("solcast", "mae_7d_solcast"),
@@ -663,17 +688,20 @@ impl PvForecast {
         let pvnode = run_provider(&self.env, &self.p.pvnode, want("pvnode"), "pv_pvnode_error").await;
         let solcast = run_provider(&self.env, &self.p.solcast, want("solcast"), "pv_solcast_error").await;
         let pvlib = self.run_pvlib(&cfg, want("pvlib")).await;
-        self.merge_and_publish(&plan, Series { vrm, fsolar, ometeo, pvnode, solcast, pvlib }).await
+        self.merge_and_publish(&cfg, &plan, Series { vrm, fsolar, ometeo, pvnode, solcast, pvlib }).await
     }
 
     /// Mischt die Reihen der Dienste, speichert und veröffentlicht sie.
-    async fn merge_and_publish(&self, plan: &PvPlan, series: Series) -> Result<(), String> {
+    async fn merge_and_publish(&self, cfg: &Value, plan: &PvPlan, series: Series) -> Result<(), String> {
         let Series { vrm, fsolar, ometeo, pvnode, solcast, pvlib } = series;
+        let location = crate::weather_fetch::resolve_weather_location(cfg)
+            .map(|l| (js::number(l.get("lat")), js::number(l.get("lon"))))
+            .filter(|(a, b)| a.is_finite() && b.is_finite());
         let slots: Vec<(&str, Vec<Value>)> = vec![
             ("pvnode", resample(&pvnode)),
-            ("solcast", resample(&solcast)),
+            ("solcast", resample(&period_means(&solcast, location))),
             ("pvlib", resample(&pvlib)),
-            ("vrm", resample(&vrm)),
+            ("vrm", resample(&period_means(&vrm, location))),
             ("forecast_solar", resample(&fsolar)),
             ("open_meteo", resample(&ometeo)),
         ];
@@ -932,7 +960,7 @@ impl PvForecast {
         self.env.log("pv_forecast_after_weather", json!({ "pvlibCount": pvlib.len(), "openMeteoCount": ometeo.len() }));
         let series =
             Series { vrm: kept("vrm"), fsolar: kept("forecast_solar"), pvnode: kept("pvnode"), solcast: kept("solcast"), ometeo, pvlib };
-        self.merge_and_publish(plan, series).await?;
+        self.merge_and_publish(cfg, plan, series).await?;
         Ok(gap && !self.pv_gap())
     }
 

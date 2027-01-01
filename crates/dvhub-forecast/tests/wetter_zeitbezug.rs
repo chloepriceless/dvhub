@@ -458,3 +458,43 @@ fn schnee_kommt_mit_dem_wetter() {
     // Der Schneefall gilt wie die Einstrahlung für die Stunde davor, die Schneehöhe für den Zeitpunkt.
     assert_eq!((rows[0]["snowfall_cm"].as_f64(), rows[0]["snow_depth_cm"].as_f64()), (Some(1.5), Some(1.0)));
 }
+
+/// Stundenmittel (VRM) und Halbstundenmittel (Solcast) liegen nach der Umrechnung in Viertelstunden nicht mehr zu spät.
+#[tokio::test]
+async fn periodenmittel_ohne_versatz() {
+    struct Fixed(Vec<Value>);
+    #[async_trait]
+    impl pf::PvProvider for Fixed {
+        async fn fetch(&self) -> Result<Option<Vec<Value>>, String> {
+            Ok(Some(self.0.clone()))
+        }
+    }
+    for (name, step) in [("vrm", H), ("solcast", H / 2)] {
+        let rows: Vec<Value> = (0..24 * H / step)
+            .map(|i| {
+                let t = DAY + i * step;
+                let w = (0..30).map(|m| 8000.0 * mu(t + step * (2 * m + 1) / 60).max(0.0)).sum::<f64>() / 30.0;
+                json!({ "ts_utc": dvhub_forecast::js::iso(t), "power_w": w })
+            })
+            .collect();
+        let mut c = cfg(180);
+        c["forecast"]["pv"]["model"] = json!(name);
+        c["forecast"]["solcast"] = json!({ "apiKey": "x", "siteId": "y" });
+        c["telemetry"] = json!({ "historyImport": { "enabled": true, "vrmToken": "x", "vrmPortalId": "1" } });
+        let (env, _logs) = test_env(c, DAY);
+        let store = Arc::new(ForecastStore::new(env.clone()));
+        store.ensure_schema(Arc::new(Db::default())).await.unwrap();
+        let fixed: Arc<dyn pf::PvProvider> = Arc::new(Fixed(rows));
+        let p = match name {
+            "vrm" => pf::PvProviders { vrm: Some(fixed), ..Default::default() },
+            _ => pf::PvProviders { solcast: Some(fixed), ..Default::default() },
+        };
+        let state = Arc::new(Mutex::new(initial_forecast_state(0)));
+        let forecast = pf::PvForecast::new(env, state.clone(), None, store, p);
+        forecast.run_forecast().await.unwrap();
+        let data = state.lock().unwrap().pointer("/pv/data").and_then(Value::as_array).cloned().unwrap_or_default();
+        let late = (centre(&first_day(&data)) - noon()) * 60.0;
+        println!("{name}: Schwerpunkt {late:+.1} min zum Sonnenhöchststand");
+        assert!(late.abs() < 5.0, "{name}: {late}");
+    }
+}

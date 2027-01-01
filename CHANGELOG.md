@@ -24,6 +24,7 @@ verweist hierher.
 - **Liefert ein Prognose-Anbieter nur noch Stundenwerte**, bleiben keine alten Viertelstunden mehr dazwischen stehen.
 - **Die PV-Prognose lernt jetzt von deiner Anlage.** Je Dienst gleicht DVhub dauerhafte Abweichungen aus und gewichtet die
   Mischung nach den letzten 28 Tagen. Abgeregelte Zeiten zählen nicht mit.
+- **Solcast und VRM lagen in der Mischung 8 bis 22 Minuten zu spät.** Ihre Halbstunden- und Stundenwerte gelten jetzt für ihren Zeitraum.
 - **Kommt am laufenden Tag deutlich weniger an als vorhergesagt**, kürzt DVhub den Rest des Tages. Liegt Schnee, auch den nächsten.
 
 ## [1.1.1] - 2026-12-30
