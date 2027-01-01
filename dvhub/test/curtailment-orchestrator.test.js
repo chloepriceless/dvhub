@@ -11,7 +11,7 @@ import {
 } from '../services/curtailment/index.js';
 import { binKeyFor } from '../services/curtailment/calibration.js';
 
-const LAT = 48.13, LON = 9.43;
+const LAT = 52.51, LON = 13.41;
 
 test('hourKey: truncates ms to the start of the UTC hour', () => {
   const t = Date.parse('2025-06-21T13:47:30Z');
@@ -139,7 +139,7 @@ test('computeCurtailment: only neg-price slots; curtailed = max(0, wouldHave - a
   const ts = (s) => Date.parse(s);
   // One trusted bin: slope so wouldHave at GHI 800 = slope*800*kWp/4000 kWh.
   // Pick slope=0.8, kWp=10 -> wouldHaveW = 0.8*800*10 = 6400 W -> 1.6 kWh/slot.
-  // Noon at 48.13°N on the solstice sits at ~65° elevation -> band 5.
+  // Noon at 52.51°N on the solstice sits at ~65° elevation -> band 5.
   const bins = new Map([
     [binKeyFor('total', 6, 5), { arrayId: 'total', month: 6, elevBand: 5, slope: 0.8, n: 50, trusted: true }],
   ]);
