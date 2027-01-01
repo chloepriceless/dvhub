@@ -8,6 +8,12 @@ Beim Abregeln zwingt DVhub den PV-Überschuss in den Akku (SunSpec Model 124: `S
 Sperre aus, endet das Zwangsladen nach höchstens 5 Minuten im Gerät. Nimmt der Wechselrichter die Ablaufzeit nicht an, meldet
 DVhub das; dann bleibt der Akku bei einem Ausfall auf Laden, bis DVhub wieder läuft.
 
-**Ungeprüft:** Ob erneutes Schreiben die Ablaufzeit neu startet und was am Gerät nach dem Ablauf genau gilt, ist mit DVhub an
-keinem Gerät gemessen. Bitte prüfen: Abregeln auslösen, DVhub stoppen, nach 5 Minuten in Solar.web nachsehen, ob der Akku
-wieder normal arbeitet.
+**Was Fronius dazu schreibt:** Die Ablaufzeit beginnt mit jeder empfangenen Modbus-Nachricht neu („The timer is restarted with every
+Modbus message received“), 0 heißt: gilt, bis es zurückgenommen wird
+([Anleitung GEN24 Modbus](https://manuals.fronius.com/html/4204102649/en-US.html), Stand 01.01.2027). Fragt ein **anderes Programm** den
+Wechselrichter per Modbus ab, kann das die Ablaufzeit deshalb offenhalten.
+
+**Lehnt der Wechselrichter die Ablaufzeit ab,** regelt DVhub trotzdem ab und meldet das.
+
+**Ungeprüft:** Am Gerät ist das mit DVhub nicht gemessen. Bitte prüfen: Abregeln auslösen, DVhub stoppen, nach 5 Minuten in Solar.web
+nachsehen, ob der Akku wieder normal arbeitet.
