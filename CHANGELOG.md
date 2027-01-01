@@ -16,6 +16,7 @@ verweist hierher.
 - **Das Open-Meteo-Modell rechnet jetzt die Richtung deiner Dachflächen mit**, nicht nur die Neigung. Die Werte können sich deutlich ändern,
   bei Südflächen im Herbst und Winter nach oben.
 - **Der Wind wurde 3,6-fach zu hoch gespeichert** (km/h als m/s, auch bei Wetter von Weather4Lox). Die Familienseite zeigte ihn entsprechend falsch.
+- **Die Strahlung aus Weather4Lox lag eine Stunde zu spät.** Sie gilt für die Stunde vor dem Zeitstempel und wird jetzt so gespeichert.
 - **Fehlende Einstrahlung zählt nicht mehr als Nacht.** DVhub behält die letzten Werte. Gibt es für eine Stunde keine, endet die Prognose dort
   und DVhub vermerkt es im Protokoll.
 - **Wetter über MQTT ergab mit pvlib fast keine PV.** DVhub leitet Direkt- und Streulicht jetzt aus der Gesamtstrahlung ab.

@@ -312,3 +312,14 @@ async fn ohne_umstellung_wird_kein_wetter_geschrieben() {
     store.insert_observed_weather_batch(std::slice::from_ref(&row)).await.unwrap();
     assert_eq!(db.inserts.load(std::sync::atomic::Ordering::SeqCst), 2);
 }
+
+/// Weather4Lox: `sr` gilt für die Stunde bis `date`.
+#[test]
+fn weather4lox_strahlung_gehoert_zur_stunde_davor() {
+    use dvhub_forecast::mqtt_weather::{LOXONE_EPOCH_OFFSET_S, build_weather4lox_rows};
+    let epoch = |h: i64| 1_799_971_200 + h * 3600 - LOXONE_EPOCH_OFFSET_S as i64;
+    let raw = json!({ "hfc1_date": epoch(10), "hfc1_sr": 100, "hfc1_tt": 1, "hfc2_date": epoch(11), "hfc2_sr": 300, "hfc2_tt": 2 });
+    let rows = build_weather4lox_rows(Some(&raw), "t", 2);
+    assert_eq!((rows[0]["ts_utc"].as_str(), rows[0]["ghi_wm2"].as_f64()), (Some("2027-01-15T10:00:00.000Z"), Some(300.0)));
+    assert_eq!((rows[0]["temperature_c"].as_f64(), rows[1]["ghi_wm2"].as_f64()), (Some(1.0), None));
+}
