@@ -32,3 +32,12 @@ test('Kein Nebel, Nebelmodus aus oder ältere Version: kein Hinweis', () => {
     assert.equal(nebelHint(meta), null);
   }
 });
+
+test('Tageskorrektur: Hinweis nur, wenn gerade gekürzt wird', () => {
+  const { pvCorrectionHint } = loadHelpers();
+  assert.equal(pvCorrectionHint({ pvCorrection: { stage: 'stage1', factor: 0.6 } }), 'Weniger PV als erwartet: Prognose auf 60 % gekürzt');
+  assert.equal(pvCorrectionHint({ pvCorrection: { stage: 'carry', factor: 1, carryFactor: 0.3 } }), 'Schnee: PV-Prognose auf 30 % gekürzt');
+  for (const meta of [null, {}, { pvCorrection: { stage: 'stage1', factor: 1 } }, { pvCorrection: { stage: 'none', factor: 0.5 } }]) {
+    assert.equal(pvCorrectionHint(meta), null);
+  }
+});

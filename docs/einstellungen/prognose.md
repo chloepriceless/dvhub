@@ -40,7 +40,7 @@ Prognose unverändert.
 
 ## Die Prognose lernt von deiner Anlage
 
-Das läuft von selbst, es ist nichts einzustellen.
+Das läuft ab Werk von selbst. Zwei Teile lassen sich abschalten (siehe unten).
 
 - **Je Prognosedienst:** DVhub vergleicht die letzten 14 Tage. Lag ein Dienst dauerhaft zu hoch oder zu niedrig, wird seine
   Prognose entsprechend umgerechnet (höchstens halbiert, höchstens um 30 % angehoben). Dafür braucht es 5 auswertbare Tage.
@@ -54,5 +54,22 @@ Das läuft von selbst, es ist nichts einzustellen.
 Zeiten, in denen die Erzeugung begrenzt war, lernt DVhub nicht mit: Börsenpreis bei null oder darunter, Abregelung durch den
 Direktvermarkter oder Netzbetreiber, Einspeisegrenze, voller Akku, Wechselrichter oder Laderegler an der Leistungsgrenze.
 
-Abschalten lässt sich das Lernen nur in der Konfigurationsdatei: `forecast.pv.correction.biasEnabled` (Umrechnung je Dienst)
-und `forecast.pv.correction.longWeightsEnabled` (Gewichte), beide ab Werk an.
+Kürzt DVhub gerade, steht das im Leitstand bei der PV-Tagesprognose.
+
+<a id="forecast.pv.correction.biasEnabled"></a>
+## PV-Prognose am Ertrag nachführen
+
+- **Konfig-Pfad:** `forecast.pv.correction.biasEnabled`
+- **Werte:** An oder Aus
+- **Vorgabe:** An
+
+Die Umrechnung je Prognosedienst aus den letzten 14 Tagen (oben „Je Prognosedienst“).
+
+<a id="forecast.pv.correction.longWeightsEnabled"></a>
+## Prognosedienste länger bewerten
+
+- **Konfig-Pfad:** `forecast.pv.correction.longWeightsEnabled`
+- **Werte:** An oder Aus
+- **Vorgabe:** An
+
+Die Gewichte im Ensemble aus den letzten 28 Tagen. Aus: Es gelten die Gewichte aus der kurzen Bewertung.

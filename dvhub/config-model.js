@@ -4920,6 +4920,28 @@ function buildFieldDefinitions() {
       group: 'pv',
       groupLabel: 'PV-Anlage',
       groupDescription: 'PV-Konfiguration f\u00fcr die Ertragsprognose.',
+      path: 'forecast.pv.correction.biasEnabled',
+      label: 'PV-Prognose am Ertrag nachführen',
+      type: 'boolean',
+      default: true,
+      help: 'DVhub lernt aus den letzten 14 Tagen, ob die Prognose zu hoch oder zu tief lag, und gleicht das aus.'
+    },
+    {
+      section: 'forecast',
+      group: 'pv',
+      groupLabel: 'PV-Anlage',
+      groupDescription: 'PV-Konfiguration f\u00fcr die Ertragsprognose.',
+      path: 'forecast.pv.correction.longWeightsEnabled',
+      label: 'Prognosedienste länger bewerten',
+      type: 'boolean',
+      default: true,
+      help: 'Die Gewichte im Ensemble stammen aus den letzten 28 Tagen deiner Anlage.'
+    },
+    {
+      section: 'forecast',
+      group: 'pv',
+      groupLabel: 'PV-Anlage',
+      groupDescription: 'PV-Konfiguration f\u00fcr die Ertragsprognose.',
       path: 'forecast.pv.strings',
       label: 'PV-Strings',
       type: 'array',
