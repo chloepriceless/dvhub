@@ -50,6 +50,29 @@ pub fn parse_open_meteo_response(data: &Value) -> Result<Vec<Value>, String> {
     Ok(rows)
 }
 
+/// Abruf-Adresse: wie Node, dazu Wind in m/s (ohne Angabe liefert Open-Meteo km/h).
+pub fn request_url(lat: Option<&Value>, lon: Option<&Value>) -> String {
+    format!("{}&wind_speed_unit=ms", build_open_meteo_url(lat, lon))
+}
+
+const RADIATION: [&str; 3] = ["ghi_wm2", "dni_wm2", "dhi_wm2"];
+
+/// Open-Meteo stempelt die Einstrahlung mit dem Ende der Stunde, deren Mittel sie ist. In der Ablage trägt eine Zeile das
+/// Mittel ab ihrem Zeitpunkt; Temperatur, Wind und Wettercode gelten weiter für den Zeitpunkt selbst. Die letzte Stunde
+/// der Antwort hat keine Einstrahlung mehr und entfällt.
+pub fn to_slot_start(rows: &[Value]) -> Vec<Value> {
+    rows.windows(2)
+        .map(|w| {
+            let mut row = w[0].clone();
+            let next = js::ts_of(w[0].get("ts_utc")).zip(js::ts_of(w[1].get("ts_utc"))).is_some_and(|(a, b)| b - a == 3_600_000);
+            for k in RADIATION {
+                row[k] = if next { w[1][k].clone() } else { Value::Null };
+            }
+            row
+        })
+        .collect()
+}
+
 /// Beginn der Stunde (UTC-ms) → Wettercode; Stunden ohne Code fehlen.
 fn weather_codes(rows: &[Value]) -> std::collections::BTreeMap<i64, i64> {
     rows.iter().filter_map(|r| Some((js::ts_of(r.get("ts_utc"))?, r.get("weather_code")?.as_f64()? as i64))).collect()
@@ -115,7 +138,7 @@ impl WeatherFetch {
             self.env.log("weather_fetch_skip", json!({ "reason": "no_location_configured" }));
             return;
         };
-        let url = build_open_meteo_url(loc.get("lat"), loc.get("lon"));
+        let url = request_url(loc.get("lat"), loc.get("lon"));
         let r: Result<Vec<Value>, String> = async {
             // Node global `fetch` folgt Umleitungen.
             let res = self.fetch.fetch(Request::get(url, 15_000).follow()).await.map_err(|e| node_fetch_message(&e))?;
@@ -123,7 +146,7 @@ impl WeatherFetch {
                 return Err(format!("Open-Meteo HTTP {}", res.status));
             }
             let data = js::json_parse(&res.text())?;
-            let rows = parse_open_meteo_response(&data)?;
+            let rows = to_slot_start(&parse_open_meteo_response(&data)?);
             for row in &rows {
                 self.store.insert_weather(row).await.map_err(|e| e.message)?;
             }

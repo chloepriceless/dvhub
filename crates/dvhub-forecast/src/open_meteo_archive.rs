@@ -49,6 +49,19 @@ pub fn parse_archive_response(data: &Value) -> Vec<Value> {
     rows
 }
 
+/// Die Einstrahlung ist das Mittel der Stunde **vor** dem Zeitstempel: Jede Zeile rückt eine Stunde zurück, die Temperatur
+/// bleibt beim Zeitpunkt (die erste Zeile eines Teils behält die ihre). Aneinanderstoßende Teile füllen so lückenlos.
+pub fn to_slot_start(mut rows: Vec<Value>) -> Vec<Value> {
+    let temps: Vec<Value> = rows.iter().map(|r| r["temperature_c"].clone()).collect();
+    for (i, row) in rows.iter_mut().enumerate() {
+        if let Some(ms) = js::ts_of(row.get("ts_utc")) {
+            row["ts_utc"] = json!(js::iso(ms - 3_600_000));
+            row["temperature_c"] = temps[i.saturating_sub(1)].clone();
+        }
+    }
+    rows
+}
+
 /// `addDaysUtc(dateStr, days)`; ungültig → `RangeError: Invalid time value`.
 pub fn add_days_utc(date: &str, days: i64) -> Result<String, String> {
     let ms = js::date_parse_tag_ueberlauf(&format!("{date}T00:00:00Z")).ok_or_else(|| "Invalid time value".to_string())?;
@@ -114,7 +127,7 @@ pub async fn fetch_archive_chunk(
     if !res.ok() {
         return Err(format!("Open-Meteo Archive HTTP {}", res.status));
     }
-    Ok(parse_archive_response(&js::json_parse(&res.text())?))
+    Ok(to_slot_start(parse_archive_response(&js::json_parse(&res.text())?)))
 }
 
 /// `backfillObservedGhi(ctx, {store, lat, lon, startDate, endDate})`.

@@ -134,6 +134,31 @@ async fn gewichtetes_mischen_wie_node() {
     assert!(n >= 4, "{n}");
 }
 
+/// Gewollte Abweichung von Node: pvlib bekommt die Stunden als Viertelstunden (Sonnenstand je Abschnittsmitte).
+fn quarter_weather(feed: &Feed) {
+    let keys = [("ts_utc", "timestamp"), ("ghi_wm2", "ghi"), ("dni_wm2", "dni"), ("dhi_wm2", "dhi")];
+    let rest = [("temperature_c", "temperature"), ("wind_speed_ms", "wind_speed")];
+    for (label, args, _) in feed.callbacks.lock().unwrap().iter_mut() {
+        let Some(input) = args.get_mut(1).filter(|_| label.ends_with("pythonBridge.call")) else { continue };
+        let location = input["lat"].as_f64().zip(input["lon"].as_f64());
+        let Some(weather) = input.get_mut("weather").and_then(Value::as_array_mut).filter(|w| !w.is_empty()) else { continue };
+        let rows: Vec<Value> = weather
+            .iter()
+            .map(|w| Value::Object(keys.iter().chain(&rest).map(|(a, b)| ((*a).to_string(), w[*b].clone())).collect()))
+            .collect();
+        *weather = dvhub_forecast::radiation::quarter_rows(&rows, location, true)
+            .rows
+            .iter()
+            .map(|q| {
+                let mut w: serde_json::Map<String, Value> =
+                    keys.iter().chain(&rest).map(|(a, b)| ((*b).to_string(), q[*a].clone())).collect();
+                w.insert("sun_timestamp".into(), q["sun_ts"].clone());
+                Value::Object(w)
+            })
+            .collect();
+    }
+}
+
 #[tokio::test]
 async fn sitzungen_wie_node() {
     let mut n = 0;
@@ -141,6 +166,7 @@ async fn sitzungen_wie_node() {
         let all: Vec<_> = v.events.as_ref().unwrap().iter().flat_map(|e| e.ext.clone()).collect();
         let feed = Feed::of(&all);
         multi_plane_allowed_in_logs(&feed); // gewollte Abweichung, siehe tests/support
+        quarter_weather(&feed);
         let ctx = arg(v, 0).unwrap();
         let deps = arg(v, 1).unwrap();
         let has = |k: &str| deps.get(k).is_some_and(|x| x.is_object());

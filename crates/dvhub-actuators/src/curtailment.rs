@@ -71,7 +71,9 @@ pub fn build_ghi_by_hour(rows: &[GhiRow], primary: &str) -> HashMap<i64, Ghi> {
     let mut map: HashMap<i64, Ghi> = HashMap::new();
     for r in rows {
         let k = key(hour_key(r.ts));
-        let better = map.get(&k).is_none_or(|p| rank_for(primary, &r.source) < rank_for(primary, &p.source));
+        // Eine Zeile ohne Einstrahlung verdeckt keine mit Wert.
+        let better =
+            map.get(&k).is_none_or(|p| (r.ghi.is_none(), rank_for(primary, &r.source)) < (p.ghi.is_none(), rank_for(primary, &p.source)));
         if better {
             map.insert(k, Ghi { ghi: r.ghi, temp: r.temp, source: r.source.clone() });
         }
@@ -455,6 +457,13 @@ mod tests {
         let r = compute_curtailment(&price, &[(ts, 50.0)], &g, &bins, None, 10.0, 52.5, 13.4);
         // Erwartet je Viertelstunde 0,5·800·10/4000 = 1 kWh; erste: 1 − 50 → 0, zweite: 1 − 0 = 1.
         assert_eq!((r.expected_kwh, r.curtailed_kwh, r.computed_slots), (2.0, 1.0, 2));
+    }
+
+    #[test]
+    fn zeile_ohne_einstrahlung_verdeckt_keine_mit_wert() {
+        let row = |ghi: Option<f64>, source: &str| GhiRow { ts: 0.0, ghi, temp: None, source: source.into(), resolution_seconds: None };
+        let g = build_ghi_index(&[row(None, "open_meteo_archive"), row(Some(500.0), "forecast:open_meteo")], "measured");
+        assert_eq!(resolve_ghi(&g, 0.0).and_then(|g| g.ghi), Some(500.0));
     }
 
     #[test]

@@ -1,10 +1,14 @@
-//! Einfaches PV-Modell aus Open-Meteo-Wetter (Node `services/forecast/open-meteo-solar.js`): GHI × Neigungsfaktor
-//! × kWp × Temperatur- und Systemverluste, je String summiert; Ablage als Modell `open_meteo`.
+//! Einfaches PV-Modell aus Open-Meteo-Wetter (Node `services/forecast/open-meteo-solar.js`): Einstrahlung auf der
+//! Modulfläche (Neigung und Richtung je String) × kWp × Temperatur- und Systemverluste; Ablage als Modell `open_meteo`.
+//! Ohne Ort gilt Nodes Neigungsfaktor ohne Richtung.
 
 use crate::effective_pv::effective_pv_kwp;
 use crate::env::Env;
 use crate::forecast_store::ForecastStore;
 use crate::js;
+use crate::pvlib::solar_position;
+use crate::radiation::{GapNotice, quarter_rows};
+use crate::weather_fetch::resolve_weather_location;
 use serde_json::{Value, json};
 use std::sync::Arc;
 
@@ -16,7 +20,19 @@ pub fn open_meteo_solar_kwp(cfg: &Value) -> Option<f64> {
 /// `estimatePower(ghi, dni, dhi, temperature, kwp, tiltDeg)` in W (gerundet, ≥ 0).
 pub fn estimate_power(ghi: f64, temperature: f64, kwp: f64, tilt_deg: f64) -> f64 {
     let tilt_factor = 1.0 + 0.1 * (tilt_deg * std::f64::consts::PI / 180.0).sin();
-    let poa = ghi * tilt_factor;
+    power_from_plane(ghi * tilt_factor, temperature, kwp)
+}
+
+/// Einstrahlung auf der geneigten Fläche (W/m²): direkt nach Einfallswinkel, Himmel gleichmäßig, Boden mit 25 % Rückstrahlung.
+/// Winkel in Grad, Richtung 180 = Süd.
+pub fn plane_irradiance(ghi: f64, dni: f64, dhi: f64, zenith: f64, sun_azimuth: f64, tilt: f64, azimuth: f64) -> f64 {
+    let (z, t, a) = (zenith.to_radians(), tilt.to_radians(), (sun_azimuth - azimuth).to_radians());
+    let incidence = t.cos() * z.cos() + t.sin() * z.sin() * a.cos();
+    dni * incidence.max(0.0) + dhi * (1.0 + t.cos()) * 0.5 + ghi * 0.25 * (1.0 - t.cos()) * 0.5
+}
+
+/// Leistung in W aus der Einstrahlung auf der Modulfläche (gerundet, ≥ 0).
+fn power_from_plane(poa: f64, temperature: f64, kwp: f64) -> f64 {
     let temp_derate = 1.0 + -0.004 * 0f64.max((temperature + 25.0) - 25.0);
     let eff = 0.96 * 0.98 * 0.97 * 0.98;
     let p = (poa / 1000.0) * kwp * 1000.0 * temp_derate * eff;
@@ -28,6 +44,7 @@ pub fn estimate_power(ghi: f64, temperature: f64, kwp: f64, tilt_deg: f64) -> f6
 pub struct OpenMeteoSolar {
     env: Env,
     store: Arc<ForecastStore>,
+    radiation_gap: GapNotice,
 }
 
 fn nn<'a>(v: Option<&'a Value>, d: &'a Value) -> &'a Value {
@@ -39,7 +56,7 @@ fn nn<'a>(v: Option<&'a Value>, d: &'a Value) -> &'a Value {
 
 impl OpenMeteoSolar {
     pub fn new(env: Env, store: Arc<ForecastStore>) -> Self {
-        Self { env, store }
+        Self { env, store, radiation_gap: Default::default() }
     }
 
     /// `generateForecast()` → Slots `{ts_utc, power_w}` oder `None`.
@@ -68,18 +85,31 @@ impl OpenMeteoSolar {
                 Some(a) if pv.get("configLevel") == Some(&json!("detailed")) && !a.is_empty() => a.clone(),
                 _ => vec![json!({ "kwp": js::jnum(kwp), "tiltDeg": tilt, "azimuthDeg": azimuth })],
             };
-            let zero = json!(0);
             let fifteen = json!(15);
-            let mut slots = Vec::with_capacity(weather.len());
-            for w in &weather {
+            let location = resolve_weather_location(&cfg)
+                .map(|l| (js::number(l.get("lat")), js::number(l.get("lon"))))
+                .filter(|(a, b)| a.is_finite() && b.is_finite());
+            let quarters = quarter_rows(&weather, location, location.is_some());
+            self.radiation_gap.note(&self.env, "open_meteo", quarters.gap);
+            let mut slots = Vec::with_capacity(quarters.rows.len());
+            for w in &quarters.rows {
+                let ghi = js::number(w.get("ghi_wm2"));
+                let temp = js::number(Some(nn(w.get("temperature_c"), &fifteen)));
+                let sun = location.zip(js::ts_of(w.get("sun_ts"))).map(|((lat, lon), ms)| {
+                    solar_position(ms as f64 / 1000.0, lat, lon, 1013.25, 12.0)
+                });
                 let mut total = 0.0;
                 for s in &strings {
-                    total += estimate_power(
-                        js::number(Some(nn(w.get("ghi_wm2"), &zero))),
-                        js::number(Some(nn(w.get("temperature_c"), &fifteen))),
-                        js::number(s.get("kwp")),
-                        js::number(Some(nn(s.get("tiltDeg"), &tilt))),
-                    );
+                    let kwp = js::number(s.get("kwp"));
+                    let string_tilt = js::number(Some(nn(s.get("tiltDeg"), &tilt)));
+                    total += match sun {
+                        Some((zenith, sun_azimuth)) => {
+                            let (dni, dhi) = (js::number(w.get("dni_wm2")), js::number(w.get("dhi_wm2")));
+                            let az = js::number(Some(nn(s.get("azimuthDeg"), &azimuth)));
+                            power_from_plane(plane_irradiance(ghi, dni, dhi, zenith, sun_azimuth, string_tilt, az), temp, kwp)
+                        }
+                        None => estimate_power(ghi, temp, kwp, string_tilt),
+                    };
                 }
                 let ts = js::ts_of(w.get("ts_utc")).map(js::iso).ok_or_else(|| "Invalid time value".to_string())?;
                 slots.push(json!({ "ts_utc": ts, "power_w": js::jnum(total) }));

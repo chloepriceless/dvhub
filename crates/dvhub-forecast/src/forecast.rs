@@ -353,6 +353,10 @@ impl ForecastRuntime {
             match self.store.ensure_schema(db).await {
                 Ok(()) => {
                     self.env.log("forecast_schema_ready", json!({}));
+                    // Vor dem ersten Wetterabruf, sonst würden neue Zeilen mit umgestellt.
+                    if let Err(e) = self.store.ensure_weather_basis().await {
+                        self.env.log("forecast_schema_error", json!({ "step": "weather_basis", "error": e.message }));
+                    }
                     // Scheitert es hier, holt es die Lastprognose vor ihrer Abfrage nach.
                     let _ = self.store.mark_load_separation().await;
                     // Scheitert es hier, wird nur nicht gedämpft.

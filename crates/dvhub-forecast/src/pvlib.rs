@@ -270,7 +270,9 @@ pub fn compute(input: &Value) -> Result<Option<Vec<Value>>, String> {
         let ts = w.get("timestamp").and_then(Value::as_str).ok_or("ValueError: timestamp")?;
         let ms = js::date_parse_tag_ueberlauf(ts).ok_or("ValueError: timestamp")?;
         let temp_air = num(w.get("temperature"))?;
-        let (zenith, azimuth) = solar_position(ms as f64 / 1000.0, lat, lon, pressure_hpa, temp_air);
+        // Mit `sun_timestamp` gilt die Zeile für einen Abschnitt; der Sonnenstand zählt in seiner Mitte.
+        let sun = w.get("sun_timestamp").and_then(Value::as_str).and_then(js::date_parse_tag_ueberlauf).unwrap_or(ms);
+        let (zenith, azimuth) = solar_position(sun as f64 / 1000.0, lat, lon, pressure_hpa, temp_air);
         steps.push(Step {
             ms,
             zenith,

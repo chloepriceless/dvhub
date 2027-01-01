@@ -13,6 +13,8 @@ use std::sync::{Arc, RwLock};
 
 /// Das Schema wörtlich wie Node (`SCHEMA_SQL`).
 pub const SCHEMA_SQL: &str = include_str!("forecast_schema.sql");
+/// Einmalige Umstellung des gespeicherten Wetters auf den heutigen Zeitbezug und Wind in m/s.
+pub const WEATHER_BASIS_SQL: &str = include_str!("weather_basis.sql");
 
 /// `getFreeDiskPct(mountPath)`: `100 − Belegung` aus `df -P`; `None`, wenn das nicht geht.
 pub fn get_free_disk_pct(mount_path: &str) -> Option<f64> {
@@ -95,6 +97,11 @@ impl ForecastStore {
         pool.batch(SCHEMA_SQL).await
     }
 
+    /// Gespeichertes Wetter auf den heutigen Zeitbezug umstellen (einmalig, nur 1.1). Muss vor dem ersten Schreiben laufen.
+    pub async fn ensure_weather_basis(&self) -> DbResult<()> {
+        self.pool()?.batch(WEATHER_BASIS_SQL).await
+    }
+
     /// Tabellen des Nebelmodus und des pvnode-Wetters (nur 1.1, getrennt vom Node-Schema).
     pub async fn ensure_fog_schema(&self) -> DbResult<()> {
         self.pool()?.batch(crate::fog_guard::FOG_SCHEMA_SQL).await
@@ -155,7 +162,9 @@ impl ForecastStore {
       INSERT INTO weather_forecasts (provider, ts_utc, ghi_wm2, dni_wm2, dhi_wm2, temperature_c, wind_speed_ms, cloud_cover_pct, visibility_m, humidity_pct)
       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
       ON CONFLICT (provider, ts_utc) DO UPDATE SET
-        ghi_wm2 = EXCLUDED.ghi_wm2, dni_wm2 = EXCLUDED.dni_wm2, dhi_wm2 = EXCLUDED.dhi_wm2,
+        ghi_wm2 = COALESCE(EXCLUDED.ghi_wm2, weather_forecasts.ghi_wm2),
+        dni_wm2 = CASE WHEN EXCLUDED.ghi_wm2 IS NULL THEN COALESCE(EXCLUDED.dni_wm2, weather_forecasts.dni_wm2) ELSE EXCLUDED.dni_wm2 END,
+        dhi_wm2 = CASE WHEN EXCLUDED.ghi_wm2 IS NULL THEN COALESCE(EXCLUDED.dhi_wm2, weather_forecasts.dhi_wm2) ELSE EXCLUDED.dhi_wm2 END,
         temperature_c = EXCLUDED.temperature_c, wind_speed_ms = EXCLUDED.wind_speed_ms,
         cloud_cover_pct = EXCLUDED.cloud_cover_pct, visibility_m = EXCLUDED.visibility_m,
         humidity_pct = EXCLUDED.humidity_pct, fetched_at = NOW()
@@ -538,7 +547,7 @@ impl ForecastStore {
         INSERT INTO weather_observed (source, ts_utc, ghi_wm2, temperature_c, resolution_seconds)
         VALUES {}
         ON CONFLICT (source, ts_utc) DO UPDATE SET
-          ghi_wm2 = EXCLUDED.ghi_wm2, temperature_c = EXCLUDED.temperature_c,
+          ghi_wm2 = COALESCE(EXCLUDED.ghi_wm2, weather_observed.ghi_wm2), temperature_c = EXCLUDED.temperature_c,
           resolution_seconds = EXCLUDED.resolution_seconds, observed_at = NOW()
       ",
                 values_groups(chunk.len(), 5)

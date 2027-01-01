@@ -87,6 +87,9 @@ pub fn build_weather4lox_rows(raw: Option<&Value>, provider: &str, max_slots: u3
     for n in 1..=max_slots {
         let f = |k: &str| raw.get(format!("hfc{n}_{k}")).filter(|v| !v.is_null());
         let (Some(date), Some(sr)) = (f("date"), f("sr")) else { continue };
+        // Weather4Lox: `-9999` heißt „kein Wert“, der Wind kommt in km/h.
+        let sr = if js::number(Some(sr)) < 0.0 { Value::Null } else { sr.clone() };
+        let wind = f("ws").map(|v| js::number(Some(v))).filter(|w| *w >= 0.0).map_or(Value::Null, |w| js::jnum(w / 3.6));
         let ts = loxone_epoch_to_unix_ms(Some(date));
         if !ts.is_finite() {
             continue;
@@ -98,7 +101,7 @@ pub fn build_weather4lox_rows(raw: Option<&Value>, provider: &str, max_slots: u3
             "dni_wm2": null,
             "dhi_wm2": null,
             "temperature_c": or_null(f("tt")),
-            "wind_speed_ms": or_null(f("ws")),
+            "wind_speed_ms": wind,
             "cloud_cover_pct": or_null(f("sky")),
             "visibility_m": null,
             "humidity_pct": or_null(f("hu")),
