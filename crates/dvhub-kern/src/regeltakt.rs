@@ -33,6 +33,8 @@ pub const FORCED_EXPORT_THRESHOLD_W: f64 = -1000.0;
 pub const CURTAILMENT_BUFFER_LIMIT_W: f64 = FORCED_EXPORT_THRESHOLD_W;
 /// Keepalive-Protokoll höchstens einmal je Minute je Ziel.
 pub const KEEPALIVE_LOG_THROTTLE_MS: f64 = 60_000.0;
+/// Auffrischungen ohne Wertwechsel als eine Zeile je Zeitraum ins Schreibprotokoll (Anzahl, letzter Zeitpunkt).
+pub const KEEPALIVE_ROW_MS: f64 = 900_000.0;
 /// Abstand unter der gemessenen Netto-Last beim Halten der Reserve (A-P09-43).
 const RESERVE_HOLD_MARGIN_W: f64 = 50.0;
 /// Flüchtiges ESS-Register (Victron 2716): nur mit Keepalive ≤ 60 s.
@@ -1487,6 +1489,25 @@ impl Kern {
         json!({"ok": true, "writeType": write_type})
     }
 
+    /// Die gesammelten Auffrischungen eines Ziels als eine Zeile ablegen (`meta`: `count`, `lastAt`).
+    fn keepalive_row(&self, st: &mut KernState, target: &str, now: i64) {
+        let Some(a) = st.schedule.get_mut("_kaAgg").and_then(|a| a.get_mut(target)).and_then(Value::as_object_mut) else { return };
+        let rows = get_num(a.get("rows"));
+        a.insert("rowAt".into(), json!(now));
+        if rows.is_nan() || rows <= 0.0 {
+            return;
+        }
+        a.insert("rows".into(), json!(0));
+        let value = get_num(a.get("value"));
+        let Some(row) = a.remove("row") else { return };
+        let text = |k: &str| row.get(k).and_then(Value::as_str).unwrap_or("").to_owned();
+        let mut meta = row.get("meta").cloned().unwrap_or_else(|| json!({}));
+        meta["keepalive"] = json!(true);
+        meta["count"] = n(rows);
+        meta["lastAt"] = row.get("lastAt").cloned().unwrap_or(Value::Null);
+        self.control_event("control_write", target, Some(value), &text("reason"), &text("source"), meta);
+    }
+
     /// Einspeise-Puffer als Untergrenze (#12).
     fn apply_export_buffer_floor(&self, st: &mut KernState, ap: &mut Apply<'_>) -> Result<(), Value> {
         let Apply { cfg, target, source, now, .. } = *ap;
@@ -2035,20 +2056,28 @@ impl Kern {
                         "writeType": write_type, "wordOrder": word_order, "fc": fc, "address": addr, "source": source}),
             addr,
         );
+        let changed =
+            is_keepalive && st.schedule.get("_kaAgg").and_then(|a| a.get(target)).is_none_or(|a| get_num(a.get("value")) != value);
         if !is_keepalive {
             let mut f = fields.clone();
             f["keepalive"] = json!(false);
             self.info("control_write", f);
-            if let Some(agg) = st.schedule.get_mut("_kaAgg").and_then(Value::as_object_mut) {
-                agg.remove(target);
-            }
+            // Noch nicht abgelegte Auffrischungen zuerst, dann gilt der neue Wert als Ausgangspunkt.
+            self.keepalive_row(st, target, now);
+            obj(&mut st.schedule, "_kaAgg")
+                .insert(target.into(), json!({"count": 0, "lastLogAt": now, "value": n(value), "rows": 0, "rowAt": now}));
         } else {
+            if changed {
+                self.keepalive_row(st, target, now);
+            }
             let agg = obj(&mut st.schedule, "_kaAgg");
             let a = obj_root(agg.entry(target).or_insert_with(|| json!({"count": 0, "lastLogAt": now, "value": n(value)})));
-            if get_num(a.get("value")) != value {
+            if changed {
                 a.insert("count".into(), json!(0));
                 a.insert("lastLogAt".into(), json!(now));
                 a.insert("value".into(), n(value));
+                a.insert("rows".into(), json!(0));
+                a.insert("rowAt".into(), json!(now));
             }
             let count = get_num(a.get("count")) + 1.0;
             a.insert("count".into(), n(count));
@@ -2063,17 +2092,22 @@ impl Kern {
             }
         }
         let src = if source.contains("optimization") { "optimizer" } else { "runtime" };
-        self.control_event(
-            "control_write",
-            target,
-            Some(value),
-            source,
-            src,
-            without_undefined_address(
-                json!({"raw": raw, "words": words, "scaled": scaled, "writeType": write_type, "fc": fc, "address": addr}),
-                addr,
-            ),
+        let meta = without_undefined_address(
+            json!({"raw": raw, "words": words, "scaled": scaled, "writeType": write_type, "fc": fc, "address": addr}),
+            addr,
         );
+        // Erster Write und jede Änderung sofort; Auffrischungen gesammelt.
+        if is_keepalive && !changed {
+            let a = obj_root(obj(&mut st.schedule, "_kaAgg").entry(target).or_insert_with(|| json!({})));
+            let rows = get_num(a.get("rows")).max(0.0) + 1.0;
+            a.insert("rows".into(), n(rows));
+            a.insert("row".into(), json!({"reason": source, "source": src, "meta": meta, "lastAt": now}));
+            if now as f64 - get_num(a.get("rowAt")) >= KEEPALIVE_ROW_MS {
+                self.keepalive_row(st, target, now);
+            }
+        } else {
+            self.control_event("control_write", target, Some(value), source, src, meta);
+        }
         let mut r = without_undefined_address(
             json!({"ok": true, "raw": raw, "words": words, "scaled": scaled, "writeType": write_type, "wordOrder": word_order, "fc": fc, "address": addr, "keepalive": is_keepalive}),
             addr,

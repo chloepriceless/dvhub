@@ -76,7 +76,9 @@ pub fn log_sql() -> LogSql {
         aggregate_control_day: format!(
             "INSERT INTO control_events_15m (bucket, event_type, target, n, v_min, v_max, v_avg, v_last)
     SELECT date_bin('15 minutes', ts_utc, TIMESTAMPTZ '2000-01-01 00:00:00+00'), event_type, coalesce(target, ''),
-           count(*), min(value_num), max(value_num), avg(value_num),
+           sum(coalesce((meta_json::jsonb ->> 'count')::numeric, 1)), min(value_num), max(value_num),
+           sum(value_num * coalesce((meta_json::jsonb ->> 'count')::numeric, 1))
+             / nullif(sum(coalesce((meta_json::jsonb ->> 'count')::numeric, 1)) FILTER (WHERE value_num IS NOT NULL), 0),
            (array_agg(value_num ORDER BY ts_utc DESC, id DESC))[1]
       FROM control_events
      WHERE event_type = 'control_write'
@@ -402,6 +404,16 @@ mod tests {
         let b = json!({"oldestMultiRunDay": OLDEST_MULTI_RUN_DAY_SQL, "thinSeriesDay": THIN_SERIES_DAY_SQL});
         let c = json!({"deleteRunsWithoutSeries": DELETE_RUNS_WITHOUT_SERIES_SQL});
         let want: Value = serde_json::from_str(include_str!("../sql/log-retention-sql.json")).expect("json");
+        // Rust-Abweichung: Auffrischungen stehen gebündelt in einer Zeile (`meta.count`) und zählen mit ihrer Anzahl.
+        let mut want = want;
+        let w = "coalesce((meta_json::jsonb ->> 'count')::numeric, 1)";
+        let node = want[0]["aggregateControlDay"].as_str().unwrap().replace(
+            "count(*), min(value_num), max(value_num), avg(value_num),",
+            &format!(
+                "sum({w}), min(value_num), max(value_num),\n           sum(value_num * {w})\n             / nullif(sum({w}) FILTER (WHERE value_num IS NOT NULL), 0),"
+            ),
+        );
+        want[0]["aggregateControlDay"] = node.into();
         assert_eq!(json!([a, b, c]), want);
     }
 }
