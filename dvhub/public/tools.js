@@ -329,7 +329,7 @@ async function saveSchedule() {
       body: JSON.stringify(payload)
     });
     const out = await res.json();
-    setText('scheduleMeta', out.ok ? `gespeichert (${out.count})` : `Fehler: ${out.error || 'unknown'}`);
+    setText('scheduleMeta', out.ok ? `gespeichert (${out.count})` : `Fehler: ${out.detail || out.error || 'unknown'}`);
   } catch (e) {
     setText('scheduleMeta', `JSON Fehler: ${e.message}`);
   }

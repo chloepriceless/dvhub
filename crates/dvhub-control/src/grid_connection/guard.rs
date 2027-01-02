@@ -691,7 +691,8 @@ fn run_failsafe(cx: &mut Ctx<'_>, inp: &GuardInput<'_>, target: f64) {
     if st.stale < FAILSAFE_TICKS && !st.failsafe {
         return;
     }
-    if !st.failsafe {
+    let entering = !st.failsafe;
+    if entering {
         st.failsafe = true;
         let reason = meas.reason.clone().filter(|s| !s.is_empty()).unwrap_or_else(|| "meter_unknown".to_string());
         cx.events.push(GuardEvent::FailsafeOn { reason });
@@ -706,9 +707,16 @@ fn run_failsafe(cx: &mut Ctx<'_>, inp: &GuardInput<'_>, target: f64) {
             continue;
         };
         let cur = jmax(0.0, cur_raw);
-        // Auf 100 W aufrunden: ein laufendes Gerät wird durch das Einfrieren nicht umgestellt, nur nicht mehr steigen.
+        // Auf 100 W aufrunden: ein laufendes Gerät wird durch das Einfrieren nicht umgestellt, nur nicht mehr steigen. Eingefroren wird
+        // einmal: Ein Auto zieht stets etwas weniger als angeboten, eine nachgeführte Grenze drückte es Takt für Takt bis zum Stopp. Aus
+        // demselben Grund bekommt ein Gerät, das gerade zieht, mindestens seine Mindestleistung.
         let cur_up = (cur / STEP_W).ceil() * STEP_W;
-        let next = cap.map_or(cur_up, |c| jmin(c, cur_up));
+        let cur_up = if cur > 0.0 { jmax(cur_up, d.min_w) } else { cur_up };
+        let next = match cap {
+            None => cur_up,
+            Some(c) if entering => jmin(c, cur_up),
+            Some(c) => c,
+        };
         if cap.is_none() {
             cx.st.cut_from.set(&d.id, cur);
         }

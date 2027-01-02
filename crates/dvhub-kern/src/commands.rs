@@ -57,6 +57,43 @@ fn is_automation_rule(r: &Value) -> bool {
         || r.get("source").and_then(Value::as_str) == Some("forecast_optimizer")
 }
 
+/// Warum eine Hand-Regel nie (richtig) wirken würde: `(Kennung, Text)`. Solche Regeln nimmt DVhub nicht mehr still an.
+fn rule_problem(r: &Value) -> Option<(&'static str, String)> {
+    let target = r.get("target").and_then(Value::as_str).unwrap_or_default();
+    if target != "dcExportMode" && !VALID_CONTROL_TARGETS.contains(&target) {
+        return Some(("rule_target_unknown", format!("Das Ziel „{target}“ gibt es nicht.")));
+    }
+    let time = |k: &str| dvhub_control::schedule_runtime::parse_hhmm(r.get(k));
+    let (Some(start), Some(end)) = (time("start"), time("end")) else {
+        return Some(("rule_time_invalid", "Beginn und Ende müssen Uhrzeiten von 00:00 bis 23:59 sein.".into()));
+    };
+    if start == end {
+        return Some(("rule_window_empty", "Beginn und Ende sind gleich. Für den ganzen Tag bitte 00:00 bis 23:59 eintragen.".into()));
+    }
+    // Ein leerer Text oder eine Liste zählte als 0 und würde geschrieben.
+    let value = r.get("value").filter(|v| v.is_number() || v.as_str().is_some_and(|s| !s.trim().is_empty()));
+    let Some(value) = value.map(|v| to_number(Some(v))).filter(|v| v.is_finite()) else {
+        return Some(("rule_value_missing", "Es fehlt ein Wert.".into()));
+    };
+    if let Some(b) = control_write_bounds_error(target, value) {
+        let max = b.get("max").map(|m| format!(" Erlaubt sind höchstens {}.", dvhub_config::js::to_js_string(Some(m)))).unwrap_or_default();
+        return Some((
+            "rule_value_out_of_range",
+            format!("Der Wert {} ist nicht möglich.{max}", dvhub_config::js::number_to_string(value)),
+        ));
+    }
+    let range = match target {
+        "minSocPct" => Some((0.0, crate::regeltakt::MAX_MINSOC_PCT)),
+        "dcExportMode" => Some((0.0, 1.0)),
+        "chargeCurrentA" => Some((0.0, crate::regeltakt::MAX_CHARGE_CURRENT_A)),
+        _ => None,
+    };
+    if let Some((lo, hi)) = range.filter(|(lo, hi)| !(*lo..=*hi).contains(&value)) {
+        return Some(("rule_value_out_of_range", format!("Erlaubt sind {lo} bis {hi}.")));
+    }
+    None
+}
+
 impl Kern {
     /// Node `applyManualControlWrite(ctx, {target, value, persist, clear, actor, reason})`.
     pub async fn apply_manual_control_write(
@@ -151,6 +188,14 @@ impl Kern {
         let st = &mut *g;
         let current = st.rules();
         let manual_in: Vec<Value> = rules.iter().filter(|r| !is_automation_rule(r)).cloned().collect();
+        // Nur neue und geänderte Regeln: Eine alte, wirkungslose Regel darf das Speichern der anderen nicht verhindern.
+        let same = |a: &Value, b: &Value| ["target", "start", "end", "value"].iter().all(|k| a.get(k) == b.get(k));
+        let refused =
+            manual_in.iter().filter(|r| !current.iter().any(|c| same(c, r))).find_map(|r| rule_problem(r).map(|(e, text)| (r, e, text)));
+        if let Some((r, error, text)) = refused {
+            let at = |k: &str| r.get(k).map_or("?".into(), |v| dvhub_config::js::to_js_string(Some(v)));
+            return (400, json!({"ok": false, "error": error, "detail": format!("Regel {}–{}: {text}", at("start"), at("end"))}));
+        }
         let incoming = dvhub_control::schedule_runtime::adopt_was_active_markers(&current, &manual_in);
         let automation: Vec<Value> = current.iter().filter(|r| is_automation_rule(r)).cloned().collect();
         let is_dc = |r: &Value| r.get("target").and_then(Value::as_str) == Some("feedExcessDcPv");
@@ -290,11 +335,11 @@ impl Kern {
         let rules = st.rules();
         let file = self.ctx.paths.state_file(crate::rule_store::SCHEDULE_RULES_FILE);
         let manual = crate::rule_store::normalize_manual_rules(&rules, now);
-        let saved = crate::rule_store::save(&file, &manual, now, &self.rule_store_last);
+        let merged = dvhub_control::schedule_runtime::merge_loaded_schedule_rules(&rules, &manual);
+        let saved = crate::rule_store::save(&file, &merged, now, &self.rule_store_last);
         let ok = saved.is_ok();
         let rules_changed = self.rule_save_outcome("schedule_rules_store_error", saved);
         if rules_changed {
-            let merged = dvhub_control::schedule_runtime::merge_loaded_schedule_rules(&rules, &manual);
             st.set_rules(merged);
         }
         if !rules_only {
@@ -305,6 +350,13 @@ impl Kern {
             self.persist_snapshot(st, source);
         }
         Persisted { changed: rules_changed, saved: ok }
+    }
+
+    /// Nur der Merker „lief schon“ einer Hand-Regel ist neu: Datei schreiben, ohne Eintrag in der Regel-Historie.
+    pub(crate) fn persist_was_active(&self, st: &crate::regeltakt::KernState) {
+        let file = self.ctx.paths.state_file(crate::rule_store::SCHEDULE_RULES_FILE);
+        let saved = crate::rule_store::save(&file, &st.rules(), self.ctx.clock.now_ms(), &self.rule_store_last);
+        self.rule_save_outcome("schedule_rules_store_error", saved);
     }
 
     /// Antwort auf eine Regeländerung, sobald die Regeln auf der Platte liegen; sonst mit dem Hinweis „gilt nur bis zum Neustart“.

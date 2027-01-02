@@ -1307,3 +1307,22 @@ fn riesige_endliche_luft_haengt_nicht() {
         assert_eq!(st.under_since.is_some(), frei, "Bezug {import}");
     }
 }
+
+// Fail-safe: Ein Auto zieht stets etwas weniger als angeboten. Die Grenze wird einmal eingefroren, nicht nachgeführt.
+#[test]
+fn fail_safe_drosselt_die_wallbox_nicht_bis_zum_stopp() {
+    let r = r29();
+    let mut st = GuardState::new();
+    let mut zieht = 10_800.0;
+    for i in 0..60 {
+        step(&mut st, &r, stale(), &[wallbox(zieht)], GuardBattery::default(), f64::from(i) * 2000.0);
+        if let Some(c) = st.caps.get("wallbox") {
+            zieht = c * 0.98;
+        }
+    }
+    assert_eq!(st.caps.get("wallbox"), Some(10_800.0));
+    // Ein Gerät, das gerade zieht, bekommt mindestens seine Mindestleistung; eines, das ruht, bleibt bei 0.
+    let mut st = GuardState::new();
+    run(&mut st, &r, 10, &stale(), &[wallbox(3680.0), heater(0.0)], &GuardBattery::default(), 0.0);
+    assert_eq!((st.caps.get("wallbox"), st.caps.get("heater:h1")), (Some(4140.0), Some(0.0)));
+}

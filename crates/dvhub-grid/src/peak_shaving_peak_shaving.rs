@@ -801,6 +801,8 @@ impl PsService {
         let meter = prop(Some(&s), "meter");
         let gi = prop(prop(Some(&s), "victron"), "gridImportW");
         let upd = prop(meter, "updatedAt").filter(|v| truthy(Some(v))).map_or(0.0, |v| to_number(Some(v)));
+        let source_at = to_number(prop(meter, "sourceAt"));
+        let upd = if source_at > 0.0 { upd.min(source_at) } else { upd };
         let gi_num = gi.map_or(f64::NAN, |v| to_number(Some(v)));
         let meter_fresh = prop(meter, "ok") == Some(&Value::Bool(true)) && (t - upd) < METER_MAX_AGE_MS && gi_num.is_finite();
         let ctl_now = r.active.then(|| self.control_at(&s, &c, t));

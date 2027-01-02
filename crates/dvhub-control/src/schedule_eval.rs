@@ -177,19 +177,21 @@ fn fin(x: Option<&Value>) -> Option<f64> {
 const GRID_SHARE_PV_FIELDS: [&str; 9] =
     ["pvTotalW", "pvPowerW", "pvAcW", "acPvL1W", "acPvL2W", "acPvL3W", "acPv2L1W", "acPv2L2W", "acPv2L3W"];
 
+/// Über MQTT empfangener Wert älter als die Frist (die Abfrage selbst kann frisch sein).
+fn source_stale(victron: &Value, field: &str, now_ms: f64) -> bool {
+    let at = to_number(victron.get("fieldSourceAt").and_then(|s| s.get(field)));
+    at > 0.0 && now_ms - at > crate::grid_share::FIELD_MAX_AGE_MS
+}
+
 /// Höchste Einspeisung bei gesperrtem Akku (Netzstrom-Zähler): Live-PV-Überschuss, mindestens der Standard-Puffer.
 /// Alte Werte (Abfrage-Stempel über der Frist **oder** MQTT-Empfang über 90 s), Einfrier-Wächter, -Verdacht und
 /// Kreuzprobe → PV bzw. Last unbekannt → nur der Puffer. `victron` = `state.victron`; `now_ms` = Schnappschuss der Uhr
 /// (Node liest `Date.now()` hier selbst). Node `gridShareLiveCapW` (in `createScheduleEvaluator`).
 pub fn grid_share_live_cap_w(cfg: &Value, victron: &Value, now_ms: f64) -> f64 {
-    use crate::grid_share::{EXPORT_MARGIN_W, FIELD_MAX_AGE_MS, export_cap_w};
+    use crate::grid_share::{EXPORT_MARGIN_W, export_cap_w};
     let max_age = telemetry_max_age_ms(cfg);
     let v = |k: &str| victron.get(k);
-    let source_stale = |f: &str| {
-        let at = to_number(victron.get("fieldSourceAt").and_then(|s| s.get(f)));
-        at > 0.0 && now_ms - at > FIELD_MAX_AGE_MS
-    };
-    let stale = |f: &str| victron_field_stale(victron, f, max_age, now_ms) || source_stale(f);
+    let stale = |f: &str| victron_field_stale(victron, f, max_age, now_ms) || source_stale(victron, f, now_ms);
     let active = |k: &str| v(k).and_then(|x| x.get("active")) == Some(&Value::Bool(true));
     let untrusted = active("freeze") || active("freezeSuspect") || active("sourceMismatch");
     let total_raw = match v("pvTotalW") {
@@ -276,10 +278,11 @@ pub fn live_net_load_hold_w(cfg: &Value, victron: &Value, margin_w: f64, now_ms:
     let grid_import = crate::js::max(0.0, if dvhub_config::js::truthy(gi) { to_number(gi) } else { 0.0 });
     let load_n = load_raw.map_or(f64::NAN, |x| to_number(Some(x)));
     let implausible_zero = load_n <= 0.0 && grid_import > 100.0;
-    let known = fin(load_raw).is_some()
-        && !implausible_zero
-        && !victron_field_stale(victron, "selfConsumptionW", max_age, now_ms)
-        && !victron_field_stale(victron, "pvTotalW", max_age, now_ms);
+    // `pvTotalW` trägt nie einen Stempel: Geprüft werden die gelesenen Felder, auch auf ihren Empfang über MQTT. Sonst rechnete „Akku
+    // halten“ mit einem stehen gebliebenen PV-Wert weiter, und der Akku versorgte das Haus.
+    let stale = |f: &str| victron_field_stale(victron, f, max_age, now_ms) || source_stale(victron, f, now_ms);
+    let known =
+        fin(load_raw).is_some() && !implausible_zero && !stale("selfConsumptionW") && !GRID_SHARE_PV_FIELDS.iter().any(|f| stale(f));
     let pv_n = crate::js::or_zero(pv_raw.map_or(f64::NAN, |x| to_number(Some(x))));
     let net_load_w = if known { crate::js::max(0.0, load_n) - crate::js::max(0.0, pv_n) } else { 0.0 };
     let m = crate::js::max(0.0, crate::js::or_zero(margin_w));
@@ -315,6 +318,16 @@ pub fn rule_slot_open(rule: &Value, now_ms: f64) -> bool {
         }
         _ => true,
     }
+}
+
+/// Gilt die Regel jetzt? Uhrzeit-Fenster und, bei Regeln mit Slot-Zeitstempeln, der Slot. Ein Slot von einer Stunde über das Ende der
+/// Sommerzeit beginnt und endet zur gleichen Uhrzeit (02:00 bis 02:00); dort zählen nur die Zeitstempel.
+pub fn rule_window_open(rule: &Value, now_min: u32, now_ms: f64) -> bool {
+    use crate::schedule_runtime::{parse_hhmm, schedule_match};
+    let slotted = |k: &str| fin(rule.get(k)).is_some_and(|x| x > 0.0);
+    let same = parse_hhmm(rule.get("start")).is_some_and(|s| Some(s) == parse_hhmm(rule.get("end")));
+    let by_slot = same && rule.get("enabled") != Some(&Value::Bool(false)) && slotted("slotTs") && slotted("slotEndTs");
+    (by_slot || schedule_match(rule, now_min)) && rule_slot_open(rule, now_ms)
 }
 
 /// Merker des PV-Sperr-Pfads je Not-Halt (`state.ctrl._notHaltDv`): an `pausedAt` erkannt, bei neuem Not-Halt frisch.
@@ -465,6 +478,21 @@ mod tests {
     }
 
     const NOW: f64 = 1_795_000_000_000.0;
+
+    // „Akku halten“: Steht nur der PV-Wert, ist die Netto-Last unbekannt.
+    #[test]
+    fn halten_erkennt_einen_stehen_gebliebenen_pv_wert() {
+        let cfg = json!({});
+        let frisch = json!({"pvTotalW": 4000, "pvAcW": 4000, "selfConsumptionW": 1500,
+            "fieldUpdatedAt": {"pvAcW": NOW, "selfConsumptionW": NOW}});
+        assert!(live_net_load_hold_w(&cfg, &frisch, 300.0, NOW).known);
+        let mut abfrage_alt = frisch.clone();
+        abfrage_alt["fieldUpdatedAt"]["pvAcW"] = json!(NOW - 600_000.0);
+        assert!(!live_net_load_hold_w(&cfg, &abfrage_alt, 300.0, NOW).known, "Abfrage-Stempel");
+        let mut empfang_alt = frisch.clone();
+        empfang_alt["fieldSourceAt"] = json!({"pvAcW": NOW - 100_000.0});
+        assert!(!live_net_load_hold_w(&cfg, &empfang_alt, 300.0, NOW).known, "MQTT-Empfang");
+    }
 
     /// Node test/grid-share-lock.test.js `makeCtx`: Puffer −100 W, alle Stempel frisch.
     fn lock_ctx(pv: f64, load: f64) -> (Value, Value) {

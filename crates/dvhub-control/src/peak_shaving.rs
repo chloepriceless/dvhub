@@ -433,8 +433,10 @@ impl TelemetryInputs {
                 .map(|f| reading(victron, f, finite_value(field(f))))
                 .collect(),
             meter_ok: prop(meter, "ok") == Some(&Value::Bool(true)),
-            meter_updated_at_ms: match prop(meter, "updatedAt") {
-                u if truthy(u) => to_number(u),
+            // Über MQTT zählt der Empfang: Die Abfrage des Zwischenspeichers ist immer frisch, auch wenn der Zähler schweigt.
+            meter_updated_at_ms: match (prop(meter, "updatedAt"), to_number(prop(meter, "sourceAt"))) {
+                (u, at) if truthy(u) && at > 0.0 => to_number(u).min(at),
+                (u, _) if truthy(u) => to_number(u),
                 _ => 0.0,
             },
             grid_import_w: number_not_null(field("gridImportW")),
@@ -1692,6 +1694,12 @@ mod tests {
             (leer.soc_reason, leer.load_known, leer.meter_fresh, leer.floor_pct, leer.battery_discharge_w),
             (Some(SocReason::SocUnknown), false, false, 5.0, 0.0)
         );
+    }
+
+    #[test]
+    fn lagebild_mqtt_zaehler_zaehlt_der_empfang() {
+        assert!(!tel(json!({}), json!({"sourceAt": NOW - 60_000.0})).meter_fresh, "Abfrage frisch, Wert alt");
+        assert!(tel(json!({}), json!({"sourceAt": NOW - 2000.0})).meter_fresh);
     }
 
     #[test]

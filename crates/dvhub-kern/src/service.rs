@@ -309,6 +309,8 @@ impl Kern {
             }
         };
         let manual = crate::rule_store::normalize_manual_rules(&stored, self.ctx.clock.now_ms());
+        // Der Merker „lief schon“ gilt weiter: Ist das Fenster inzwischen vorbei, schaltet der erste Takt die Regel ab.
+        let manual = dvhub_control::schedule_runtime::adopt_was_active_markers(&stored, &manual);
         let mut st = self.st.lock().await;
         let mut rules: Vec<Value> =
             st.rules().into_iter().filter(|r| r.get("source").and_then(Value::as_str) == Some("forecast_optimizer")).collect();

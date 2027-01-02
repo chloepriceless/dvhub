@@ -231,7 +231,8 @@ async fn netzladen_ohne_freigabe_abgelehnt() {
     cfg["schedule"]["rules"] = json!([{"id": "laden", "target": "gridSetpointW", "value": 4000, "start": "00:00", "end": "23:59"}]);
     let l = lauf("netzladen", cfg).await;
     l.kern.evaluate_schedule().await;
-    assert!(l.spur.take().is_empty());
+    // Die 4000 W gehen nicht ans Gerät; stattdessen gilt der Netz-Standard.
+    assert_eq!(l.spur.take(), vec![("gridSetpointW".into(), -50.0, "default".into(), Action::Command)]);
     let rej = events(&l.kern, "control_write_rejected");
     assert_eq!(rej.last().expect("abgelehnt")["reason"], "grid_charge_not_allowed");
 }
@@ -490,11 +491,14 @@ async fn regeln_speichern_dc_regeln_und_datei() {
         .await;
     assert_eq!((c, r), (200, json!({"ok": true, "count": 2})));
     // ohne DC-Regel: die alte bleibt (Altverhalten), mit replaceDcFeedRules: weg
-    let (_, r) = l.kern.set_schedule_rules(&json!({"rules": [{"id": "b", "target": "gridSetpointW", "value": 1}]})).await;
+    let (_, r) = l
+        .kern
+        .set_schedule_rules(&json!({"rules": [{"id": "b", "target": "gridSetpointW", "value": 1, "start": "10:00", "end": "11:00"}]}))
+        .await;
     assert_eq!(r["count"], 2);
     let (_, r) = l
         .kern
-        .set_schedule_rules(&json!({"rules": [{"id": "b", "target": "gridSetpointW", "value": 1}], "replaceDcFeedRules": true}))
+        .set_schedule_rules(&json!({"rules": [{"id": "b", "target": "gridSetpointW", "value": 1, "start": "10:00", "end": "11:00"}], "replaceDcFeedRules": true}))
         .await;
     assert_eq!(r["count"], 1);
     let (c, r) = l.kern.set_schedule_rules(&json!({"rules": [{"target": 5}]})).await;

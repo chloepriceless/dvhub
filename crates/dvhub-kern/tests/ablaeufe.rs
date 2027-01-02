@@ -89,9 +89,9 @@ async fn dc_export_speist_pv_ueberschuss_ein() {
     l.kern.ctx.ports.prices.install(Arc::new(Preis(-0.5)));
     l.clock.advance(15_000);
     l.kern.evaluate_schedule().await;
-    assert!(sources(&l).is_empty(), "nichts schreiben, solange der Preis negativ ist");
+    assert_eq!(sources(&l), vec![(-50.0, "default".into())], "der Netz-Standard löst den letzten Export ab");
     assert_eq!(events(&l.kern, "pv_export_price_blocked"), vec![json!({"currentPrice": -0.5})]);
-    // Regel aus → Standardwert, Meldung „aus“
+    // Regel aus → Meldung „aus“; der Standardwert steht schon am Gerät
     l.kern.ctx.ports.prices.install(Arc::new(Preis(8.0)));
     {
         let mut st = l.kern.st.lock().await;
@@ -99,7 +99,7 @@ async fn dc_export_speist_pv_ueberschuss_ein() {
     }
     l.clock.advance(15_000);
     l.kern.evaluate_schedule().await;
-    assert_eq!(sources(&l), vec![(-50.0, "default".into())]);
+    assert!(sources(&l).is_empty());
     assert_eq!(events(&l.kern, "dc_export_mode_off").len(), 1);
 }
 
@@ -442,4 +442,108 @@ async fn verkaufs_preisboden_nur_fuer_zwangseinspeisung() {
     l.kern.ctx.ports.prices.install(Arc::new(Preis(4.0)));
     l.kern.evaluate_schedule().await;
     assert_eq!(sources(&l), vec![(-500.0, "rule:klein".into())], "über −1000 W kein Boden");
+}
+
+// ------------------------------------------------------------------------------------------------------------------
+// Regeln von Hand
+// ------------------------------------------------------------------------------------------------------------------
+
+fn hand(value: i64) -> Value {
+    json!({"id": "hand", "target": "gridSetpointW", "value": value, "start": "00:00", "end": "23:59"})
+}
+
+#[tokio::test]
+async fn handregel_geht_vor_plan_pv_einspeisen() {
+    let mut c = cfg();
+    c["dcExportMode"] = json!({"enabled": true, "bufferW": 100});
+    c["schedule"]["rules"] = json!([
+        {"id": "opt-1", "source": "forecast_optimizer", "optimizer": "eos", "target": "dcExportMode", "value": 1,
+         "autoManaged": true, "start": "00:00", "end": "23:59", "planAt": NOON, "slotTs": NOON - 300_000, "slotEndTs": NOON + 600_000},
+        hand(0)
+    ]);
+    let l = lauf("hand-vor-plan", c).await;
+    l.kern.ctx.ports.prices.install(Arc::new(Preis(8.0)));
+    live(&l, json!({"soc": 95, "pvTotalW": 6000, "selfConsumptionW": 1000}));
+    l.kern.evaluate_schedule().await;
+    // 0 W der Regel; darunter liegt nur der Einspeise-Puffer (hier 50 W).
+    assert_eq!(sources(&l), vec![(-50.0, "rule:hand".into())]);
+}
+
+#[tokio::test]
+async fn pv_einspeisen_bei_negativem_preis_gibt_den_letzten_export_ab() {
+    let mut c = cfg();
+    c["dcExportMode"] = json!({"enabled": true, "bufferW": 100});
+    c["schedule"]["rules"] = json!([{"id": "dc", "target": "dcExportMode", "value": 1, "start": "00:00", "end": "23:59"}]);
+    let l = lauf("dc-negativ", c).await;
+    l.kern.ctx.ports.prices.install(Arc::new(Preis(8.0)));
+    live(&l, json!({"soc": 95, "pvTotalW": 6000, "selfConsumptionW": 1000}));
+    l.kern.evaluate_schedule().await;
+    assert_eq!(sources(&l), vec![(-4820.0, "dc_export_mode".into())]);
+    l.kern.ctx.ports.prices.install(Arc::new(Preis(-0.5)));
+    l.clock.advance(15_000);
+    live(&l, json!({"soc": 95, "pvTotalW": 6000, "selfConsumptionW": 1000}));
+    l.kern.evaluate_schedule().await;
+    assert_eq!(sources(&l), vec![(-50.0, "default".into())]);
+}
+
+/// Netzladen ist ab Werk verboten: Die Regel wird abgelehnt, der vorige Sollwert darf nicht stehen bleiben.
+#[tokio::test]
+async fn abgelehnter_regelwert_wird_durch_den_netz_standard_ersetzt() {
+    let mut c = cfg();
+    c["schedule"]["rules"] = json!([hand(4000)]);
+    let l = lauf("regel-abgelehnt", c).await;
+    live(&l, json!({"soc": 60, "pvTotalW": 0, "selfConsumptionW": 1000}));
+    l.kern.evaluate_schedule().await;
+    assert_eq!(sources(&l), vec![(-50.0, "default".into())]);
+}
+
+#[tokio::test]
+async fn einmal_regel_laeuft_nach_neustart_nicht_noch_einmal() {
+    let l = lauf("regel-neustart", cfg()).await;
+    let regel = json!({"id": "abend", "target": "gridSetpointW", "value": -100, "start": "00:00", "end": "23:59"});
+    let (status, body) = l.kern.set_schedule_rules(&json!({"rules": [regel]})).await;
+    assert_eq!(status, 200, "{body}");
+    live(&l, json!({"soc": 60, "pvTotalW": 0, "selfConsumptionW": 1000}));
+    l.kern.evaluate_schedule().await;
+    let datei = l.kern.ctx.paths.state_file("schedule-rules.json");
+    dvhub_core::durable::outcome(&datei, std::time::Duration::from_secs(60)).expect("gespeichert");
+    let text = std::fs::read_to_string(&datei).expect("Datei");
+    assert!(text.contains(r#""_wasActive":true"#), "Merker „lief schon“ liegt in der Datei: {text}");
+}
+
+#[tokio::test]
+async fn wirkungslose_handregeln_werden_mit_grund_abgelehnt() {
+    let l = lauf("regel-pruefung", cfg()).await;
+    let regel = |k: &str, v: Value| {
+        let mut r = hand(-100);
+        r[k] = v;
+        r
+    };
+    for (r, code) in [
+        (regel("end", json!("00:00")), "rule_window_empty"),
+        (regel("start", json!("24:00")), "rule_time_invalid"),
+        (regel("target", json!("gibtEsNicht")), "rule_target_unknown"),
+        (regel("value", json!("")), "rule_value_missing"),
+        (regel("value", json!(100_000_000)), "rule_value_out_of_range"),
+    ] {
+        let (status, body) = l.kern.set_schedule_rules(&json!({"rules": [r]})).await;
+        assert_eq!((status, body["error"].as_str()), (400, Some(code)), "{body}");
+    }
+    let (status, body) = l.kern.set_schedule_rules(&json!({"rules": [hand(-100)]})).await;
+    assert_eq!(status, 200, "{body}");
+}
+
+/// Ein Slot von einer Stunde über das Ende der Sommerzeit beginnt und endet zur gleichen Uhrzeit (02:00 bis 02:00).
+#[tokio::test]
+async fn plan_slot_mit_gleicher_uhrzeit_gilt_nach_zeitstempel() {
+    let mut c = cfg();
+    c["optimizer"] = json!({"enabled": true});
+    c["schedule"]["rules"] = json!([{"id": "opt-2", "source": "forecast_optimizer", "optimizer": "eos", "target": "gridSetpointW",
+        "value": -900, "autoManaged": true, "start": "02:00", "end": "02:00", "planAt": NOON,
+        "slotTs": NOON - 300_000, "slotEndTs": NOON + 3_300_000}]);
+    c["optimizer"]["allowGridDischarge"] = json!(true);
+    let l = lauf("sommerzeit", c).await;
+    live(&l, json!({"soc": 60, "pvTotalW": 0, "selfConsumptionW": 1000}));
+    l.kern.evaluate_schedule().await;
+    assert_eq!(sources(&l).first().map(|x| x.0), Some(-900.0));
 }

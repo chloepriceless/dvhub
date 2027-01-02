@@ -8,6 +8,11 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 
 fn ctx(name: &str, cfg: &Value, soc: f64) -> Ctx {
+    ctx_zaehler(name, cfg, soc, None)
+}
+
+/// `wert_alter_ms`: Der Zählerwert kam so lange vor der Abfrage über MQTT an (`sourceAt`).
+fn ctx_zaehler(name: &str, cfg: &Value, soc: f64, wert_alter_ms: Option<i64>) -> Ctx {
     let dir = std::env::temp_dir().join(format!("p04-ps-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("Ordner");
@@ -18,7 +23,11 @@ fn ctx(name: &str, cfg: &Value, soc: f64) -> Ctx {
     let t = ctx.clock.now_ms();
     ctx.state.writer(Slice::Victron).expect("victron").set(json!({
         "soc": soc, "selfConsumptionW": 3000, "gridImportW": 9000, "fieldUpdatedAt": {"soc": t, "selfConsumptionW": t}}));
-    ctx.state.writer(Slice::Meter).expect("meter").set(json!({"ok": true, "updatedAt": t, "grid_total_w": 9000}));
+    let mut meter = json!({"ok": true, "updatedAt": t, "grid_total_w": 9000});
+    if let Some(alter) = wert_alter_ms {
+        meter["sourceAt"] = json!(t - alter);
+    }
+    ctx.state.writer(Slice::Meter).expect("meter").set(meter);
     ctx.state.writer(Slice::Schedule).expect("schedule").set(json!({"lastWrite": {}}));
     ctx
 }
@@ -81,4 +90,16 @@ async fn scheibe_wie_node_ohne_datenbank() {
     assert_eq!(s["peaks"]["error"], json!("no_database"));
     assert_eq!(s["budget"]["mode"], json!("instant"));
     assert_eq!(s["budget"]["reason"], json!("billing_instant"));
+}
+
+#[tokio::test]
+async fn alter_mqtt_wert_am_zaehler_gilt_nicht_als_frisch() {
+    let c = cfg("victron");
+    // Die Abfrage ist frisch, der Wert selbst kam vor einer Minute an.
+    let x = ctx_zaehler("quelle-alt", &c, 50.0, Some(60_000));
+    let _ = dvhub_grid::services(&x);
+    let n = dvhub_grid::netz::lookup(&x).expect("Dienst");
+    n.ps.refresh_peaks(&x).await;
+    n.ps.poll_tick(&x).expect("aktiv");
+    assert_eq!(x.state.get(Slice::PeakShaving)["importW"], json!(null));
 }

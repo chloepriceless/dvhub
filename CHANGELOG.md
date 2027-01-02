@@ -18,6 +18,20 @@ verweist hierher.
 - **Zurück auf 1.1.1, GoodWe:** Steht in der Konfigurationsdatei ein Block `goodwe`, vorher die GoodWe-Akkusteuerung ausschalten, warten, bis der Akku
   wieder selbst regelt, und den Block löschen. 1.1.1 kennt ihn nicht und speichert sonst keine Einstellungen mehr. 1.1.1 steuert GoodWe ohne Schalter.
 
+### Zeitpläne und Regeln
+- Deine Regel für den Netz-Sollwert geht auch dann vor, wenn EOS im selben Zeitfenster „PV einspeisen“ geplant hat.
+- „PV einspeisen“ bei negativem Börsenpreis: Der zuletzt geschriebene Export bleibt nicht mehr stehen, es gilt wieder deine Regel oder der Netz-Standard.
+- Darf eine Regel nicht ausgeführt werden (Netzladen oder Einspeisen aus dem Akku nicht erlaubt), gilt der Netz-Standard statt des vorigen Werts.
+- Eine Netz-Sollwert- oder Ladestrom-Regel, die schon gelaufen ist, läuft nach einem Neustart nicht am nächsten Tag noch einmal.
+- Neue oder geänderte Regeln, die nie wirken könnten (gleicher Beginn und Ende, ungültige Uhrzeit, fehlender oder unmöglicher Wert,
+  unbekanntes Ziel), werden beim Speichern mit dem Grund abgelehnt.
+- Eine Planstunde bei der Umstellung auf Winterzeit gilt wieder.
+
+### Zähler kurz weg oder Werte veraltet
+- Netzanschluss-Wächter: Fällt der Zähler aus, regelt DVhub ein ladendes Auto nicht mehr Schritt für Schritt bis zum Stopp herunter.
+- „EOS Akku halten“ rechnet nicht mehr mit einem stehen gebliebenen PV-Wert.
+- Peak Shaving: Bei Zählern über MQTT zählt, wann der Wert ankam, nicht wann DVhub zuletzt nachgesehen hat.
+
 ### Solcast: „Resource ID“ (Issue #63)
 - Das Feld heißt jetzt wie bei Solcast „Resource ID“ statt „Site-ID“.
 - Eine Resource ID (xxxx-xxxx-xxxx-xxxx) lässt sich in den Integrationen speichern. Bisher verlangte das Feld dort eine UUID und lehnte sie ab.

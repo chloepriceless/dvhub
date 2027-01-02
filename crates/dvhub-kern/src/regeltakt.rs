@@ -942,7 +942,7 @@ impl Kern {
         let keep = eos_plan_keep_ms(cfg);
         let mono = self.ctx.clock.mono();
         let matches = |r: &Value| -> bool {
-            if r.get("target").and_then(Value::as_str) != Some(target) || !sr::schedule_match(r, mod_) {
+            if r.get("target").and_then(Value::as_str) != Some(target) || !se::rule_window_open(r, mod_, now as f64) {
                 return false;
             }
             if r.get("source").and_then(Value::as_str) == Some("forecast_optimizer") {
@@ -959,7 +959,7 @@ impl Kern {
                     }
                 }
             }
-            se::rule_slot_open(r, now as f64)
+            true
         };
         let is_auto =
             |r: &Value| r.get("source").and_then(Value::as_str) == Some("forecast_optimizer") || se::is_small_market_automation_rule(r);
@@ -968,11 +968,16 @@ impl Kern {
         let hit = matching.iter().find(|i| !is_auto(&rules[**i])).or_else(|| matching.iter().find(|i| is_auto(&rules[**i])));
         if let Some(&i) = hit {
             let mut rules = rules;
+            let first = !truthy(rules[i].get("_wasActive"));
             if let Some(m) = rules[i].as_object_mut() {
                 m.insert("_wasActive".into(), json!(true));
             }
             let hit = rules[i].clone();
             st.set_rules(rules);
+            if first && !is_auto(&hit) {
+                // Gleich in die Ablage: Startet DVhub erst nach dem Fenster wieder, gälte die Regel sonst am nächsten Tag noch einmal.
+                self.persist_was_active(st);
+            }
             let mo = obj(&mut st.schedule, "manualOverride").remove(target);
             if let Some(mo0) = mo.filter(|v| truthy(Some(v)))
                 && is_true(mo0.get("persistent"))
@@ -2460,7 +2465,20 @@ impl Kern {
     ) -> DcState {
         let rules = st.rules();
         let pro_closed = self.pro_gate_closed();
-        let dc_rule = rules.iter().find(|r| dc_export_rule_active(r, now_min, now, mono, cfg, pro_closed)).cloned();
+        // Regeln von Hand gehen vor der Automatik: Gilt gerade eine für den Netz-Sollwert, fährt der Plan-Slot „PV einspeisen“ nicht.
+        // Gestrecktes Laden weicht ihr selbst aus und sagt es (`pv_stretch_export_w`).
+        let is_plan = |r: &Value| r.get("source").and_then(Value::as_str) == Some("forecast_optimizer");
+        let manual_setpoint = rules.iter().any(|r| {
+            r.get("target").and_then(Value::as_str) == Some("gridSetpointW")
+                && !is_plan(r)
+                && !se::is_small_market_automation_rule(r)
+                && se::rule_window_open(r, now_min, now as f64)
+        });
+        let dc_rule = rules
+            .iter()
+            .filter(|r| !(manual_setpoint && is_plan(r) && !r.get("pvStretch").is_some_and(Value::is_object)))
+            .find(|r| dc_export_rule_active(r, now_min, now, mono, cfg, pro_closed))
+            .cloned();
         let mut dc_active = dc_rule.as_ref().is_some_and(|r| get_num(r.get("value")) == 1.0);
         let mut dc_drives = false;
         let dc_target_soc = cfg_num(cfg, &["dcExportMode", "targetSocPct"], 90.0);
@@ -2512,6 +2530,8 @@ impl Kern {
         if dc_active && stretch.is_none() {
             let rule = dc_rule.clone().unwrap_or(Value::Null);
             if price_now.is_some_and(|p| p < 0.0) {
+                // Dieser Takt fährt keine Einspeisung: Handregel oder Netz-Standard müssen den letzten Export ablösen.
+                dc.dc_active = false;
                 if !truthy(st.ctrl_get("_dcExportPriceBlockLogged")) {
                     self.info("pv_export_price_blocked", json!({"currentPrice": price_now.map(n)}));
                     st.set_ctrl("_dcExportPriceBlockLogged", json!(true));
@@ -2853,11 +2873,31 @@ impl Kern {
             return true;
         }
         let r = Box::pin(self.apply_control_target(st, target, value, &eff.source, origin)).await;
+        if target == "gridSetpointW" && eff.source != "default" {
+            self.default_after_rejection(st, tk.cfg, &r).await;
+        }
         if target == "gridSetpointW" && tk.hold_tick.is_some() && eff.source == "eos_grid_hold" && r.get("ok") != Some(&Value::Bool(false))
         {
             tk.hold_confirmed.clone_from(&tk.hold_tick);
         }
         false
+    }
+
+    /// Regel oder Handvorgabe ohne Freigabe (Netzladen, Akku ins Netz): Der abgelehnte Wert löst den vorigen nicht ab, also gilt der
+    /// Netz-Standard, ohne ihn 0 W. Akku-Treiber und Sungrow geben nach einer Ablehnung selbst zurück.
+    async fn default_after_rejection(&self, st: &mut KernState, cfg: &Value, result: &Value) {
+        let denied = matches!(result.get("error").and_then(Value::as_str), Some("grid_charge_not_allowed" | "grid_discharge_not_allowed"));
+        if !denied || sungrow_ems_conf(cfg) || registry_emulate(cfg_get(cfg, &["controlWrite", "gridSetpointW"])).is_some() {
+            return;
+        }
+        let default =
+            st.schedule.get("config").and_then(|c| c.get("defaultGridSetpointW")).filter(|v| !v.is_null()).map(|v| to_number(Some(v)));
+        match default {
+            Some(w) => {
+                Box::pin(self.apply_control_target(st, "gridSetpointW", w, "default", &Origin::default())).await;
+            }
+            None => self.end_setpoint_without_default(st, cfg).await,
+        }
     }
 
     /// feedExcessDcPv: Entscheidung und Schreiben (Not-Halt, Zwangs-Aus, Preis, Regel).
@@ -3183,7 +3223,7 @@ pub fn plan_origin(rule: Option<&Value>) -> Origin {
 fn dc_export_rule_active(r: &Value, mod_: u32, now: i64, mono: Instant, cfg: &Value, pro_closed: bool) -> bool {
     if r.get("target").and_then(Value::as_str) != Some("dcExportMode")
         || r.get("enabled") == Some(&Value::Bool(false))
-        || !sr::schedule_match(r, mod_)
+        || !se::rule_window_open(r, mod_, now as f64)
     {
         return false;
     }
@@ -3195,7 +3235,7 @@ fn dc_export_rule_active(r: &Value, mod_: u32, now: i64, mono: Instant, cfg: &Va
             return false;
         }
     }
-    se::rule_slot_open(r, now as f64)
+    true
 }
 
 /// Wechselrichter-Nennleistung (Node `getPowerLimits(cfg).limits.inverterMaxPowerW`).
