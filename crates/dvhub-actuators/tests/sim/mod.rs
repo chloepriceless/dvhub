@@ -65,6 +65,8 @@ pub struct State {
     pub grid_guard: dvhub_actuators::battery_core::GridGuard,
     /// (Adresse, noch zu überspringende Lesungen, danach zu scheiternde Lesungen).
     pub fail_reads: Vec<(u32, usize, usize)>,
+    /// Das Gerät schweigt bei Lesungen dieser Register (Zeitüberschreitung statt Modbus-Ausnahme).
+    pub silent: Vec<u32>,
     /// Gerade sichtbare Systemhinweise (Kennungen).
     pub warnings: std::collections::BTreeSet<String>,
     /// Träges Gerät: So viele Lesungen zeigen nach einem Write noch den alten Wert (je Register).
@@ -128,6 +130,7 @@ impl Sim {
                 feed_in_blocked: false,
                 grid_guard: Default::default(),
                 fail_reads: Vec::new(),
+                silent: Vec::new(),
                 warnings: Default::default(),
                 lag: 0,
                 stale: Default::default(),
@@ -287,6 +290,9 @@ impl CoreDeps for Sim {
                 st.switch_off = None;
                 self.cfg.lock().unwrap()["foxess"][key.as_str()] = Value::Bool(false);
             }
+        }
+        if st.silent.iter().any(|r| *r >= a && *r < a + n) {
+            return Err(JsError::new("timeout"));
         }
         for f in st.fail_reads.iter_mut() {
             if f.0 >= a && f.0 < a + n {

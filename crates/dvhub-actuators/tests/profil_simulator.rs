@@ -2101,3 +2101,30 @@ async fn growatt_vpp_befehl_mit_dauer_erneuert_und_freigegeben() {
     c.release("test").await;
     assert_eq!((s.h(30100), s.h(30407), s.h(30410)), (0, 0, 0));
 }
+
+#[tokio::test]
+async fn growatt_schweigt_auf_die_vpp_version_dann_zeitfenster() {
+    let (s, c) = growatt_vpp();
+    s.st.lock().unwrap().silent = vec![30099];
+    let r = apply(&c, 5000.0).await;
+    assert_eq!(r["ok"], true, "{r}");
+    assert!(s.writes().iter().any(|w| w.address == 1100), "Zeitfenster: {:?}", s.addr_seq());
+    assert!(s.writes().iter().all(|w| w.address < 30000));
+}
+
+#[tokio::test]
+async fn growatt_spaeterer_lesefehler_wird_gemeldet_und_die_laufende_art_bleibt() {
+    let (s, c) = growatt_vpp();
+    s.st.lock().unwrap().silent = vec![30100];
+    let r = apply(&c, 3000.0).await;
+    assert_eq!((r["ok"].clone(), r["readError"].clone()), (json!(false), json!(true)), "{r}");
+    assert!(s.writes().is_empty(), "{:?}", s.addr_seq());
+    // Steuert DVhub schon per VPP, ändert ein stummes Versionsregister nichts.
+    let (s, c) = growatt_vpp();
+    assert_eq!(apply(&c, 3000.0).await["ok"], true);
+    s.set(30474, i64::from(s.h(30409)));
+    s.clear_writes();
+    s.st.lock().unwrap().silent = vec![30099];
+    ticks(&c, &s, 20, 30_000.0, Some(3000.0)).await;
+    assert!(!s.writes().is_empty() && s.writes().iter().all(|w| w.address >= 30000), "{:?}", s.addr_seq());
+}

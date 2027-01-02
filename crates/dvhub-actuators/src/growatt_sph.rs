@@ -109,10 +109,11 @@ async fn vpp_restore(io: &Io, saved: &Value) -> JsResult<()> {
 
 /// VPP nutzbar? `Ok(None)`: Gerät meldet es nicht (Zeitfenster wie bisher).
 async fn vpp_probe(io: &Io) -> JsResult<Option<[u16; 2]>> {
+    // Schon die Version bleibt aus (Ausnahme oder Schweigen): Das Gerät kennt sie nicht, es gelten die Zeitfenster.
+    if !io.read(3, VPP_VERSION, 1).await.is_ok_and(|r| (200..300).contains(&r[0])) {
+        return Ok(None);
+    }
     let read = async {
-        if !(200..300).contains(&io.read(3, VPP_VERSION, 1).await?[0]) {
-            return Ok(None);
-        }
         let authority = io.read(3, VPP_AUTHORITY, 1).await?[0];
         let remote = io.read(3, VPP_REMOTE, 4).await?;
         io.read(3, VPP_ACTUAL, 1).await?;
