@@ -25,6 +25,7 @@ verweist hierher.
 - „PV einspeisen“ bei negativem Börsenpreis: Der zuletzt geschriebene Export bleibt nicht mehr stehen, es gilt wieder deine Regel oder der Netz-Standard.
 - Darf eine Regel nicht ausgeführt werden (Netzladen oder Einspeisen aus dem Akku nicht erlaubt), gilt der Netz-Standard statt des vorigen Werts.
 - Eine Netz-Sollwert- oder Ladestrom-Regel, die schon gelaufen ist, läuft nach einem Neustart nicht am nächsten Tag noch einmal.
+- Eine Regel, die Sie aus- und wieder einschalten, gilt als neu. Bisher konnte sie sofort wieder abgeschaltet werden.
 - Neue oder geänderte Regeln, die nie wirken könnten (gleicher Beginn und Ende, ungültige Uhrzeit, fehlender oder unmöglicher Wert,
   unbekanntes Ziel), werden beim Speichern mit dem Grund abgelehnt.
 - Eine Planstunde bei der Umstellung auf Winterzeit gilt wieder.

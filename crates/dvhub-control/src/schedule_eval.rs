@@ -320,27 +320,47 @@ pub fn rule_slot_open(rule: &Value, now_ms: f64) -> bool {
     }
 }
 
-/// Tag, an dem das zu `ms` laufende Fenster begonnen hat (über Mitternacht zählt der Morgen zum Vortag).
-fn window_day(rule: &Value, ms: f64) -> Option<String> {
+/// Merker „hat gegriffen“ (Zeitpunkt in ms, ältere Stände `true`) und das Ende des Fensters, in dem er gesetzt wurde.
+pub const RAN: &str = "_wasActive";
+pub const RAN_UNTIL: &str = "_wasActiveUntil";
+/// Vor 2020 geht die Uhr offensichtlich falsch (keine Echtzeituhr): Dann wird nichts gemerkt.
+pub const CLOCK_VALID_FROM_MS: f64 = 1_577_836_800_000.0;
+/// Zeitumstellung und Spiel der Uhr: Liegt ein gemerktes Ende weiter voraus als die Fensterlänge und dies, ging die Uhr beim Merken falsch.
+const RUN_SLACK_MIN: u32 = 65;
+
+/// Ende des Fensters, das zu `from_ms` läuft: die erste volle Minute danach, die nach Ortszeit nicht mehr im Fenster liegt. So gilt in
+/// den Umstellungsnächten dieselbe Uhr wie beim Greifen.
+pub fn window_end_ms(rule: &Value, from_ms: f64) -> Option<f64> {
     use crate::schedule_runtime::parse_hhmm;
-    let local = ms + dvhub_types::tz::berlin_offset_ms(ms as i64) as f64;
-    let min = (local.rem_euclid(86_400_000.0) / 60_000.0).floor();
     let (start, end) = (parse_hhmm(rule.get("start"))?, parse_hhmm(rule.get("end"))?);
-    // 60 min Zugabe: sicher im Vortag, auch in der Nacht der Zeitumstellung.
-    let back = if start > end && min < f64::from(end) { (min + 60.0) * 60_000.0 } else { 0.0 };
-    dvhub_types::tz::local_date_berlin(ms - back)
+    if start == end {
+        return None;
+    }
+    let inside = |ms: f64| {
+        let local = ms + dvhub_types::tz::berlin_offset_ms(ms as i64) as f64;
+        let min = (local.rem_euclid(86_400_000.0) / 60_000.0) as u32;
+        if start < end { min >= start && min < end } else { min >= start || min < end }
+    };
+    let first = (from_ms / 60_000.0).floor() + 1.0;
+    (0..26 * 60).map(|i| (first + f64::from(i)) * 60_000.0).find(|&t| !inside(t))
 }
 
-/// Lief die Regel schon in einem früheren Fenster? `_wasActive` trägt den Zeitpunkt; so läuft eine Einmal-Regel nach einem Neustart am
-/// nächsten Tag nicht noch einmal, auch wenn DVhub erst wieder im Fenster startet. Regeln mit Slot-Zeitstempeln regelt ihr Slot.
-fn ran_before(rule: &Value, now_ms: f64) -> bool {
-    let Some(at) = rule.get("_wasActive").and_then(Value::as_f64).filter(|_| rule.get("slotTs").is_none_or(Value::is_null)) else {
-        return false;
-    };
-    match (window_day(rule, at), window_day(rule, now_ms)) {
-        (Some(then), Some(now)) => then < now,
-        _ => false,
+/// Ist der Lauf vorbei, in dem die Regel gegriffen hat? `None`: kein brauchbarer Zeitpunkt gemerkt (nie gelaufen, Ablage ohne
+/// Zeitpunkt, Uhr falsch) oder eine Regel mit Slot-Zeitstempeln, die ihr Slot regelt.
+pub fn run_over(rule: &Value, now_ms: f64) -> Option<bool> {
+    if rule.get("slotTs").is_some_and(|x| !x.is_null()) {
+        return None;
     }
+    // Nur der Zeitpunkt des Greifens gemerkt (früherer Stand): Das Ende folgt daraus.
+    let until = rule.get(RAN_UNTIL).and_then(Value::as_f64).or_else(|| {
+        let at = rule.get(RAN).and_then(Value::as_f64).filter(|at| *at >= CLOCK_VALID_FROM_MS)?;
+        window_end_ms(rule, at)
+    })?;
+    let len = match (crate::schedule_runtime::parse_hhmm(rule.get("start")), crate::schedule_runtime::parse_hhmm(rule.get("end"))) {
+        (Some(s), Some(e)) => (e + 24 * 60 - s) % (24 * 60),
+        _ => 24 * 60,
+    };
+    (until - now_ms <= f64::from(len + RUN_SLACK_MIN) * 60_000.0).then_some(now_ms >= until)
 }
 
 /// Gilt die Regel jetzt? Uhrzeit-Fenster und, bei Regeln mit Slot-Zeitstempeln, der Slot. Ein Slot von einer Stunde über das Ende der
@@ -350,7 +370,7 @@ pub fn rule_window_open(rule: &Value, now_min: u32, now_ms: f64) -> bool {
     let slotted = |k: &str| fin(rule.get(k)).is_some_and(|x| x > 0.0);
     let same = parse_hhmm(rule.get("start")).is_some_and(|s| Some(s) == parse_hhmm(rule.get("end")));
     let by_slot = same && rule.get("enabled") != Some(&Value::Bool(false)) && slotted("slotTs") && slotted("slotEndTs");
-    (by_slot || schedule_match(rule, now_min)) && rule_slot_open(rule, now_ms) && !ran_before(rule, now_ms)
+    (by_slot || schedule_match(rule, now_min)) && rule_slot_open(rule, now_ms) && run_over(rule, now_ms) != Some(true)
 }
 
 /// Merker des PV-Sperr-Pfads je Not-Halt (`state.ctrl._notHaltDv`): an `pausedAt` erkannt, bei neuem Not-Halt frisch.

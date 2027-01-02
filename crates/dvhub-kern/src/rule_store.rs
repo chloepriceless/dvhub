@@ -12,8 +12,7 @@ pub const SCHEDULE_RULES_FILE: &str = "schedule-rules.json";
 /// Ablage der Plan-Regeln für einen Neustart (Node `OPTIMIZER_RULES_FILE`, `rule-store.js`).
 pub const OPTIMIZER_RULES_FILE: &str = "optimizer-rules.json";
 
-/// Merker einer Regel, die schon gegriffen hat: Zeitpunkt in ms (ältere Stände: `true`).
-const WAS_ACTIVE: &str = "_wasActive";
+use dvhub_control::schedule_eval::{RAN, RAN_UNTIL};
 
 fn is_optimizer_rule(r: &Value) -> bool {
     r.get("source").and_then(Value::as_str) == Some("forecast_optimizer")
@@ -32,14 +31,18 @@ pub fn strip_runtime(r: &Value) -> Value {
 /// Hand-Regeln für die Datei: ohne Laufzeit-Felder, aber mit dem Merker „lief schon“. Ohne ihn liefe eine Einmal-Regel, deren Fenster
 /// während eines Neustarts endet, am nächsten Tag noch einmal. Ältere Versionen lassen den Merker beim Lesen weg.
 fn manual(rules: &[Value]) -> Vec<Value> {
-    let ran = |r: &Value| dvhub_config::js::truthy(r.get(WAS_ACTIVE)) && r.get("enabled") != Some(&Value::Bool(false));
+    let ran = |r: &Value| dvhub_config::js::truthy(r.get(RAN)) && r.get("enabled") != Some(&Value::Bool(false));
     rules
         .iter()
         .filter(|r| r.is_object() && !is_optimizer_rule(r))
         .map(|r| {
             let mut out = strip_runtime(r);
             if let (true, Some(m)) = (ran(r), out.as_object_mut()) {
-                m.insert(WAS_ACTIVE.into(), r[WAS_ACTIVE].clone());
+                for k in [RAN, RAN_UNTIL] {
+                    if let Some(v) = r.get(k) {
+                        m.insert(k.into(), v.clone());
+                    }
+                }
             }
             out
         })

@@ -11,6 +11,7 @@
 //! Schlüssel folgt dem JS-Objekt-Spread (`{...r, enabled: false}`: vorhandener Schlüssel bleibt an seiner Stelle).
 
 use crate::schedule_eval::rule_window_open;
+use crate::schedule_eval::{RAN, RAN_UNTIL, run_over};
 use dvhub_config::js::{number_to_string, to_number};
 use serde_json::{Map, Value};
 
@@ -118,13 +119,18 @@ pub fn rule_content_key(r: &Value) -> String {
 }
 
 /// Inhaltsschlüssel und Merker der laufenden, aktiven Regeln von Hand (nicht Plan, `_wasActive` wahr).
-fn was_active_keys(live: &[Value]) -> Vec<(String, Value)> {
+fn was_active_keys(live: &[Value]) -> Vec<(String, Map<String, Value>)> {
     live.iter()
         .filter(|r| is_obj(r) && !is_plan(r) && truthy_field(r, "_wasActive"))
         .map(|r| {
             // Ein Zeitpunkt (ms) bleibt erhalten, jeder andere wahre Wert wird `true` wie in Node.
             let at = r["_wasActive"].as_f64().is_some_and(|at| at > 1e11);
-            (rule_content_key(r), if at { r["_wasActive"].clone() } else { Value::Bool(true) })
+            let mut marker = Map::new();
+            marker.insert(RAN.into(), if at { r[RAN].clone() } else { Value::Bool(true) });
+            if r[RAN_UNTIL].is_number() {
+                marker.insert(RAN_UNTIL.into(), r[RAN_UNTIL].clone());
+            }
+            (rule_content_key(r), marker)
         })
         .collect()
 }
@@ -138,13 +144,14 @@ pub fn adopt_was_active_markers(live: &[Value], incoming: &[Value]) -> Vec<Value
         .map(|r| {
             let Some(m) = r.as_object() else { return r.clone() };
             let mut clean = m.clone();
-            clean.shift_remove("_wasActive");
+            clean.shift_remove(RAN);
+            clean.shift_remove(RAN_UNTIL);
             let clean = Value::Object(clean);
             let key = rule_content_key(&clean);
             let Some(i) = active.iter().position(|(k, _)| *k == key) else { return clean };
             let (_, marker) = active.remove(i);
             let mut out = clean.as_object().cloned().unwrap_or_default();
-            out.insert("_wasActive".into(), marker);
+            out.extend(marker);
             Value::Object(out)
         })
         .collect()
@@ -168,13 +175,13 @@ pub fn merge_loaded_schedule_rules(live: &[Value], config_rules: &[Value]) -> Ve
             match r {
                 Value::Object(m) => {
                     let mut out = m.clone();
-                    out.insert("_wasActive".into(), marker);
+                    out.extend(marker);
                     Value::Object(out)
                 }
                 // `{...array, _wasActive: true}`: Indizes als Schlüssel
                 Value::Array(a) => {
                     let mut out: Map<String, Value> = a.iter().enumerate().map(|(i, x)| (i.to_string(), x.clone())).collect();
-                    out.insert("_wasActive".into(), marker);
+                    out.extend(marker);
                     Value::Object(out)
                 }
                 other => other.clone(),
@@ -207,7 +214,7 @@ pub fn sanitize_persisted_schedule_rules(rules: Option<&Value>) -> Vec<Value> {
         .filter(|r| r.is_object() && !is_plan(r))
         .map(|r| {
             let mut m = r.as_object().cloned().unwrap_or_default();
-            for k in ["_wasActive", "days", "oneTime"] {
+            for k in [RAN, RAN_UNTIL, "days", "oneTime"] {
                 m.shift_remove(k);
             }
             Value::Object(m)
@@ -228,7 +235,8 @@ pub struct AutoDisable {
 fn disabled(rule: &Map<String, Value>, drop_was_active: bool) -> Value {
     let mut m = rule.clone();
     if drop_was_active {
-        m.shift_remove("_wasActive");
+        m.shift_remove(RAN);
+        m.shift_remove(RAN_UNTIL);
     }
     m.insert("enabled".into(), Value::Bool(false));
     Value::Object(m)
@@ -248,11 +256,15 @@ pub fn auto_disable_expired_schedule_rules(rules: Option<&Value>, now_min: u32, 
         .iter()
         .map(|r| {
             let Some(m) = r.as_object() else { return r.clone() };
-            if !truthy_field(r, "_wasActive") || m.get("enabled") == Some(&Value::Bool(false)) || rule_window_open(r, now_min, now_ms) {
+            if !truthy_field(r, RAN) || m.get("enabled") == Some(&Value::Bool(false)) {
                 return r.clone();
             }
-            // Liegt der Merker in der Zukunft, geht die Uhr (noch) falsch: nichts abschalten.
-            if m.get("_wasActive").and_then(Value::as_f64).is_some_and(|at| at > now_ms + CLOCK_SLACK_MS) {
+            // Mit gemerktem Ende zählt nur dieses; sonst das Fenster. Ein Merker in der Zukunft: Die Uhr geht (noch) falsch.
+            let expired = run_over(r, now_ms).unwrap_or_else(|| {
+                let ahead = |k: &str| m.get(k).and_then(Value::as_f64).is_some_and(|at| at > now_ms + CLOCK_SLACK_MS);
+                !rule_window_open(r, now_min, now_ms) && !ahead(RAN) && !ahead(RAN_UNTIL)
+            });
+            if !expired {
                 return r.clone();
             }
             changed = true;

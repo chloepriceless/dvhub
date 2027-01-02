@@ -247,6 +247,9 @@ impl Kern {
                 && let Some(m) = r.as_object_mut()
             {
                 m.insert("enabled".into(), json!(enabled));
+                // Aus- und Einschalten von Hand: Die Regel gilt als neu.
+                m.shift_remove(dvhub_control::schedule_eval::RAN);
+                m.shift_remove(dvhub_control::schedule_eval::RAN_UNTIL);
                 toggled += 1;
             }
         }

@@ -985,10 +985,21 @@ impl Kern {
         let hit = matching.iter().find(|i| !is_auto(&rules[**i])).or_else(|| matching.iter().find(|i| is_auto(&rules[**i])));
         if let Some(&i) = hit {
             let mut rules = rules;
-            // Der erste Zeitpunkt bleibt; ein Merker ohne Zeitpunkt (ältere Version) bekommt den jetzigen.
-            let first = !rules[i].get("_wasActive").is_some_and(Value::is_number);
+            // Beim ersten Greifen merken, wann dieser Lauf endet; mit offensichtlich falscher Uhr nichts merken.
+            let r = &rules[i];
+            let slotted = r.get("slotTs").is_some_and(|x| !x.is_null());
+            let marked = if slotted {
+                r.get(se::RAN).is_some_and(Value::is_number)
+            } else {
+                r.get(se::RAN_UNTIL).is_some() && se::run_over(r, now as f64).is_some()
+            };
+            let first = !marked && now as f64 >= se::CLOCK_VALID_FROM_MS;
+            let until = if slotted { None } else { se::window_end_ms(r, now as f64) };
             if first && let Some(m) = rules[i].as_object_mut() {
-                m.insert("_wasActive".into(), json!(now));
+                m.insert(se::RAN.into(), json!(now));
+                if let Some(until) = until {
+                    m.insert(se::RAN_UNTIL.into(), json!(until as i64));
+                }
             }
             let hit = rules[i].clone();
             st.set_rules(rules);
@@ -3039,14 +3050,10 @@ impl Kern {
         let rules_v = st.schedule.get("rules").cloned();
         let ad = sr::auto_disable_expired_schedule_rules(rules_v.as_ref(), now_min, now as f64);
         if ad.changed {
-            for r in st.rules() {
-                if !truthy(r.get("_wasActive"))
-                    || r.get("enabled") == Some(&Value::Bool(false))
-                    || se::rule_window_open(&r, now_min, now as f64)
-                {
-                    continue;
+            for (alt, neu) in st.rules().iter().zip(&ad.rules) {
+                if alt.get("enabled") != neu.get("enabled") {
+                    self.info("schedule_auto_disabled", json!({"id": alt.get("id"), "target": alt.get("target")}));
                 }
-                self.info("schedule_auto_disabled", json!({"id": r.get("id"), "target": r.get("target")}));
             }
             st.set_rules(ad.rules);
             self.persist_rules(st, "config_persist", false);
