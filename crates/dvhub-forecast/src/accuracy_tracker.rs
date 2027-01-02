@@ -437,14 +437,21 @@ impl AccuracyTracker {
                 )
                 .await
                 .map_err(|e| e.message)?;
-            let now = self
-                .store
-                .query(
-                    "SELECT ts_utc, power_w, fetched_at FROM pv_forecasts WHERE model = 'pvnode' AND ts_utc >= $1 AND ts_utc < $2",
-                    &[json!(start), json!(end)],
-                )
-                .await
-                .map_err(|e| e.message)?;
+            // „Nowcast“ = letzter Stand vor Beginn: aus den Vorlauf-Ständen, sonst aus den Zeilen, die vor ihrer
+            // Viertelstunde entstanden sind.
+            let stands = "SELECT slot_utc AS ts_utc, r0 AS power_w, r0_issued_at AS fetched_at FROM pv_forecast_vintages
+                WHERE layer = 'pvnode' AND slot_utc >= $1 AND slot_utc < $2 AND r0 IS NOT NULL";
+            let mut now = self.store.query(stands, &[json!(start), json!(end)]).await.unwrap_or_default();
+            if now.rows.is_empty() {
+                now = self
+                    .store
+                    .query(
+                        "SELECT ts_utc, power_w, fetched_at FROM pv_forecasts WHERE model = 'pvnode' AND ts_utc >= $1 AND ts_utc < $2 AND fetched_at < ts_utc",
+                        &[json!(start), json!(end)],
+                    )
+                    .await
+                    .map_err(|e| e.message)?;
+            }
             let act = self.pv_actuals(&start, &end, false).await?;
             let mut da_map = HashMap::new();
             for r in &da.rows {

@@ -1989,6 +1989,8 @@ function renderForecastStringEditor() {
     }
     section.appendChild(banner);
   }
+  const legacyBanner = renderLegacyGeometryBanner();
+  if (legacyBanner) section.appendChild(legacyBanner);
   const stringsNote = forecastStringsNote();
   if (stringsNote) {
     const empty = document.createElement('p');
@@ -2033,6 +2035,35 @@ function renderForecastStringEditor() {
   section.appendChild(addRow);
 
   return section;
+}
+
+// Aus älteren Versionen stehen an manchen Dachflächen noch `tilt`/`azimuth`. Keine Prognose liest sie; weichen sie von
+// Neigung° und Richtung° ab, sagt die Oberfläche das und bietet an, sie zu entfernen.
+function hasStaleGeometry(s) {
+  const differs = (old, now) => old !== undefined && old !== null && old !== '' && Number(old) !== now;
+  return Boolean(s) && (differs(s.tilt, s.tiltDeg) || differs(s.azimuth, s.azimuthDeg));
+}
+
+function renderLegacyGeometryBanner() {
+  const affected = forecastStringsDraft.filter(hasStaleGeometry);
+  if (!affected.length) return null;
+  const box = document.createElement('div');
+  box.className = 'config-banner info';
+  const text = document.createElement('div');
+  text.textContent = `Alte Neigung/Richtung bei ${affected.map((s) => `„${s.label || '?'}“`).join(', ')}: Es gelten nur Neigung° und Richtung° unten.`;
+  box.appendChild(text);
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.className = 'btn btn-ghost btn-small';
+  btn.textContent = 'Alte Angaben verwerfen';
+  btn.addEventListener('click', () => {
+    forecastStringsDraft = forecastStringsDraft.map(({ tilt, azimuth, ...rest }) => rest);
+    syncForecastStringsToDraft();
+    renderSettingsShell();
+    updateSaveBar();
+  });
+  box.appendChild(btn);
+  return box;
 }
 
 function renderStringRow(index) {
@@ -5874,6 +5905,29 @@ function pvProvidersOutOfEnsembleLines(payload, outOfEnsemble) {
   return lines;
 }
 
+// Zeilen der Tabelle „Prognose-Korrektur“. Pure → test/settings-pv-correction.test.js.
+function pvCorrectionRows(payload) {
+  return ((payload && payload.correction) || []).map(function (r) {
+    var factor = r.factor == null
+      ? (r.days < 5 ? 'lernt ' + r.days + '/5 Tage' : '–')
+      : Number(r.factor).toFixed(2).replace('.', ',');
+    var weight = r.weight == null ? '–' : Math.round(Number(r.weight) * 100) + ' %';
+    var d = String(r.since || '').split('-');
+    return [r.label || r.provider, factor, weight, d.length === 3 ? d[2] + '.' + d[1] + '.' + d[0].slice(2) : '–'];
+  });
+}
+
+function renderPvCorrection(payload) {
+  var box = document.querySelector('[data-inspector-box="pv-correction"]');
+  var tbody = document.querySelector('[data-inspector-tbody="pv-correction"]');
+  if (!box || !tbody) return;
+  var rows = pvCorrectionRows(payload);
+  box.classList.toggle('u-hidden', !rows.length);
+  tbody.innerHTML = rows.map(function (r) {
+    return '<tr>' + r.map(function (c) { return '<td>' + escHtmlForecastInspector(c) + '</td>'; }).join('') + '</tr>';
+  }).join('');
+}
+
 function renderPvProvidersInspector(payload) {
   if (!payload || !payload.providers) return;
   var providers = payload.providers || {};
@@ -5977,6 +6031,8 @@ function renderPvProvidersInspector(payload) {
       pvBanner.innerHTML = '';
     }
   }
+
+  renderPvCorrection(payload);
 
   // 5. Detail-meta — slot count + window length.
   var meta = document.querySelector('[data-inspector-meta="pv-providers"]');

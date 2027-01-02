@@ -52,7 +52,18 @@ pub fn parse_open_meteo_response(data: &Value) -> Result<Vec<Value>, String> {
 
 /// Abruf-Adresse: wie Node, dazu Wind in m/s (ohne Angabe liefert Open-Meteo km/h).
 pub fn request_url(lat: Option<&Value>, lon: Option<&Value>) -> String {
-    format!("{}&wind_speed_unit=ms", build_open_meteo_url(lat, lon))
+    // Schnee nur für die PV-Tageskorrektur, er kommt nicht in die Datenbank.
+    let url = build_open_meteo_url(lat, lon).replacen(HOURLY_VARS, &format!("{HOURLY_VARS},snowfall,snow_depth"), 1);
+    format!("{url}&wind_speed_unit=ms")
+}
+
+/// Schneefall (cm in der Stunde) und Schneehöhe (Open-Meteo: m) an die gelesenen Zeilen hängen.
+pub fn add_snow(rows: &mut [Value], data: &Value) {
+    let at = |k: &str, i: usize| data.get("hourly").and_then(|h| h.get(k)).and_then(|a| a.get(i)).and_then(Value::as_f64);
+    for (i, row) in rows.iter_mut().enumerate() {
+        row["snowfall_cm"] = js::jopt(at("snowfall", i));
+        row["snow_depth_cm"] = js::jopt(at("snow_depth", i).map(|m| m * 100.0));
+    }
 }
 
 const RADIATION: [&str; 3] = ["ghi_wm2", "dni_wm2", "dhi_wm2"];
@@ -65,8 +76,9 @@ pub fn to_slot_start(rows: &[Value]) -> Vec<Value> {
         .map(|w| {
             let mut row = w[0].clone();
             let next = js::ts_of(w[0].get("ts_utc")).zip(js::ts_of(w[1].get("ts_utc"))).is_some_and(|(a, b)| b - a == 3_600_000);
-            for k in RADIATION {
-                row[k] = if next { w[1][k].clone() } else { Value::Null };
+            // Der Schneefall ist wie die Einstrahlung ein Wert der vergangenen Stunde.
+            for k in RADIATION.iter().chain(w[0].get("snowfall_cm").map(|_| &"snowfall_cm")) {
+                row[*k] = if next { w[1][*k].clone() } else { Value::Null };
             }
             row
         })
@@ -146,7 +158,9 @@ impl WeatherFetch {
                 return Err(format!("Open-Meteo HTTP {}", res.status));
             }
             let data = js::json_parse(&res.text())?;
-            let rows = to_slot_start(&parse_open_meteo_response(&data)?);
+            let mut parsed = parse_open_meteo_response(&data)?;
+            add_snow(&mut parsed, &data);
+            let rows = to_slot_start(&parsed);
             for row in &rows {
                 self.store.insert_weather(row).await.map_err(|e| e.message)?;
             }

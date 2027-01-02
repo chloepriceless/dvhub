@@ -14,6 +14,8 @@ use std::sync::{Arc, Mutex};
 pub const LAYERS: [&str; 8] = ["pvnode", "solcast", "pvlib", "vrm", "forecast_solar", "open_meteo", "merged", "ml"];
 /// Nur 1.1 und nur für gedämpfte Viertelstunden an Nebeltagen: `merged` ohne Dämpfung ([`crate::fog_guard`]).
 pub const RAW_LAYER: &str = "merged_raw";
+/// Nur 1.1: die Mischung ohne gelernte Korrektur, zum Vergleich mit `merged`.
+pub const PLAIN_LAYER: &str = "merged_v0";
 
 pub const EXISTING_SQL: &str = "SELECT 1 FROM forecast_snapshots
           WHERE forecast_date = $1 AND layer = 'merged'
@@ -119,7 +121,11 @@ impl ForecastSnapshots {
         }
         let mut written = 0usize;
         let mut skipped = 0usize;
-        let layers: Vec<&str> = LAYERS.into_iter().chain(params.get(RAW_LAYER).map(|_| RAW_LAYER)).collect();
+        let layers: Vec<&str> = LAYERS
+            .into_iter()
+            .chain(params.get(RAW_LAYER).map(|_| RAW_LAYER))
+            .chain(params.get(PLAIN_LAYER).map(|_| PLAIN_LAYER))
+            .collect();
         for layer in layers.iter().copied() {
             let Some(Value::Array(slots)) = params.get(layer) else { continue };
             for slot in slots {

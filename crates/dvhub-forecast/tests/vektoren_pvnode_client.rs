@@ -17,7 +17,16 @@ fn reine_funktionen_wie_node() {
         let fb = arg(v, 1).and_then(dvhub_vectors::as_f64).unwrap_or(2.0);
         ok(dvhub_forecast::js::jnum(pc::clamp_forecast_days(arg(v, 0), fb)))
     });
-    replay(M, "extractValues", 3, |v| ok(Value::Array(pc::extract_values(arg(v, 0).unwrap_or(&Value::Null)))));
+    // Abweichung von Node: pvnode stempelt das Ende der Viertelstunde, `ts_utc` ist ihr Beginn.
+    for v in load(M, "extractValues") {
+        let dvhub_vectors::Outcome::Returns(mut want) = v.outcome.clone() else { panic!("{}", v.src) };
+        for r in want.as_array_mut().unwrap() {
+            let end = dvhub_forecast::js::ts_of(r.get("ts_utc")).unwrap();
+            r["ts_utc"] = dvhub_forecast::js::iso(end - 900_000).into();
+        }
+        let got = Value::Array(pc::extract_values(arg(&v, 0).unwrap_or(&Value::Null)));
+        assert!(dvhub_vectors::same(&want, &got), "{}: soll {want} ist {got}", v.src);
+    }
     replay(M, "localWallClockToUtcIso", 5, |v| {
         ok(pc::local_wall_clock_to_utc_iso(arg(v, 0), arg(v, 1).and_then(Value::as_str)).map_or(Value::Null, Value::String))
     });
@@ -84,7 +93,7 @@ async fn nicht_gefunden_neue_episode() {
     assert_eq!(count(&logs, "pvnode_site_not_found"), 2);
     mode.store(true, std::sync::atomic::Ordering::SeqCst);
     let pts = c.fetch_forecast().await.unwrap().unwrap();
-    assert_eq!(pts, vec![json!({ "ts_utc": "2026-11-19T12:00:00.000Z", "power_w": 1000 })]);
+    assert_eq!(pts, vec![json!({ "ts_utc": "2026-11-19T11:45:00.000Z", "power_w": 1000 })]);
     assert_eq!(count(&logs, "pvnode_ok"), 1);
 }
 
@@ -137,8 +146,8 @@ async fn wiederholung_und_inline() {
     assert_eq!(
         pts,
         vec![
-            json!({ "ts_utc": "2026-07-01T11:00:00.000Z", "power_w": 1000 }),
-            json!({ "ts_utc": "2026-07-01T12:00:00.000Z", "power_w": 1234.6 })
+            json!({ "ts_utc": "2026-07-01T10:45:00.000Z", "power_w": 1000 }),
+            json!({ "ts_utc": "2026-07-01T11:45:00.000Z", "power_w": 1234.6 })
         ]
     );
     assert_eq!(sql.calls_with("INSERT INTO pvnode_quota").len(), 1);

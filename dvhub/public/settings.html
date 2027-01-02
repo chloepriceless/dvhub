@@ -844,6 +844,20 @@
               <div class="panel-stats inspector-summary" id="inspector-summary-pv-providers"></div>
               <div class="inspector-sparkline"><div class="ml-spark-wrap"><canvas data-inspector-spark="pv-ensemble"></canvas></div></div>
               <div class="config-banner u-hidden" data-inspector-banner="pv-providers"></div>
+              <details class="inspector-details u-hidden" data-inspector-box="pv-correction">
+                <summary class="inspector-details-summary" aria-controls="inspector-table-pv-correction">
+                  <span class="inspector-details-label">Prognose-Korrektur</span>
+                  <span class="inspector-details-chevron" aria-hidden="true">&#9662;</span>
+                </summary>
+                <div class="inspector-details-body" id="inspector-table-pv-correction">
+                  <div class="data-table-scroll" tabindex="0">
+                    <table class="data-table dv-log-table">
+                      <thead><tr><th scope="col">Anbieter</th><th scope="col">Faktor</th><th scope="col">Gewicht</th><th scope="col">Daten seit</th></tr></thead>
+                      <tbody data-inspector-tbody="pv-correction"></tbody>
+                    </table>
+                  </div>
+                </div>
+              </details>
               <details class="inspector-details">
                 <summary class="inspector-details-summary" aria-controls="inspector-table-pv-providers">
                   <span class="inspector-details-label">Detail-Tabelle</span>

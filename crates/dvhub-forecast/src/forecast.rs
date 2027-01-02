@@ -16,6 +16,8 @@ use crate::mqtt_weather::MqttWeather;
 use crate::open_meteo_archive::{ARCHIVE_SOURCE, backfill_observed_ghi, compute_backfill_windows};
 use crate::open_meteo_solar::OpenMeteoSolar;
 use crate::pv_forecast::{PvForecast, PvProvider, PvProviders};
+use crate::pv_intraday_correction;
+use crate::pv_learning::PvLearning;
 use crate::pv_provider_setup::plan_pv_providers;
 use crate::pvnode_client::PvnodeClient;
 use crate::pvnode_quota::PvnodeQuota;
@@ -133,6 +135,8 @@ pub struct Hooks {
     pub forecast_age: Arc<dyn dvhub_core::ports::ForecastAgeSink>,
     /// Port `EosReplan`: neuen Plan anstoßen (Anlass).
     pub replan: Arc<dyn Fn(&str) + Send + Sync>,
+    /// Was die Erzeugung gerade begrenzen kann: `{ctrl, victron, eebus, feedInLimitW}`.
+    pub live: Arc<dyn Fn() -> Value + Send + Sync>,
 }
 
 /// `recalibrate(calFrom, calTo)` → Ergebnis in Node-Form (`{ok, trustedBins, sampleCount}`) oder Fehlertext.
@@ -151,6 +155,7 @@ impl Default for Hooks {
             slot_store: no_slot_store(),
             forecast_age: Arc::new(dvhub_core::ports::NoForecastAgeSink),
             replan: Arc::new(|_| {}),
+            live: Arc::new(|| Value::Null),
         }
     }
 }
@@ -176,6 +181,9 @@ pub struct ForecastRuntime {
     pub snapshots: Arc<ForecastSnapshots>,
     pub fog: Arc<FogGuard>,
     pub inspector: Inspector,
+    pub learning: Arc<PvLearning>,
+    /// Zustand der PV-Tageskorrektur (Hysterese, Schnee-Übertrag), nur im Speicher.
+    intraday: std::sync::Mutex<Option<pv_intraday_correction::State>>,
     pub actuals: Arc<DbActuals>,
     pub hooks: Hooks,
     /// Zugriff ins Heimnetz für die EOS-Probe; `None` (Tests) = der Internet-Zugriff `fetch`.
@@ -286,6 +294,9 @@ impl ForecastRuntime {
         let actuals = Arc::new(DbActuals { db: Arc::clone(&db), slots: Arc::clone(&hooks.slot_store) });
         let fog = FogGuard::new(env.clone(), Arc::new(DbFog { store: Arc::clone(&store), actuals: Arc::clone(&actuals) }));
         pv.set_fog(Arc::clone(&fog));
+        let learning = PvLearning::new(env.clone(), Arc::clone(&store));
+        pv.set_learning(Arc::clone(&learning));
+        pv.set_vintages(Arc::new(crate::pv_vintages::PvVintages::new(env.clone(), Arc::clone(&store))));
         weather.set_fog(Arc::clone(&fog));
         pvnode.set_weather_sink(Arc::clone(&fog));
         let has_tel = Arc::clone(&hooks.has_telemetry);
@@ -296,7 +307,8 @@ impl ForecastRuntime {
             Some(store.clone()),
             has_tel().then(|| actuals.clone() as Arc<dyn LoadActuals>),
             Some(Arc::new(move || plan_pv_providers(&plan_cfg.cfg(), true).to_json())),
-        );
+        )
+        .with_learning(Arc::clone(&learning));
         let rt = Arc::new(Self {
             env,
             state,
@@ -318,6 +330,8 @@ impl ForecastRuntime {
             snapshots,
             fog,
             inspector,
+            learning,
+            intraday: std::sync::Mutex::new(None),
             actuals,
             hooks,
             lan_fetch: std::sync::Mutex::new(None),
@@ -361,6 +375,10 @@ impl ForecastRuntime {
                     }
                     // Scheitert es hier, holt es die Lastprognose vor ihrer Abfrage nach.
                     let _ = self.store.mark_load_separation().await;
+                    // Scheitert es hier, meldet jeder Schreibversuch den Fehler.
+                    if let Err(e) = self.store.ensure_vintage_schema().await {
+                        self.env.log("forecast_schema_error", json!({ "step": "vintages", "error": e.message }));
+                    }
                     // Scheitert es hier, wird nur nicht gedämpft.
                     if let Err(e) = self.store.ensure_fog_schema().await {
                         self.env.log("pv_fog_error", json!({ "step": "schema", "error": e.message }));
@@ -381,6 +399,15 @@ impl ForecastRuntime {
         }));
         self.weather.start();
         self.mqtt.start();
+        let me = Arc::clone(self);
+        self.tasks.push(spawn_every(60_000, move || {
+            let me = Arc::clone(&me);
+            async move {
+                if let Some(reason) = crate::pv_learning::curtail_reason(&(me.hooks.live)(), &me.env.cfg()) {
+                    me.learning.note_curtailed(reason).await;
+                }
+            }
+        }));
         self.pv.start().await;
         let (pv, replan) = (Arc::clone(&self.pv), Arc::clone(&self.hooks.replan));
         self.tasks.push(spawn_every(15 * 60_000, move || {
@@ -511,6 +538,93 @@ impl ForecastRuntime {
             .collect()
     }
 
+    /// PV-Tageskorrektur auf die ausgelieferten Viertelstunden; Rückgabe `meta.pvCorrection`.
+    async fn correct_intraday(&self, st: &Value, cfg: &Value, pv: &mut Value, actual: &[Value]) -> Option<Value> {
+        use pv_intraday_correction::{Input, Slot, WeatherHour, correct_pv_forecast};
+        let slot = |r: &Value, ts: &str, w: &str| Some(Slot { start_ms: js::ts_of(r.get(ts))?, power_w: r.get(w).and_then(Value::as_f64) });
+        let ahead: Vec<Slot> = pv["slots"].as_array()?.iter().filter_map(|r| slot(r, "start", "powerW")).collect();
+        if ahead.is_empty() || !self.store.is_ready() {
+            return None;
+        }
+        let now = self.env.now();
+        // Das Messfenster vergleicht mit der gespeicherten Prognose derselben Quelle.
+        // Die Regel braucht die Tagesspitze, also die Prognose seit Mitternacht.
+        let zone = dvhub_config::system_timezone::effective_time_zone(cfg);
+        let from = tz::set_local_hms(now, &zone, 0, 0, 0, 0);
+        let model = st.pointer("/pv/model").and_then(Value::as_str).unwrap_or("combined");
+        let rows = match self.store.get_latest_pv_forecast(&json!(js::iso(from)), &json!(js::iso(now))).await {
+            Ok(r) => r,
+            Err(e) => {
+                self.env.log("pv_correction_error", json!({ "error": e.message }));
+                return None;
+            }
+        };
+        // Die Mischung ist schon gelernt korrigiert gespeichert, einzelne Dienste nicht.
+        let factor = self.learning.factor(model);
+        let mut slots: Vec<Slot> = self
+            .as_served(rows)
+            .iter()
+            .filter(|r| r.get("model").and_then(Value::as_str) == Some(model))
+            .filter_map(|r| slot(r, "ts_utc", "power_w"))
+            .filter(|p| ahead.iter().all(|a| a.start_ms != p.start_ms))
+            .map(|p| Slot { power_w: p.power_w.map(|w| w * factor), ..p })
+            .collect();
+        slots.extend(ahead);
+        let measured: Vec<Slot> = actual.iter().filter_map(|r| slot(r, "start", "powerW")).collect();
+        let mut curtailed = self.learning.curtailed_since(from).await.unwrap_or_default();
+        let price = (self.hooks.epex_data)();
+        for r in price.as_array().into_iter().flatten() {
+            if let Some(t) = r.get("ts").and_then(Value::as_i64)
+                && js::number(r.get("ct_kwh")) <= 0.0
+            {
+                curtailed.extend((0..4).map(|q| t + q * 900_000).filter(|q| *q < t + 3_600_000));
+            }
+        }
+        let curtailed: Vec<i64> = curtailed.into_iter().collect();
+        let weather: Vec<WeatherHour> = st
+            .pointer("/weather/data")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(|w| {
+                let f = |k: &str| w.get(k).and_then(Value::as_f64);
+                Some(WeatherHour {
+                    ts: js::ts_of(w.get("ts_utc"))?,
+                    snowfall_cm: f("snowfall_cm"),
+                    snow_depth_cm: f("snow_depth_cm"),
+                    temperature_c: f("temperature_c"),
+                    weather_code: f("weather_code"),
+                    visibility_m: f("visibility_m"),
+                })
+            })
+            .collect();
+        let mut state = self.intraday.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let out = correct_pv_forecast(&Input {
+            now_ms: now,
+            time_zone: &zone,
+            forecast: &slots,
+            measured: &measured,
+            weather: &weather,
+            state: state.as_ref(),
+            curtailed_starts: &curtailed,
+            hold_reason: crate::pv_learning::curtail_reason(&(self.hooks.live)(), cfg),
+        });
+        let meta = json!({
+            "stage": out.info.stage, "ratio": js::jopt(out.info.ratio), "reason": out.info.reason,
+            "factor": js::jnum(out.state.factor), "carryFactor": out.state.carry.as_ref().map(|c| c.factor),
+        });
+        *state = Some(out.state);
+        if out.info.stage != "none" {
+            let by: std::collections::HashMap<i64, f64> = out.slots.iter().filter_map(|s| Some((s.start_ms, s.power_w?))).collect();
+            for r in pv["slots"].as_array_mut()? {
+                if let Some(w) = js::ts_of(r.get("start")).and_then(|t| by.get(&t)) {
+                    r["powerW"] = js::jnum((w * 10.0).round() / 10.0);
+                }
+            }
+        }
+        Some(meta)
+    }
+
     fn price_section(&self) -> Value {
         let data = (self.hooks.epex_data)();
         let Some(rows) = data.as_array().filter(|a| !a.is_empty()) else { return json!({ "resolution": "15min", "slots": [] }) };
@@ -619,7 +733,7 @@ impl ForecastRuntime {
             let st = lock(&self.state);
             (st.clone(), self.load.served())
         };
-        let pv = self.pv_section(&st);
+        let mut pv = self.pv_section(&st);
         let load = Self::load_section(&st);
         let points = |sec: &Value| -> Vec<Value> {
             sec["slots"]
@@ -634,7 +748,6 @@ impl ForecastRuntime {
                 })
                 .unwrap_or_default()
         };
-        let solar = points(&pv);
         let consumption = points(&load);
         let vrm_rows = if self.vrm.is_available() { self.vrm.read_pv_forecast().await.unwrap_or_default() } else { Vec::new() };
         let vrm_solar: Vec<Value> = vrm_rows
@@ -680,6 +793,9 @@ impl ForecastRuntime {
         }
 
         let cap_kwp = (self.hooks.cap_kwp)();
+        // Nebel, Dunkelheit und Schnee am Ertrag erkennen; trifft Planung und Anzeige, Gespeichertes bleibt unverändert.
+        let intraday = self.correct_intraday(&st, &cfg, &mut pv, &actual).await;
+        let solar = points(&pv);
         let cap_w = cap_kwp.filter(|c| c.is_finite() && *c > 0.0).map(|c| c * 1000.0);
         let cap = |arr: Vec<Value>, key: &str| -> Vec<Value> {
             let Some(cw) = cap_w else { return arr };
@@ -748,6 +864,9 @@ impl ForecastRuntime {
         }
         if let Some(f) = self.fog.status() {
             resp["meta"]["nebel"] = f;
+        }
+        if let Some(c) = intraday {
+            resp["meta"]["pvCorrection"] = c;
         }
         *self.last_response.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = Some(resp.clone());
         resp
@@ -855,6 +974,8 @@ pub fn hooks_from_ctx(ctx: &dvhub_core::Ctx) -> Hooks {
     use dvhub_core::Slice;
     let lic = Arc::clone(&ctx.license);
     let state = ctx.state.clone();
+    let live_state = ctx.state.clone();
+    let limit = ctx.ports.feed_in_limit.clone();
     let writer = ctx.state.writer(Slice::Forecast).ok();
     let db1 = ctx.db.clone();
     let db2 = ctx.db.clone();
@@ -877,6 +998,13 @@ pub fn hooks_from_ctx(ctx: &dvhub_core::Ctx) -> Hooks {
             })
         },
         forecast_age: Arc::new(PortForecastAge(ctx.ports.forecast_age.clone())),
+        live: Arc::new(move || {
+            let l = limit.get();
+            json!({
+                "ctrl": &*live_state.get(Slice::Ctrl), "victron": &*live_state.get(Slice::Victron), "eebus": &*live_state.get(Slice::Eebus),
+                "feedInLimitW": l.effective_limit_w().or_else(|| l.feed_in_cap_limit_w()),
+            })
+        }),
         replan: {
             let slot = ctx.ports.eos_replan.clone();
             Arc::new(move |reason: &str| slot.get().request_replan(reason))

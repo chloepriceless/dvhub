@@ -114,6 +114,26 @@ pub fn build_pvlib_input(cfg: &Value, now_ms: i64) -> Result<Value, String> {
     Ok(Value::Object(base))
 }
 
+/// Systemverlust der Anlage in Prozent, ab Werk 14 (wie bei PVGIS).
+const SYSTEM_LOSS_PCT: f64 = 14.0;
+
+/// Verluste für die Rechnung: Einfallswinkel, Systemverlust (`forecast.pv.systemLossPct`, 0 bis 50) und die
+/// Wechselstrom-Grenze der Anlage (`forecast.pv.inverterAcKw`, leer = keine).
+fn add_pvlib_losses(input: &mut Value, cfg: &Value) {
+    let of = |k: &str| {
+        let v = cfg.pointer("/forecast/pv").and_then(|p| p.get(k)).filter(|v| !v.is_null() && v.as_str() != Some(""));
+        v.map(|v| js::number(Some(v))).filter(|x| x.is_finite())
+    };
+    input["aoi"] = json!("physical");
+    input["lossPct"] = js::jnum(of("systemLossPct").filter(|l| (0.0..=50.0).contains(l)).unwrap_or(SYSTEM_LOSS_PCT));
+    if let Some(kw) = of("inverterAcKw").filter(|k| *k > 0.0) {
+        input["acLimitKw"] = js::jnum(kw);
+    }
+}
+
+/// Mindestanteil von pvnode bei eingeschalteter Nowcast-Anhebung.
+const NOWCAST_SHARE: f64 = 0.6;
+
 /// `mergePvForecasts(solcastRows, pvlibRows)` (alter Zweier-Mix, `{ts, power_w}`).
 pub fn merge_pv_forecasts(solcast: &[Value], pvlib: &[Value]) -> Vec<Value> {
     let mut order: Vec<String> = Vec::new();
@@ -253,6 +273,31 @@ fn drop_outliers(rows: Vec<Value>) -> Vec<Value> {
 fn resample(rows: &[Value]) -> Vec<Value> {
     let rows = drop_outliers(normalize_provider_rows(Some(&Value::Array(rows.to_vec()))));
     resample_to_15min(Some(&Value::Array(rows)))
+}
+
+/// Solcast (30 min) und VRM (1 h) liefern Mittelwerte ab dem Zeitstempel. Linear zwischen den Stempeln verbunden läge die
+/// Erzeugung um eine halbe Periode zu spät; deshalb gilt ein Wert für seine Periode, die Stunde im Verlauf eines klaren
+/// Himmels (Stundenmittel bleibt). Reihen im 15-min-Raster bleiben, wie sie sind.
+fn period_means(rows: &[Value], location: Option<(f64, f64)>) -> Vec<Value> {
+    let mut points: Vec<(i64, f64)> = normalize_provider_rows(Some(&Value::Array(rows.to_vec())))
+        .iter()
+        .filter_map(|r| Some((js::ts_of(r.get("ts_utc"))?, r.get("power_w")?.as_f64()?)))
+        .collect();
+    points.sort_by_key(|p| p.0);
+    let Some(step) = points.windows(2).map(|w| w[1].0 - w[0].0).filter(|d| *d > 0).min().filter(|d| *d > 900_000) else {
+        return rows.to_vec();
+    };
+    let step = step.min(3_600_000);
+    points
+        .iter()
+        .flat_map(|(t, w)| {
+            let shares = if step == 3_600_000 { radiation::quarter_shares(*t, location) } else { [1.0; 4] };
+            (0..step / 900_000).map(move |q| {
+                let w = (w * shares[q as usize] * 10.0).round() / 10.0;
+                json!({ "ts_utc": js::iso(t + q * 900_000), "power_w": js::jnum(w) })
+            })
+        })
+        .collect()
 }
 
 const MAE_KEYS: [(&str, &str); 6] = [
@@ -427,6 +472,8 @@ struct Inner {
     last_plan_key: Option<String>,
     last_plan_log_key: Option<String>,
     published: Option<Published>,
+    /// `forecast.pv.correction.nowcastBoostEnabled` des letzten Laufs.
+    nowcast_boost: bool,
 }
 
 pub struct PvForecast {
@@ -439,6 +486,9 @@ pub struct PvForecast {
     fog: std::sync::OnceLock<Arc<FogGuard>>,
     inner: Mutex<Inner>,
     radiation_gap: radiation::GapNotice,
+    /// Lernende Korrektur; ohne sie gehen die Dienste unverändert in die Mischung.
+    learning: std::sync::OnceLock<Arc<crate::pv_learning::PvLearning>>,
+    vintages: std::sync::OnceLock<Arc<crate::pv_vintages::PvVintages>>,
     /// Ein Lauf zur Zeit. Wer es hält, ruft nie selbst einen Weg, der darauf wartet; bei Abbruch oder Absturz wird es frei.
     running: tokio::sync::Mutex<()>,
     /// Laufende Nummer der Anlässe für einen vollen Lauf.
@@ -471,6 +521,8 @@ impl PvForecast {
             fog: std::sync::OnceLock::new(),
             inner: Mutex::new(Inner::default()),
             radiation_gap: Default::default(),
+            learning: std::sync::OnceLock::new(),
+            vintages: std::sync::OnceLock::new(),
             running: tokio::sync::Mutex::new(()),
             wanted: AtomicU64::new(0),
             covered: AtomicU64::new(0),
@@ -489,6 +541,80 @@ impl PvForecast {
     }
 
     /// Einzige Stelle, an der gedämpft wird: ungedämpfte Reihe hinein, auszuliefernde Reihe heraus.
+    pub fn set_vintages(&self, v: Arc<crate::pv_vintages::PvVintages>) {
+        let _ = self.vintages.set(v);
+    }
+
+    pub fn set_learning(&self, l: Arc<crate::pv_learning::PvLearning>) {
+        let _ = self.learning.set(l);
+    }
+
+    /// Reihen mal gelerntem Faktor, dazu die gelernten Gewichte.
+    async fn corrected(&self, by_slot: &Map<String, Value>) -> (Map<String, Value>, Option<Map<String, Value>>) {
+        let Some(l) = self.learning.get() else { return (by_slot.clone(), None) };
+        let learned = l.current().await;
+        let rows = by_slot
+            .iter()
+            .map(|(k, v)| {
+                let f = learned.factor.get(k).copied().unwrap_or(1.0);
+                let v = v.as_array().map_or_else(|| v.clone(), |a| Value::Array(crate::pv_learning::scaled(a, f)));
+                (k.clone(), v)
+            })
+            .collect();
+        (rows, learned.weights)
+    }
+
+    /// Mischung mit den gelernten Gewichten; Viertelstunden, für die sie keinen Dienst haben, mit den üblichen.
+    async fn merged(&self, by_slot: &Map<String, Value>, weights: Option<Map<String, Value>>) -> (Vec<Value>, Value) {
+        let all = Value::Object(by_slot.clone());
+        let (merged, used) = merge_pv_forecasts_weighted(&all, Some(self.store.as_ref()), Some(&self.env)).await;
+        let boost = self.inner().nowcast_boost;
+        let Some(long) = weights else {
+            let merged = if boost { self.boosted(&all, &used, merged) } else { merged };
+            return (merged, used);
+        };
+        let long = Value::Object(long);
+        let mut by_ts: std::collections::BTreeMap<i64, Value> =
+            merged.into_iter().filter_map(|r| Some((js::ts_of(r.get("ts_utc"))?, r))).collect();
+        let learned = crate::ensemble::merge_forecasts(Some(&all), Some(&long));
+        let used = if learned.is_empty() { used } else { long };
+        by_ts.extend(learned.into_iter().filter_map(|r| Some((js::ts_of(r.get("ts_utc"))?, r))));
+        let merged = by_ts.into_values().collect();
+        let merged = if boost { self.boosted(&all, &used, merged) } else { merged };
+        (merged, used)
+    }
+
+    /// Nowcast: In den nächsten sechs Stunden des laufenden Tages zählt pvnode mindestens zu [`NOWCAST_SHARE`], die
+    /// übrigen Dienste teilen sich den Rest in ihrem Verhältnis. Viertelstunden ohne pvnode bleiben, wie sie sind.
+    fn boosted(&self, all: &Value, weights: &Value, merged: Vec<Value>) -> Vec<Value> {
+        let Some(base) = weights.as_object() else { return merged };
+        let of = |k: &str| base.get(k).map(|v| js::number(Some(v))).filter(|w| w.is_finite() && *w > 0.0);
+        let total: f64 = base.keys().filter_map(|k| of(k)).sum();
+        let own = of("pvnode").unwrap_or(0.0);
+        let others = total - own;
+        if others <= 0.0 || own >= NOWCAST_SHARE * total {
+            return merged;
+        }
+        let raised: Map<String, Value> = base
+            .keys()
+            .filter_map(|k| Some((k.clone(), of(k).filter(|_| k != "pvnode")? / others * (1.0 - NOWCAST_SHARE))))
+            .chain([("pvnode".to_string(), NOWCAST_SHARE)])
+            .map(|(k, w)| (k, js::jnum(w)))
+            .collect();
+        let now = self.env.now();
+        let zone = tz::process_tz();
+        let today = tz::local_date(now, &zone);
+        let ahead = |t: i64| t + 15 * 60_000 > now && t <= now + 6 * 3_600_000 && tz::local_date(t, &zone) == today;
+        let with_pvnode: std::collections::HashSet<i64> =
+            all["pvnode"].as_array().into_iter().flatten().filter_map(|r| js::ts_of(r.get("ts_utc"))).filter(|t| ahead(*t)).collect();
+        let again: std::collections::HashMap<i64, Value> = crate::ensemble::merge_forecasts(Some(all), Some(&Value::Object(raised)))
+            .into_iter()
+            .filter_map(|r| Some((js::ts_of(r.get("ts_utc"))?, r)))
+            .filter(|(t, _)| with_pvnode.contains(t))
+            .collect();
+        merged.into_iter().map(|r| js::ts_of(r.get("ts_utc")).and_then(|t| again.get(&t).cloned()).unwrap_or(r)).collect()
+    }
+
     async fn served(&self, raw: &[Value]) -> Vec<Value> {
         match self.fog.get() {
             Some(f) => f.evaluate(raw).await.apply(raw),
@@ -625,17 +751,20 @@ impl PvForecast {
         let pvnode = run_provider(&self.env, &self.p.pvnode, want("pvnode"), "pv_pvnode_error").await;
         let solcast = run_provider(&self.env, &self.p.solcast, want("solcast"), "pv_solcast_error").await;
         let pvlib = self.run_pvlib(&cfg, want("pvlib")).await;
-        self.merge_and_publish(&plan, Series { vrm, fsolar, ometeo, pvnode, solcast, pvlib }).await
+        self.merge_and_publish(&cfg, &plan, Series { vrm, fsolar, ometeo, pvnode, solcast, pvlib }).await
     }
 
     /// Mischt die Reihen der Dienste, speichert und veröffentlicht sie.
-    async fn merge_and_publish(&self, plan: &PvPlan, series: Series) -> Result<(), String> {
+    async fn merge_and_publish(&self, cfg: &Value, plan: &PvPlan, series: Series) -> Result<(), String> {
         let Series { vrm, fsolar, ometeo, pvnode, solcast, pvlib } = series;
+        let location = crate::weather_fetch::resolve_weather_location(cfg)
+            .map(|l| (js::number(l.get("lat")), js::number(l.get("lon"))))
+            .filter(|(a, b)| a.is_finite() && b.is_finite());
         let slots: Vec<(&str, Vec<Value>)> = vec![
             ("pvnode", resample(&pvnode)),
-            ("solcast", resample(&solcast)),
+            ("solcast", resample(&period_means(&solcast, location))),
             ("pvlib", resample(&pvlib)),
-            ("vrm", resample(&vrm)),
+            ("vrm", resample(&period_means(&vrm, location))),
             ("forecast_solar", resample(&fsolar)),
             ("open_meteo", resample(&ometeo)),
         ];
@@ -646,12 +775,16 @@ impl PvForecast {
             i.last_provider_slots = Some(by_slot.clone());
         }
         let present = slots.iter().filter(|(_, v)| !v.is_empty()).count();
+        self.inner().nowcast_boost = cfg.pointer("/forecast/pv/correction/nowcastBoostEnabled") == Some(&json!(true));
+        // Ab hier korrigiert; Schnappschüsse und `last_provider_slots` behalten die Reihen der Dienste.
+        let (corrected, long) = self.corrected(&by_slot).await;
+        let slots: Vec<(&str, Vec<Value>)> =
+            slots.iter().map(|(k, _)| (*k, corrected.get(*k).and_then(Value::as_array).cloned().unwrap_or_default())).collect();
 
         let mut weights: Option<Value> = None;
         let mut updated = false;
         if present >= 2 {
-            let (merged, w) =
-                merge_pv_forecasts_weighted(&Value::Object(by_slot.clone()), Some(self.store.as_ref()), Some(&self.env)).await;
+            let (merged, w) = self.merged(&corrected, long).await;
             weights = Some(w);
             if !merged.is_empty() {
                 let served = self.served(&merged).await;
@@ -714,6 +847,7 @@ impl PvForecast {
                 let location = input["lat"].as_f64().zip(input["lon"].as_f64());
                 let quarters = radiation::quarter_rows(&w, location, true);
                 self.radiation_gap.note(&self.env, "pvlib", quarters.gap);
+                add_pvlib_losses(&mut input, cfg);
                 if !quarters.rows.is_empty() {
                     input["weather"] = Value::Array(weather_to_input(&quarters.rows));
                 }
@@ -808,7 +942,16 @@ impl PvForecast {
             let served = normalize_provider_rows(data.as_ref());
             let raw = self.raw_where_damped(&served);
             let mut layers = by_slot;
+            // `merged_v0`: die Mischung ohne gelernte Korrektur, zum Vergleich.
+            if self.learning.get().is_some() && layers.values().filter(|v| v.as_array().is_some_and(|a| !a.is_empty())).count() >= 2 {
+                let (plain, _) =
+                    merge_pv_forecasts_weighted(&Value::Object(layers.clone()), Some(self.store.as_ref()), Some(&self.env)).await;
+                layers.insert(crate::forecast_snapshots::PLAIN_LAYER.into(), Value::Array(plain));
+            }
             layers.insert("merged".into(), Value::Array(served));
+            if let Some(v) = self.vintages.get() {
+                v.record(&layers).await;
+            }
             if !raw.is_empty() {
                 layers.insert(crate::forecast_snapshots::RAW_LAYER.into(), Value::Array(raw));
             }
@@ -891,7 +1034,7 @@ impl PvForecast {
         self.env.log("pv_forecast_after_weather", json!({ "pvlibCount": pvlib.len(), "openMeteoCount": ometeo.len() }));
         let series =
             Series { vrm: kept("vrm"), fsolar: kept("forecast_solar"), pvnode: kept("pvnode"), solcast: kept("solcast"), ometeo, pvlib };
-        self.merge_and_publish(plan, series).await?;
+        self.merge_and_publish(cfg, plan, series).await?;
         Ok(gap && !self.pv_gap())
     }
 
@@ -956,6 +1099,8 @@ impl PvForecast {
             .collect();
         if present < 2 {
             self.store.insert_pv_forecast_batch(&pvnode_rows).await?;
+            let (corrected, _) = self.corrected(&by_slot).await;
+            let slots = corrected.get("pvnode").and_then(Value::as_array).cloned().unwrap_or_default();
             let served = self.served(&slots).await;
             self.publish(Published::single("pvnode", 0.5, &slots), &served);
             {
@@ -967,8 +1112,8 @@ impl PvForecast {
             self.env.log("pvnode_refresh_single", json!({ "slots": slots.len() }));
             return Ok(());
         }
-        let (merged, weights) =
-            merge_pv_forecasts_weighted(&Value::Object(by_slot.clone()), Some(self.store.as_ref()), Some(&self.env)).await;
+        let (corrected, long) = self.corrected(&by_slot).await;
+        let (merged, weights) = self.merged(&corrected, long).await;
         if !merged.is_empty() {
             let served = self.served(&merged).await;
             self.store.insert_pv_forecast_batch(&combined_rows(&served)).await?;

@@ -3,6 +3,7 @@
 
 use crate::env::{Env, SharedState, lock};
 use crate::js;
+use crate::pv_learning::{Learned, PvLearning};
 use crate::pv_provider_setup::{PV_PROVIDERS, plan_pv_providers, provider_label};
 use async_trait::async_trait;
 use serde_json::{Map, Value, json};
@@ -115,15 +116,39 @@ fn ts_text(v: Option<&Value>) -> String {
     }
 }
 
+/// Je Dienst mit gezählten Ständen: Faktor (ab genug Tagen), genutztes Gewicht, Beginn.
+fn correction_rows(l: &Learned, usual: &Value) -> Vec<Value> {
+    PV_PROVIDERS
+        .iter()
+        .filter_map(|p| {
+            let since = l.since.get(*p)?;
+            let days = l.days.get(*p).copied().unwrap_or(0);
+            let weight = match &l.weights {
+                Some(w) => w.get(*p).cloned().unwrap_or_else(|| json!(0)),
+                None => usual.get(*p).cloned().unwrap_or(Value::Null),
+            };
+            let factor = l.factor.get(*p).filter(|_| days >= crate::pv_learning::BIAS_MIN_DAYS);
+            Some(json!({ "provider": p, "label": provider_label(p), "factor": factor, "days": days, "weight": weight, "since": since }))
+        })
+        .collect()
+}
+
 pub struct Inspector {
     env: Env,
     state: Option<SharedState>,
     store: Option<Arc<dyn InspectorStore>>,
     actuals: Option<Arc<dyn LoadActuals>>,
     plan: Option<PlanFn>,
+    learning: Option<Arc<PvLearning>>,
 }
 
 impl Inspector {
+    /// Mit lernender Korrektur nennt der PV-Teil je Dienst Faktor, Gewicht und Beginn (`correction`).
+    pub fn with_learning(mut self, learning: Arc<PvLearning>) -> Self {
+        self.learning = Some(learning);
+        self
+    }
+
     pub fn new(
         env: Env,
         state: Option<SharedState>,
@@ -132,7 +157,7 @@ impl Inspector {
         plan: Option<PlanFn>,
     ) -> Self {
         env.log("inspector_init", json!({ "hasStore": store.is_some(), "hasTelemetry": actuals.is_some() }));
-        Self { env, state, store, actuals, plan }
+        Self { env, state, store, actuals, plan, learning: None }
     }
 
     /// `{from, to}` (fehlend = `undefined`, in JSON weggelassen).
@@ -247,7 +272,11 @@ impl Inspector {
         let members = st["members"].clone();
         let n_members = members.as_array().map_or(0, Vec::len);
         let model_count = providers.as_object().map_or(0, Map::len);
-        json!({
+        let correction = match &self.learning {
+            Some(l) => Some(correction_rows(&l.current().await, &weights)),
+            None => None,
+        };
+        let mut out = json!({
             "window": window,
             "providers": providers,
             "ensembleWeights": weights,
@@ -260,7 +289,11 @@ impl Inspector {
             "oldestFetchedAt": fetched,
             "resolutionMinByProvider": res_by,
             "meta": { "rowCount": rows.len(), "modelCount": model_count, "ensembleMemberCount": n_members },
-        })
+        });
+        if let Some(c) = correction.filter(|c| !c.is_empty()) {
+            out["correction"] = Value::Array(c);
+        }
+        out
     }
 
     /// `getLoad({from, to})`: Lastprognose je Modell und gemessene Last.

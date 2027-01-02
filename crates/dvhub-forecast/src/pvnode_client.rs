@@ -72,7 +72,10 @@ pub fn build_strings(plants: &Value) -> Vec<Value> {
         .unwrap_or_default()
 }
 
-/// `extractValues(body)` → `[{ts_utc, power_w}]`.
+/// pvnode stempelt eine Viertelstunde mit ihrem Ende (an gespeicherten Antworten gemessen; die Doku sagt nichts dazu).
+const STAMP_TO_START_MS: i64 = 15 * 60 * 1000;
+
+/// `extractValues(body)` → `[{ts_utc, power_w}]`, `ts_utc` = Beginn der Viertelstunde.
 pub fn extract_values(body: &Value) -> Vec<Value> {
     let (arr, zone) = match body {
         Value::Array(a) => (Some(a), None),
@@ -94,7 +97,8 @@ pub fn extract_values(body: &Value) -> Vec<Value> {
             if !power.is_finite() {
                 return None;
             }
-            let iso = local_wall_clock_to_utc_iso(Some(&ts), zone)?;
+            let end = local_wall_clock_to_utc_iso(Some(&ts), zone)?;
+            let iso = js::iso(js::ts_of(Some(&json!(end)))? - STAMP_TO_START_MS);
             Some(json!({ "ts_utc": iso, "power_w": js::jnum(power) }))
         })
         .collect()

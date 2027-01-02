@@ -380,7 +380,6 @@ impl ForecastSolar {
 
     /// Alle Flächen nacheinander; beim ersten Fehler ist Schluss. `sent` zählt die abgeschickten Abrufe.
     async fn request_all(&self, urls: Vec<String>, zone: &str, sent: &mut usize) -> Result<Vec<Value>, Failed> {
-        let single = urls.len() == 1;
         let mut planes = Vec::new();
         for url in urls {
             *sent += 1;
@@ -388,9 +387,6 @@ impl ForecastSolar {
             if slots.is_empty() {
                 self.env.log("forecast_solar_error", json!({ "error": "empty_response" }));
                 return Err(Failed::Other);
-            }
-            if single {
-                return Ok(slots);
             }
             planes.push(slots);
         }
