@@ -13,7 +13,6 @@ import { fileURLToPath } from 'node:url';
 
 import { loadConfigFile } from '../config-model.js';
 import { createScheduleEvaluator } from '../schedule-eval.js';
-import { profilPfad } from './helpers/profil-stand.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
@@ -21,7 +20,7 @@ function setup(failAddress) {
   // Erst nach der Ausgangslage (Freigabe) scheitern lassen: fail.address setzt der Test.
   const rootDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dvhub-teilseq-'));
   fs.mkdirSync(path.join(rootDir, 'hersteller'), { recursive: true });
-  fs.copyFileSync(profilPfad('fronius'), path.join(rootDir, 'hersteller', 'fronius.json'));
+  fs.copyFileSync(path.join(__dirname, '..', 'hersteller', 'fronius.json'), path.join(rootDir, 'hersteller', 'fronius.json'));
   const configPath = path.join(rootDir, 'config.json');
   fs.writeFileSync(configPath, JSON.stringify({ manufacturer: 'fronius', victron: { host: '192.0.2.10' } }));
   const cfg = loadConfigFile(configPath).effectiveConfig;

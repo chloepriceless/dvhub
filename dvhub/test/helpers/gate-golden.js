@@ -12,9 +12,9 @@ import { fileURLToPath } from 'node:url';
 
 import { loadConfigFile } from '../../config-model.js';
 import { createScheduleEvaluator } from '../../schedule-eval.js';
-import { profilPfad } from './profil-stand.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
+const PROFILE_DIR = path.join(HERE, '..', '..', 'hersteller');
 
 export const FREEZE = process.env.GOLDEN_FREEZE === '1';
 // Feste Uhr für alle Netze: 18.11.2026 10:00 UTC. Date wird je Test über t.mock.timers gestellt.
@@ -39,7 +39,7 @@ export function loadProfileConfig(profile, persisted = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), `dvhub-gate-${profile}-`));
   try {
     fs.mkdirSync(path.join(root, 'hersteller'));
-    fs.copyFileSync(profilPfad(profile), path.join(root, 'hersteller', `${profile}.json`));
+    fs.copyFileSync(path.join(PROFILE_DIR, `${profile}.json`), path.join(root, 'hersteller', `${profile}.json`));
     fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify({ manufacturer: profile, ...persisted }));
     const loaded = loadConfigFile(path.join(root, 'config.json'));
     assert.equal(loaded.manufacturerProfileError, null, `Profil ${profile} lädt nicht`);

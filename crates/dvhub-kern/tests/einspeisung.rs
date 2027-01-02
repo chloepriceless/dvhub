@@ -714,3 +714,46 @@ async fn gescheitertes_erneuern_wird_nach_30_s_wiederholt() {
     assert_eq!(nach(&l, 11).await.len(), 3);
     assert_eq!(nach(&l, 60).await, vec![], "danach wieder alle 2 min");
 }
+
+/// Das ausgelieferte Fronius-Profil, wie es eine Box lädt; `alt`: so, wie 1.1.1 es liest (`x-`-Schlüssel sind Kommentare).
+async fn fronius_sperrfolge(alt: bool) -> Vec<String> {
+    fn ohne_x(v: &mut Value) {
+        if let Value::Object(m) = v {
+            m.retain(|k, _| !k.starts_with("x-"));
+            m.values_mut().for_each(ohne_x);
+        }
+    }
+    let name = if alt { "profil-alt" } else { "profil-neu" };
+    let dir = std::env::temp_dir().join(format!("dvhub-kern-{}-{name}", std::process::id()));
+    std::fs::create_dir_all(dir.join("hersteller")).expect("Ordner");
+    let text = include_str!("../../../dvhub/hersteller/fronius.json");
+    let mut profil: Value = serde_json::from_str(text).expect("Profil");
+    if alt {
+        ohne_x(&mut profil);
+    }
+    std::fs::write(dir.join("hersteller/fronius.json"), profil.to_string()).expect("Profil schreiben");
+    std::fs::write(dir.join("config.json"), r#"{"manufacturer":"fronius"}"#).expect("Config schreiben");
+    let geladen = dvhub_config::load::load_config_file(dir.join("config.json")).expect("laden");
+    assert_eq!(geladen.manufacturer_profile_error, None);
+    let mut cfg = geladen.effective_config;
+    // Adressen, die sonst der SunSpec-Scan liefert.
+    for (punkt, adresse) in [("storCtlMod", 40348), ("outWRte", 40355), ("inOutWRteRvrtTms", 40358)] {
+        if let Some(p) = cfg["controlWrite"].get_mut(punkt) {
+            p["address"] = json!(adresse);
+        }
+    }
+    let l = lauf(name, cfg).await;
+    for a in [40348, 40355, 40358] {
+        l.leser.set(a, &[0]);
+    }
+    dv(&l, false, false, Some("negative_price_protection")).await;
+    let _ = std::fs::remove_dir_all(&dir);
+    punkte(&l).into_iter().map(|p| p.0).collect()
+}
+
+/// Bleibt das neue Profil nach dem Rückweg liegen, schreibt 1.1.1 keine Ablaufzeit (die es nie erneuern würde).
+#[tokio::test]
+async fn neues_fronius_profil_sperrt_in_1_1_1_ohne_ablaufzeit() {
+    assert_eq!(fronius_sperrfolge(true).await, ["storCtlMod", "outWRte"]);
+    assert_eq!(fronius_sperrfolge(false).await, ["inOutWRteRvrtTms", "storCtlMod", "outWRte"]);
+}

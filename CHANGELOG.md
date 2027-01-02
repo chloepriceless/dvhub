@@ -13,8 +13,8 @@ verweist hierher.
 ### Bitte vor dem Update lesen
 - **GoodWe ET/EH/BT/BH: Die Akku-Steuerung ist jetzt ab Werk aus.** Wer sie nutzt, schaltet sie unter „GoodWe-Akkusteuerung“ wieder ein. Vorher
   die Anleitung lesen (docs/hersteller/goodwe-et.md): Auf manchen Firmwareständen bleibt die Anlage stehen, wenn DVhub nicht läuft.
-- **Zurück auf 1.1.1, Fronius:** vorher die Abregelung enden lassen. Sonst bleiben im Gerät 300 s statt Ihres eigenen Werts stehen (1.1.1 kennt das
-  Register nicht).
+- **Zurück auf 1.1.1, Fronius:** vorher die Abregelung enden lassen. Sonst bleiben im Gerät 300 s Ablaufzeit statt Ihres eigenen Werts stehen; eine
+  spätere Abregelung kann dann nach 5 min im Gerät enden. Das Geräteprofil darf liegen bleiben.
 - **Zurück auf 1.1.1, GoodWe:** Steht in der Konfigurationsdatei ein Block `goodwe`, vorher die GoodWe-Akkusteuerung ausschalten, warten, bis der Akku
   wieder selbst regelt, und den Block löschen. 1.1.1 kennt ihn nicht und speichert sonst keine Einstellungen mehr. 1.1.1 steuert GoodWe ohne Schalter.
 
