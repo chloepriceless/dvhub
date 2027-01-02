@@ -247,13 +247,17 @@ impl PvLearning {
           SELECT s.slot_utc, s.layer, s.power_w FROM forecast_snapshots s
           WHERE s.slot_utc >= $1::text::timestamptz AND s.fetched_at < s.slot_utc
             AND (s.layer <> ALL($2::text[]) OR s.fetched_at >= (SELECT at FROM pv_learning_basis WHERE key = 'weather'))
-            AND (s.layer <> 'pvlib' OR s.fetched_at >= (SELECT at FROM pv_learning_basis WHERE key = 'pvlib'))";
+            AND (s.layer <> 'pvlib' OR s.fetched_at >= (SELECT at FROM pv_learning_basis WHERE key = 'pvlib'))
+            AND (s.layer NOT IN ('pvnode', 'solcast', 'vrm', 'forecast_solar')
+                 OR s.fetched_at >= (SELECT at FROM pv_learning_basis WHERE key = 'services'))";
         let weather = format!("{{{}}}", WEATHER_MODELS.join(","));
         let first = "
           SELECT s.layer, MIN(s.slot_utc) AS since FROM forecast_snapshots s
           WHERE s.fetched_at < s.slot_utc
             AND (s.layer <> ALL($1::text[]) OR s.fetched_at >= (SELECT at FROM pv_learning_basis WHERE key = 'weather'))
             AND (s.layer <> 'pvlib' OR s.fetched_at >= (SELECT at FROM pv_learning_basis WHERE key = 'pvlib'))
+            AND (s.layer NOT IN ('pvnode', 'solcast', 'vrm', 'forecast_solar')
+                 OR s.fetched_at >= (SELECT at FROM pv_learning_basis WHERE key = 'services'))
           GROUP BY s.layer";
         let since: HashMap<String, String> = self
             .store

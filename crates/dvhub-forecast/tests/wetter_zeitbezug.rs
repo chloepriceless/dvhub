@@ -423,6 +423,23 @@ async fn gelernt_und_am_ertrag_nachgefuehrt() {
     assert_eq!((row["provider"].as_str(), row["days"].as_i64()), (Some("open_meteo"), Some(14)), "{insp}");
     assert!((row["factor"].as_f64().unwrap() - 0.8).abs() < 0.002, "{row}");
     assert_eq!((row["weight"].as_f64(), row["since"].as_str()), (Some(1.0), Some("2027-06-01")), "{row}");
+    // Auch die Stände der vier Dienste von vor ihrer Umstellung zählen nicht.
+    db.batch(
+        "INSERT INTO forecast_snapshots (forecast_date, target_date, slot_utc, layer, power_w, fetched_at)
+           SELECT forecast_date, target_date, slot_utc, l, power_w, fetched_at FROM forecast_snapshots,
+                  unnest(ARRAY['pvnode','solcast','vrm','forecast_solar']) l WHERE layer = 'open_meteo'",
+    )
+    .await
+    .unwrap();
+    for (basis, want) in [("2027-06-22", 1), ("2000-01-01", 5)] {
+        db.batch(&format!("UPDATE pv_learning_basis SET at = '{basis}' WHERE key = 'services'")).await.unwrap();
+        let rt = build(c.clone());
+        rt.store.ensure_schema(db.clone()).await.unwrap();
+        rt.pv.run_forecast().await.unwrap();
+        let insp = rt.inspector.get_pv_providers(None, None).await;
+        assert_eq!(insp["correction"].as_array().map(Vec::len), Some(want), "Basis {basis}: {insp}");
+    }
+    db.batch("DELETE FROM forecast_snapshots WHERE layer <> 'open_meteo'").await.unwrap();
     let mut off = c.clone();
     off["forecast"]["pv"]["correction"] = json!({ "biasEnabled": false });
     let plain = build(off);

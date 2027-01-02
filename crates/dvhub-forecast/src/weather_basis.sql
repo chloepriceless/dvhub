@@ -47,5 +47,7 @@ CREATE TABLE IF NOT EXISTS pv_learning_basis (key TEXT PRIMARY KEY, at TIMESTAMP
 INSERT INTO pv_learning_basis (key) VALUES ('weather') ON CONFLICT (key) DO NOTHING;
 -- Ab wann die pvlib-Schnappschüsse mit Systemverlust und Einfallswinkel gerechnet sind.
 INSERT INTO pv_learning_basis (key) VALUES ('pvlib') ON CONFLICT (key) DO NOTHING;
+-- Ab wann die Schnappschüsse von pvnode, Solcast, VRM und Forecast.Solar den richtigen Zeitbezug tragen.
+INSERT INTO pv_learning_basis (key) VALUES ('services') ON CONFLICT (key) DO NOTHING;
 -- Viertelstunden, in denen die Erzeugung begrenzt war: weder gelernt noch als Wetter gewertet.
 CREATE TABLE IF NOT EXISTS pv_curtailed_slots (slot_utc TIMESTAMPTZ PRIMARY KEY, reason TEXT NOT NULL);
