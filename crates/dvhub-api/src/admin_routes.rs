@@ -1077,6 +1077,7 @@ async fn token_revoke(req: Request, ctx: Ctx) -> Response {
     let headers = req.headers().clone();
     let old = ctx.config.effective().get("apiToken").and_then(Value::as_str).unwrap_or("").to_string();
     let old_fp = token_fingerprint(&old);
+    let actor = actor_context(&req);
     let saved = ctx
         .config
         .with_edit_lock(async {
@@ -1088,6 +1089,16 @@ async fn token_revoke(req: Request, ctx: Ctx) -> Response {
                         "ok": false,
                         "error": "access_would_lock_out",
                         "detail": "Nicht zurückgezogen: Ohne API-Token käme danach niemand mehr in die Oberfläche. Erst den Zugriffsschutz auf \u{201e}Offen\u{201c} stellen, oder das Token neu erzeugen.",
+                    }),
+                ));
+            }
+            if crate::config_routes::shuts_out_caller(&ctx, &actor, &headers, &ctx.config.effective(), true) {
+                return Err(json(
+                    StatusCode::CONFLICT,
+                    &json!({
+                        "ok": false,
+                        "error": "access_would_lock_out",
+                        "detail": "Nicht zurückgezogen: Dein Gerät liegt nicht in der Heimnetz-Liste und käme ohne API-Token nicht mehr in die Oberfläche. Erst die Liste anpassen.",
                     }),
                 ));
             }

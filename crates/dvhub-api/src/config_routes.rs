@@ -1006,7 +1006,7 @@ fn check_lock_out(ctx: &Ctx, headers: &http::HeaderMap, actor: &Value, config: &
     let next = Value::Object(config.clone());
     let detail = if lan_needs_token(&next) && !(cur_token.is_empty() && lan_needs_token(&ctx.config.effective())) {
         "Nichts gespeichert: Ohne API-Token käme danach niemand mehr in die Oberfläche. Erst unter System → Zugang \u{201e}Token neu erzeugen\u{201c}, dann den Zugriffsschutz umstellen. Soll das Token weg, stelle den Zugriffsschutz auf \u{201e}Offen\u{201c}."
-    } else if shuts_out_caller(ctx, actor, headers, &next) {
+    } else if shuts_out_caller(ctx, actor, headers, &next, !cur_token.is_empty()) {
         "Nichts gespeichert: Dein Gerät läge danach nicht mehr im Heimnetz, und ein API-Token gibt es nicht. Erst unter System → Zugang \u{201e}Token neu erzeugen\u{201c}."
     } else {
         return None;
@@ -1022,16 +1022,17 @@ fn check_lock_out(ctx: &Ctx, headers: &http::HeaderMap, actor: &Value, config: &
     ))
 }
 
-/// Schließen geänderte Heimnetz-Listen (`lanCidrs`, `trustedClientIps`) den Speichernden aus? Der Rechner selbst bleibt
-/// immer drin.
-fn shuts_out_caller(ctx: &Ctx, actor: &Value, headers: &http::HeaderMap, next: &Value) -> bool {
+/// Liegt der Aufrufer nach den Heimnetz-Listen (`lanCidrs`, `trustedClientIps`) von `next` draußen? Gefragt wird, wenn sich
+/// die Listen ändern oder das Token wegfällt (`token_goes`). Der Rechner selbst bleibt immer drin.
+pub(crate) fn shuts_out_caller(ctx: &Ctx, actor: &Value, headers: &http::HeaderMap, next: &Value, token_goes: bool) -> bool {
     let eff = ctx.config.effective();
     let list = |cfg: &Value, key: &str| -> Vec<String> {
         let a = cfg.pointer(&format!("/security/{key}")).and_then(Value::as_array);
         a.into_iter().flatten().filter_map(Value::as_str).filter(|v| !v.is_empty()).map(str::to_string).collect()
     };
     let (cidrs, trusted) = (list(next, "lanCidrs"), list(next, "trustedClientIps"));
-    if cidrs == list(&eff, "lanCidrs") && trusted == list(&eff, "trustedClientIps") {
+    let changed = cidrs != list(&eff, "lanCidrs") || trusted != list(&eff, "trustedClientIps");
+    if !(changed || token_goes && (!cidrs.is_empty() || !trusted.is_empty())) {
         return false;
     }
     let ip = derive_client_ip(actor["actor_ip"].as_str().unwrap_or(""), headers, &eff);

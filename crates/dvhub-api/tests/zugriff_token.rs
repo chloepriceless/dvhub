@@ -650,3 +650,28 @@ async fn speichern_behaelt_aufgehobene_eingrenzung() {
     let raw = ctx.config.current().raw_config.clone();
     assert!(raw["security"]["lanCidrs"].as_array().is_none_or(Vec::is_empty), "{}", raw["security"]);
 }
+
+/// Erst eingrenzen, dann das Token leeren oder zurückziehen: beides wird abgelehnt, solange das eigene Gerät außerhalb
+/// der Heimnetz-Liste liegt.
+#[tokio::test]
+async fn token_entfernen_bei_eingegrenztem_heimnetz_sperrt_nicht_aus() {
+    let auth = bearer();
+    let h = [("authorization", auth.as_str())];
+    for (liste, wert) in [("lanCidrs", "10.0.0.0/8"), ("trustedClientIps", "192.168.1.9")] {
+        let mut cfg = sec("open");
+        cfg["security"][liste] = json!([wert]);
+        let (_d, ctx, app) = setup(&format!("entfernen-{liste}"), cfg.clone());
+        let mut neu = cfg.clone();
+        neu["apiToken"] = json!("");
+        let (s, b) = call(&app, "POST", "/api/config", LAN, &h, json!({ "config": neu })).await;
+        assert_eq!((s, &b["error"]), (StatusCode::BAD_REQUEST, &json!("access_would_lock_out")), "{liste}: {b}");
+        let (s, b) = call(&app, "POST", "/api/admin/token/revoke", LAN, &h, json!({})).await;
+        assert_eq!((s, &b["error"]), (StatusCode::CONFLICT, &json!("access_would_lock_out")), "{liste}: {b}");
+        assert!(b["detail"].as_str().is_some_and(|d| d.contains("Heimnetz")), "{b}");
+        assert_eq!(ctx.config.current().raw_config["apiToken"], TOKEN);
+        // Vom Rechner selbst aus geht es.
+        // Der Neustart danach ist im Test nicht möglich; zurückgezogen ist das Token trotzdem.
+        call(&app, "POST", "/api/admin/token/revoke", BOX, &h, json!({})).await;
+        assert_eq!(ctx.config.current().raw_config["apiToken"], "", "{liste}");
+    }
+}
