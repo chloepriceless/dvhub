@@ -187,6 +187,8 @@ impl SolcastClient {
                     .await
                     .map_err(|e| e.message)?;
             }
+            let series: Vec<Value> = p.rows.iter().map(|r| json!({ "model": "solcast", "ts_utc": r["ts"] })).collect();
+            self.store.drop_finer_rows(&series).await.map_err(|e| e.message)?;
             Ok(p.rows)
         }
         .await;

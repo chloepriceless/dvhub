@@ -190,5 +190,10 @@
     "negativePriceProtection": {
       "enabled": true
     }
+  },
+
+  "x-ab-1.1.2": {
+    "_comment": "Nur DVhub ab 1.1.2 liest diesen Block: Zwangsladen erst nach 3 min erneuern (weniger Schreibbefehle). Ältere Versionen erneuern weiter jede Minute.",
+    "controlWrite": { "gridSetpointW": { "batteryLoop": { "renewEveryMs": 180000 } } }
   }
 }

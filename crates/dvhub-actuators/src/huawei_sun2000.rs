@@ -124,6 +124,12 @@ async fn restore_setting_mode(ctx: &PCtx) -> JsResult<()> {
     Ok(())
 }
 
+/// Dauer eines Zwangsladens/-entladens in Minuten (Vorgabe 5).
+fn forcible_minutes(opts: &Value) -> f64 {
+    let m = js_num(get(opts, "forcibleMinutes"));
+    crate::js::math_round(if m.is_nan() || m == 0.0 { 5.0 } else { m }).clamp(1.0, 1440.0)
+}
+
 /// Der Treiber (`huaweiSun2000Driver`).
 pub struct HuaweiSun2000;
 
@@ -135,7 +141,7 @@ impl DriverP for HuaweiSun2000 {
         NAME.into()
     }
     fn defaults(&self) -> Value {
-        serde_json::json!({"forcibleMinutes": 5, "renewEveryMs": 60000, "regulateEveryMs": 10000, "configWritesPerDay": 20})
+        serde_json::json!({"forcibleMinutes": 5, "renewEveryMs": 180000, "regulateEveryMs": 10000, "configWritesPerDay": 20})
     }
     fn self_native(&self) -> bool {
         true
@@ -175,6 +181,15 @@ impl DriverP for HuaweiSun2000 {
         Ok(ok())
     }
 
+    /// Erneuert wird erst 2 min vor Ablauf der Dauer (jeder Write über den SDongle zählt), und nie später – auch nicht mit einem
+    /// größeren `renewEveryMs` oder einer kürzeren `forcibleMinutes` im Profil. Bei sehr kurzer Dauer nach der halben Zeit.
+    fn renew_every_ms(&self, opts: &Value) -> f64 {
+        let min = forcible_minutes(opts);
+        let latest = (min * 60.0 - 120.0).max(min * 30.0) * 1000.0;
+        let set = js_num(get(opts, "renewEveryMs"));
+        if set > 0.0 { set.min(latest) } else { latest }
+    }
+
     async fn apply(&self, cmd: &Value, ctx: &PCtx, prev: &Value, renew: bool) -> JsResult<()> {
         let Some(order) = word_order(ctx).await? else { return Err(blocked("huawei_word_order_unknown")) };
         let want = huawei_command(cmd);
@@ -195,8 +210,7 @@ impl DriverP for HuaweiSun2000 {
             let spec = WriteSpec::new(want.power_point.unwrap_or_default(), want.power_reg.unwrap_or_default(), words.to_vec()).value(pw);
             ctx.write(spec).await?;
         }
-        let m = js_num(get(&ctx.opts, "forcibleMinutes"));
-        let minutes = crate::js::math_round(if m.is_nan() || m == 0.0 { 5.0 } else { m }).clamp(1.0, 1440.0);
+        let minutes = forcible_minutes(&ctx.opts);
         if cmd_changed || renew {
             let mut spec = WriteSpec::new("huaweiForcedPeriodMin", FORCED_PERIOD_MIN, vec![minutes as u16])
                 .value(minutes)

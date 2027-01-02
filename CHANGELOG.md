@@ -13,8 +13,8 @@ verweist hierher.
 ### Bitte vor dem Update lesen
 - **GoodWe ET/EH/BT/BH: Die Akku-Steuerung ist jetzt ab Werk aus.** Wer sie nutzt, schaltet sie unter „GoodWe-Akkusteuerung“ wieder ein. Vorher
   die Anleitung lesen (docs/hersteller/goodwe-et.md): Auf manchen Firmwareständen bleibt die Anlage stehen, wenn DVhub nicht läuft.
-- **Zurück auf 1.1.1, Fronius:** vorher die Abregelung enden lassen. Sonst bleiben im Gerät 300 s statt Ihres eigenen Werts stehen (1.1.1 kennt das
-  Register nicht).
+- **Zurück auf 1.1.1, Fronius:** vorher die Abregelung enden lassen. Sonst bleiben im Gerät 300 s Ablaufzeit statt Ihres eigenen Werts stehen; eine
+  spätere Abregelung kann dann nach 5 min im Gerät enden. Das Geräteprofil darf liegen bleiben.
 - **Zurück auf 1.1.1, GoodWe:** Steht in der Konfigurationsdatei ein Block `goodwe`, vorher die GoodWe-Akkusteuerung ausschalten, warten, bis der Akku
   wieder selbst regelt, und den Block löschen. 1.1.1 kennt ihn nicht und speichert sonst keine Einstellungen mehr. 1.1.1 steuert GoodWe ohne Schalter.
 
@@ -54,6 +54,12 @@ verweist hierher.
 - GoodWe: DVhub frischt Befehle alle 10 s auf und holt einen stehen gebliebenen Wechselrichter mit „Auto“ zurück. Vor dem Steuern liest DVhub
   den geräteeigenen Rückfall (47505) und steuert nicht, wenn das Gerät dann abschalten würde. Ist er während der Steuerung dreimal in Folge nicht
   lesbar, gibt DVhub den Akku zurück.
+- Zeigt ein Gerät einen geschriebenen Wert erst verzögert, liest DVhub noch dreimal nach, bevor es einen Fehler meldet.
+- Huawei: Das Zwangsladen wird nach 3 statt 1 Minute erneuert (weniger Schreibbefehle über den SDongle).
+- Deye: Ist die Fernsteuerung nicht verfügbar, sagt DVhub das und schreibt nichts.
+- Growatt SPH: Meldet das Gerät das VPP-Protokoll, steuert DVhub mit befristeten Befehlen statt mit Zeitfenstern (Beta, ungetestet).
+- Schreibprotokoll: Auffrischungen ohne Wertwechsel stehen als eine Zeile je 15 Minuten mit Anzahl darin. Der erste Befehl und jede Änderung
+  bleiben einzeln.
 
 ### EOS „Akku halten“
 - Der Puffer ist ab Werk kleiner: Beim Halten trägt der Akku nur noch 50 W der Last statt 300 W. Eigene Werte bleiben.
@@ -71,8 +77,24 @@ verweist hierher.
 - **Fehlende Einstrahlung zählt nicht mehr als Nacht.** DVhub behält die letzten Werte. Gibt es für eine Stunde keine, endet die Prognose dort
   und DVhub vermerkt es im Protokoll.
 - **Wetter über MQTT ergab mit pvlib fast keine PV.** DVhub leitet Direkt- und Streulicht jetzt aus der Gesamtstrahlung ab.
+- **Die Werte von pvnode lagen eine Viertelstunde zu spät.** pvnode stempelt eine Viertelstunde mit ihrem Ende.
+- Die Ortsnetz-Funktion rechnet mit derselben Tagesprognose wie Planung und Anzeige.
+- **Forecast.Solar mit nur einer Dachfläche** ergibt jetzt richtige Viertelstunden; vorher standen Augenblickswerte als Mittel da.
+- **pvlib rechnet Verluste ein** (System ab Werk 14 %, schräger Lichteinfall, auf Wunsch eine AC-Grenze) und sagt deshalb weniger voraus.
+- Neuer Schalter „pvnode am laufenden Tag bevorzugen“ (ab Werk aus).
+- Stehen an Dachflächen noch alte, abweichende Neigungs- oder Richtungsangaben, sagt die Oberfläche das und bietet an, sie
+  zu entfernen. Gerechnet wurde nie mit ihnen.
+- **Vergangene Prognosewerte bleiben stehen.** Bisher überschrieb jeder Abruf auch abgelaufene Viertelstunden, die
+  Nowcast-Güte von pvnode sah dadurch zu gut aus. DVhub hebt außerdem die Stände je Vorlauf auf.
 - Das gespeicherte Wetter wird beim ersten Start einmal umgestellt, es geht nichts verloren. Gelernte Werte der Abregelung rechnet DVhub danach
   von selbst neu.
+- **Liefert ein Prognose-Anbieter nur noch Stundenwerte**, bleiben keine alten Viertelstunden mehr dazwischen stehen.
+- Neu: Im Prognose-Inspektor zeigt „Prognose-Korrektur“ je Dienst den gelernten Faktor, sein Gewicht und seit wann gelernt wird.
+- **Die PV-Prognose lernt jetzt von deiner Anlage.** Je Dienst gleicht DVhub dauerhafte Abweichungen aus und gewichtet die
+  Mischung nach den letzten 28 Tagen. Abgeregelte Zeiten zählen nicht mit.
+- **Solcast und VRM lagen in der Mischung 8 bis 22 Minuten zu spät.** Ihre Halbstunden- und Stundenwerte gelten jetzt für ihren Zeitraum.
+- **Kommt am laufenden Tag weniger an als vorhergesagt**, kürzt DVhub die nächsten Stunden; die Kürzung klingt über 2 h ab. Liegt
+  Schnee, bleibt sie und gilt auch am nächsten Tag.
 
 ## [1.1.1] - 2026-12-30
 

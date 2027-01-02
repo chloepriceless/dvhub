@@ -2519,3 +2519,31 @@ async fn dauervorgabe_haelt_den_boden() {
         assert_eq!(w.last().map(|x| (x.1, x.2.as_str())), Some((0.0, "manual_override_soc_floor")), "{name}: {w:?}");
     }
 }
+
+/// Auffrischungen ohne Wertwechsel: höchstens eine Zeile je 15 min; der erste Write und jede Änderung bleiben einzeln, die
+/// Anzahl geht nicht verloren.
+#[tokio::test]
+async fn auffrischungen_stehen_gebuendelt_im_schreibprotokoll() {
+    let l = lauf("buendel", grund_cfg()).await;
+    let spur = Arc::new(EreignisSpur(Default::default()));
+    l.kern.ctx.ports.telemetry_sink.install(spur.clone());
+    let mut writes = 0;
+    for _ in 0..=240 {
+        l.kern.evaluate_schedule().await;
+        writes += l.spur.take().len();
+        l.clock.advance(30_000);
+    }
+    let evs = spur.0.lock().expect("spur");
+    let zeilen: Vec<_> = evs.iter().filter(|e| e.event_type == "control_write" && e.target.as_deref() == Some("gridSetpointW")).collect();
+    assert!(writes > 200, "{writes}");
+    assert!(zeilen.len() <= 14, "{} Zeilen für {writes} Writes", zeilen.len());
+    assert_eq!(zeilen.first().expect("erste").value_num, Some(-50.0));
+    assert!(zeilen.first().expect("erste").meta.get("count").is_none());
+    // Die Auffrischungen des ersten Werts stehen vor der Änderung, die Änderung steht einzeln.
+    let i = zeilen.iter().position(|e| e.value_num == Some(0.0)).expect("Änderung");
+    assert!(zeilen[i].meta.get("count").is_none(), "{}", zeilen[i].meta);
+    assert!(i == 2 && zeilen[1].meta.get("count").is_some());
+    let summe: usize = zeilen.iter().map(|e| e.meta.get("count").and_then(Value::as_u64).unwrap_or(1) as usize).sum();
+    // Noch offen ist höchstens der laufende Zeitraum.
+    assert!(summe <= writes && writes - summe <= 30, "{summe} von {writes}");
+}

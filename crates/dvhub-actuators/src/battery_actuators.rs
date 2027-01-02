@@ -293,6 +293,16 @@ pub struct RegIo {
 }
 
 impl RegIo {
+    /// Rücklesen nach einem Write, mit Nachfrist ([`crate::battery_core::readback`]).
+    pub(crate) async fn read_back(&self, address: u32, words: &[u16]) -> JsResult<Vec<u16>> {
+        crate::battery_core::readback(
+            || self.read(3, address, words.len() as u32),
+            |back| !back.iter().zip(words).any(|(b, w)| b != w),
+            || !self.is_restoring() && self.deps.has(Dep::IsHalted) && self.deps.is_halted().ok() == Some(Value::Bool(true)),
+        )
+        .await
+    }
+
     /// Aktuelle Konfiguration (live, nicht der Schnappschuss des Schritts) – für Schalter, die vor jedem Write gelten.
     pub fn cfg(&self) -> dvhub_core::SharedConfig {
         self.deps.get_cfg()
@@ -357,8 +367,9 @@ impl RegIo {
     pub async fn write_checked(&self, point: &str, address: u32, words: &[u16], value: f64, what: &str) -> JsResult<Vec<u16>> {
         self.submit(point, value, address, words, true).await?;
         self.note_applied();
-        let back = self.read(3, address, words.len() as u32).await?;
-        if back.iter().zip(words).any(|(b, w)| b != w) {
+        let same = |back: &[u16]| !back.iter().zip(words).any(|(b, w)| b != w);
+        let back = self.read_back(address, words).await?;
+        if !same(&back) {
             self.note_not_applied();
             return Err(readback_mismatch(self.name, what, &words_json(words), &words_json(&back)));
         }
@@ -1267,10 +1278,12 @@ impl RegulatedActuator {
             self.watch_locked().await;
             return undef();
         }
-        let refresh = self.vendor.watchdog().is_some_and(|w| {
+        // Ein Lebenszeichen darf nicht am längeren Regeltakt hängen (sonst läuft die Frist im Gerät ab).
+        let ka_ms = self.vendor.watchdog().map_or_else(|| js_num(get(&o, "keepaliveMs")), |w| w.refresh_ms);
+        let refresh = ka_ms > 0.0 && {
             let s = self.s();
-            s.owned && s.last_write_mono.is_some_and(|l| m - l >= w.refresh_ms)
-        });
+            s.owned && s.last_write_mono.is_some_and(|l| m - l >= ka_ms)
+        };
         if refresh || self.s().last_step_mono.is_none_or(|l| m - l >= js_num(get(&o, "regulateEveryMs")) - 250.0) {
             self.step("tick").await;
         }

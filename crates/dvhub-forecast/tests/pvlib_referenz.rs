@@ -93,7 +93,7 @@ mod lauf {
             })
             .collect();
         let cfg = serde_json::json!({ "forecast": { "location": { "latitude": 48.15, "longitude": 9.48 },
-            "pv": { "model": "pvlib", "totalKwp": 10.0, "configLevel": "standard", "tiltDeg": 35, "azimuthDeg": 180 } } });
+            "pv": { "model": "pvlib", "totalKwp": 10.0, "configLevel": "standard", "tiltDeg": 35, "azimuthDeg": 180, "systemLossPct": 0 } } });
         // 21.06.2026 05:00 UTC: heute (Berlin) = 21.06.
         let env = Env::fixed(cfg, 1_782_018_000_000);
         let state = Arc::new(Mutex::new(dvhub_forecast::env::initial_forecast_state(1024)));

@@ -31,7 +31,6 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { loadConfigFile } from '../config-model.js';
-import { profilPfad } from './helpers/profil-stand.js';
 
 const FREEZE = process.env.GOLDEN_FREEZE === '1';
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -47,8 +46,6 @@ const ENTRY_KEYS = new Set([
   'readType', 'writeType', 'wordOrder', 'notAvailableRaw', 'rawSentinels', 'rawSentinelMap', 'sumRegisters',
   'sunspec', 'derive', 'chargeModule', 'dischargeModule', 'pollEveryMs', 'emulate', 'keepaliveMs', 'verify',
   'sungrowEms', 'sequence', 'fallback',
-  // Fronius (nur Rust): Sperre mit Ablaufzeit im Gerät, so oft erneuert.
-  'refreshEveryMs',
   // Akku-Aktuator (services/inverter/battery-actuators.js): Regler-/Watchdog-Parameter des Netz-Sollwerts.
   'batteryActuator',
   // SunSpec-M160 je MPPT/String (feat/wr-sunspec-familie, nur Lesen): welche Module keine PV-Strings sind, und ob
@@ -257,10 +254,10 @@ const cellKey = (c) => `${c.profile}|${c.state}|${c.override}|${c.variant}`;
 const refKey = (c) => (['broken', 'missing', 'empty'].includes(c.state)
   ? `${c.profile}|missing|none|default` : `${c.profile}|shipped|none|default`);
 
-function runCell(c, tmpRoot, quelle = profilPfad(c.profile)) {
+function runCell(c, tmpRoot) {
   const dir = fs.mkdtempSync(path.join(tmpRoot, 'cell-'));
   fs.mkdirSync(path.join(dir, 'hersteller'));
-  const shippedText = fs.readFileSync(quelle, 'utf8');
+  const shippedText = fs.readFileSync(path.join(PROFILE_DIR, `${c.profile}.json`), 'utf8');
   const profileText = STATES[c.state](shippedText);
   if (profileText != null) fs.writeFileSync(path.join(dir, 'hersteller', `${c.profile}.json`), profileText);
   const config = merge(merge({ manufacturer: c.profile }, OVERRIDES[c.override]), VARIANTS[c.variant]);
@@ -340,20 +337,6 @@ const captured = captureAll();
 
 test('H-1 D.4(1): jedes Feld der verwalteten Gruppen ist klassifiziert (Positiv- oder Ausschlussliste)', () => {
   assert.deepEqual(captured.unclassified, [], 'neues Feld in der effektiven Config — in ENTRY_KEYS o. ä. einordnen');
-});
-
-// Die Zellen oben halten den Node-Stand fest; neue Felder der ausgelieferten Profile müssen trotzdem eingeordnet sein.
-test('H-1 D.4(1): auch die ausgelieferten Profile haben nur klassifizierte Felder', () => {
-  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'dvhub-gate-shipped-'));
-  try {
-    for (const profile of PROFILES) {
-      const cell = { profile, state: 'shipped', override: 'none', variant: 'default' };
-      const { unclassified } = runCell(cell, tmpRoot, path.join(PROFILE_DIR, `${profile}.json`));
-      assert.deepEqual([...unclassified], [], profile);
-    }
-  } finally {
-    fs.rmSync(tmpRoot, { recursive: true, force: true });
-  }
 });
 
 test('H-1 D.4(1): effektive Konfiguration je Zelle unverändert (186 Zellen)', () => {

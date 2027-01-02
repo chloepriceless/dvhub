@@ -1208,8 +1208,16 @@
     var text = meta && meta.nebel && meta.nebel.hinweis;
     return typeof text === 'string' && text ? text : null;
   }
+  // Tageskorrektur: nur wenn gerade gekürzt wird (meta.pvCorrection).
+  function pvCorrectionHint(meta) {
+    var c = meta && meta.pvCorrection;
+    if (!c || c.stage === 'none') return null;
+    var f = Math.min(typeof c.factor === 'number' ? c.factor : 1, typeof c.carryFactor === 'number' ? c.carryFactor : 1);
+    if (!(f < 0.995)) return null;
+    return (c.stage === 'carry' ? 'Schnee: PV-Prognose auf ' : 'Weniger PV als erwartet: Prognose auf ') + Math.round(f * 100) + ' % gekürzt';
+  }
   window.DVhubLeitstand = Object.assign(window.DVhubLeitstand || {}, {
-    nebelHint: nebelHint, loadForecastHint: loadForecastHint, eosPlanSeries: eosPlanSeries, eosPlanTicks: eosPlanTicks,
+    pvCorrectionHint: pvCorrectionHint, nebelHint: nebelHint, loadForecastHint: loadForecastHint, eosPlanSeries: eosPlanSeries, eosPlanTicks: eosPlanTicks,
     energyBalanceSummary: energyBalanceSummary, energyBalanceView: energyBalanceView, restKwhFrom: restKwhFrom, seriesCoversToday: seriesCoversToday, seriesCoversUntil: seriesCoversUntil, berlinMidnightAfter: berlinMidnightAfter,
   });
 
@@ -1337,6 +1345,15 @@
         nebelEl.textContent = nebel;
         nebelEl.style.color = _dimColor;
         detailEl.appendChild(nebelEl);
+      }
+      var correction = pvCorrectionHint(forecastData.meta);
+      if (correction) {
+        var correctionEl = document.createElement('div');
+        correctionEl.className = 'leitstand-forecast-detail';
+        correctionEl.id = 'pv-correction-hint';
+        correctionEl.textContent = correction;
+        correctionEl.style.color = _dimColor;
+        detailEl.appendChild(correctionEl);
       }
     }
 

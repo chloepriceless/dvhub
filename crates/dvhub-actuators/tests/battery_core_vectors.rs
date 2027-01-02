@@ -25,8 +25,13 @@ fn driver_for(v: &Vector, tape: &SharedTape) -> Result<(Option<String>, Driver),
     }
     let dn = drv.get("name").and_then(Value::as_str).unwrap_or_default();
     let d = dvhub_actuators::registry_actuators::prepare_apply_driver(dn).ok_or_else(|| format!("kein Rust-Treiber {dn}"))?;
-    if !same(&d.defaults(), &drv["defaults"]) {
-        return Err(format!("Treiber-Standard {dn} weicht ab: {:?}", diff(&d.defaults(), &drv["defaults"])));
+    let mut node = drv["defaults"].clone();
+    // Rust-Abweichung: Huawei erneuert erst nach 3 statt 1 min (weniger Writes über den SDongle).
+    if dn == "huawei-sun2000" {
+        node["renewEveryMs"] = 180_000.into();
+    }
+    if !same(&d.defaults(), &node) {
+        return Err(format!("Treiber-Standard {dn} weicht ab: {:?}", diff(&d.defaults(), &node)));
     }
     if d.self_native() != (drv.get("selfNative") == Some(&Value::Bool(true))) {
         return Err(format!("selfNative {dn} weicht ab"));
@@ -89,6 +94,7 @@ async fn play(i: usize, v: &Vector) -> Result<(), String> {
 }
 
 fn run(filter: impl Fn(usize, &Vector) -> bool) -> (usize, Vec<String>) {
+    dvhub_actuators::battery_core::node_parity();
     let vs = load(MODUL).expect("Vektoren");
     assert_eq!(vs.len(), 48, "48 battery-core-Sitzungen");
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().expect("rt");

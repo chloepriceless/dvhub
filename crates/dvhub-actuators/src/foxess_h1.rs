@@ -101,7 +101,7 @@ async fn write_single(io: &RegIo, point: &str, address: u32, w: u16) -> JsResult
     guard(io)?;
     io.submit(point, f64::from(w), address, &[w], false).await?;
     io.note_applied();
-    let back = io.read(3, address, 1).await?;
+    let back = io.read_back(address, &[w]).await?;
     if back[0] != w {
         io.note_not_applied();
         return Err(readback_mismatch("foxess-h1", &address.to_string(), &json!([w]), &json!([back[0]])));

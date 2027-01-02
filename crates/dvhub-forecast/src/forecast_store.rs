@@ -99,6 +99,36 @@ impl ForecastStore {
         pool.batch(SCHEMA_SQL).await
     }
 
+    /// Tabelle der Prognosestände mit Vorlauf ([`crate::pv_vintages`], nur 1.1).
+    pub async fn ensure_vintage_schema(&self) -> DbResult<()> {
+        self.pool()?.batch(include_str!("pv_vintages.sql")).await
+    }
+
+    /// Je Spalte bleibt der letzte Stand stehen, der dafür in Frage kam: Fehlt sie im neuen, gilt die alte weiter.
+    pub async fn upsert_vintages(&self, rows: &[Value]) -> DbResult<()> {
+        let columns = crate::pv_vintages::COLUMNS;
+        let width = columns.len() + 2;
+        let keep: Vec<String> = columns.iter().map(|c| format!("{c} = COALESCE(EXCLUDED.{c}, pv_forecast_vintages.{c})")).collect();
+        for chunk in rows.chunks(2000) {
+            let params: Vec<Value> = chunk
+                .iter()
+                .flat_map(|r| ["layer", "slot_utc"].iter().chain(columns.iter()).map(|k| r.get(*k).cloned().unwrap_or(Value::Null)))
+                .collect();
+            let sql = format!(
+                "INSERT INTO pv_forecast_vintages (layer, slot_utc, {}) VALUES {} ON CONFLICT (layer, slot_utc) DO UPDATE SET {}",
+                columns.join(", "),
+                values_groups(chunk.len(), width),
+                keep.join(", ")
+            );
+            self.q(&sql, &params).await?;
+        }
+        Ok(())
+    }
+
+    pub async fn prune_vintages(&self, before: &str) -> DbResult<()> {
+        self.q("DELETE FROM pv_forecast_vintages WHERE slot_utc < $1", &[json!(before)]).await.map(|_| ())
+    }
+
     /// Gespeichertes Wetter auf den heutigen Zeitbezug umstellen (einmalig, nur 1.1). Muss vor dem ersten Schreiben laufen.
     pub async fn ensure_weather_basis(&self) -> DbResult<()> {
         self.require_weather_basis();
@@ -241,10 +271,50 @@ impl ForecastStore {
       ON CONFLICT (model, ts_utc) DO UPDATE SET
         power_w = EXCLUDED.power_w, confidence = EXCLUDED.confidence,
         meta_json = EXCLUDED.meta_json, fetched_at = NOW()
+      -- Eine vergangene Viertelstunde behält, was vorher gesagt war (nicht die nachträgliche Schätzung des Dienstes).
+      WHERE pv_forecasts.ts_utc > NOW() - INTERVAL '15 minutes'
     ",
             values_groups(rows.len(), 5)
         );
-        self.q(&sql, &params).await.map(Some)
+        let done = self.q(&sql, &params).await?;
+        self.drop_finer_rows(rows).await?;
+        Ok(Some(done))
+    }
+
+    /// Liefert ein Anbieter jetzt ein gröberes Raster (Stunden statt Viertelstunden), bleiben sonst die alten Zwischenwerte
+    /// stehen und mischen sich mit den neuen. Gelöscht wird nur zwischen den Zeilen einer Reihe, deren kleinster Abstand über
+    /// einer Viertelstunde liegt; die Mischung (`combined`) ist immer viertelstündlich und schreibt auch Teilmengen.
+    pub async fn drop_finer_rows(&self, rows: &[Value]) -> DbResult<()> {
+        let mut by_model: std::collections::BTreeMap<String, Vec<i64>> = std::collections::BTreeMap::new();
+        for r in rows {
+            if let Some((model, t)) = r.get("model").and_then(Value::as_str).zip(js::ts_of(r.get("ts_utc"))) {
+                by_model.entry(model.to_string()).or_default().push(t);
+            }
+        }
+        let (mut groups, mut params) = (Vec::new(), Vec::new());
+        for (model, mut times) in by_model {
+            times.sort_unstable();
+            times.dedup();
+            let Some(step) = times.windows(2).map(|w| w[1] - w[0]).min() else { continue };
+            if model == "combined" || step <= 900_000 {
+                continue;
+            }
+            let step = step.min(3_600_000);
+            for (i, t) in times.iter().enumerate() {
+                let end = times.get(i + 1).copied().unwrap_or(t + step).min(t + step);
+                let n = params.len();
+                groups.push(format!("(${}::text, ${}::text::timestamptz, ${}::text::timestamptz)", n + 1, n + 2, n + 3));
+                params.extend([json!(model), json!(js::iso(*t)), json!(js::iso(end))]);
+            }
+        }
+        if groups.is_empty() {
+            return Ok(());
+        }
+        let sql = format!(
+            "DELETE FROM pv_forecasts p USING (VALUES {}) v(model, a, b) WHERE p.model = v.model AND p.ts_utc > v.a AND p.ts_utc < v.b",
+            groups.join(", ")
+        );
+        self.q(&sql, &params).await.map(|_| ())
     }
 
     /// `insertLoadForecast(row)`.
