@@ -459,6 +459,19 @@ impl Kern {
             },
             Err(e) => return Err(SeqError::msg(e)),
         };
+        // Nachfrist: Manche Geräte zeigen den Wert erst kurz danach; ein Not-Halt beendet das Warten.
+        let mut regs = regs;
+        for ms in [200u64, 400, 900] {
+            if (words_match(&regs, words) && regs.len() >= words.len()) || self.ctx.gate.is_halted() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
+            if let Some(req) = seq_read_req(pconf, words.len() as u16)
+                && let Ok(r) = reader.read(req).await
+            {
+                regs = r;
+            }
+        }
         if words_match(&regs, words) && regs.len() >= words.len() {
             return Ok(());
         }

@@ -93,6 +93,8 @@ pub struct Leser {
     pub regs: Mutex<HashMap<u16, Vec<u16>>>,
     pub fail: Mutex<HashMap<u16, String>>,
     pub reads: Mutex<Vec<ReadReq>>,
+    /// Träges Gerät: so oft noch dieser alte Wert je Adresse.
+    pub alt: Mutex<HashMap<u16, (usize, Vec<u16>)>>,
 }
 
 #[async_trait]
@@ -101,6 +103,12 @@ impl RegisterReader for Leser {
         self.reads.lock().expect("Sperre").push(req.clone());
         if let Some(e) = self.fail.lock().expect("Sperre").get(&req.address) {
             return Err(e.clone());
+        }
+        if let Some((n, w)) = self.alt.lock().expect("Sperre").get_mut(&req.address)
+            && *n > 0
+        {
+            *n -= 1;
+            return Ok(w.clone());
         }
         self.regs.lock().expect("Sperre").get(&req.address).cloned().ok_or_else(|| "timeout".into())
     }

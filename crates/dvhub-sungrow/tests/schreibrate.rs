@@ -392,3 +392,31 @@ async fn bezugs_sollwert_kleiner_anstieg_entladen_sofort() {
     let netz = 7250.0 + akku_w(&r);
     assert!(netz <= 5000.0 + 100.0, "Bezug {netz} W über dem Deckel, Writes {w:?}");
 }
+
+/// Zeigt der Wechselrichter den neuen Modus erst kurz danach, ist der Befehl gelungen (Nachfrist beim Rücklesen).
+#[tokio::test]
+async fn ruecklesen_wartet_auf_ein_traeges_geraet() {
+    let bus: std::sync::Arc<std::sync::OnceLock<Bus>> = Default::default();
+    let spaet = bus.clone();
+    let state = json!({
+        "victron": { "errors": {}, "soc": 50, "fieldUpdatedAt": { "batteryPowerW": T0, "pvPowerW": T0, "selfConsumptionW": T0 },
+                     "device": sungrow_device(json!({ "bdcRatedW": 10000 })), "batteryPowerW": 0, "pvPowerW": 0,
+                     "selfConsumptionW": 2000 },
+        "meter": { "ok": true, "updatedAt": T0, "grid_total_w": 2000 }, "ctrl": {},
+    });
+    let r = build_with(cfg(5000.0), state, None, sungrow_image(), false, move |d| {
+        let spaet = spaet.clone();
+        d.sleep = std::sync::Arc::new(move |ms| {
+            if ms == 200
+                && let Some(b) = spaet.get()
+            {
+                b.with(MASTER_HOST, |g| g.image.holding.insert(MODE, 2));
+            }
+            Box::pin(async {})
+        });
+    });
+    let _ = bus.set(r.bus.clone());
+    r.bus.with(MASTER_HOST, |g| g.ignore_write_at = Some(MODE));
+    let a = r.ems.apply_setpoint(-3000.0, "eos", false, false, false).await;
+    assert_eq!(a["ok"], true, "{a}");
+}

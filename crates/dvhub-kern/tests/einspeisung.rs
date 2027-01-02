@@ -714,3 +714,16 @@ async fn gescheitertes_erneuern_wird_nach_30_s_wiederholt() {
     assert_eq!(nach(&l, 11).await.len(), 3);
     assert_eq!(nach(&l, 60).await, vec![], "danach wieder alle 2 min");
 }
+
+/// Zeigt das Gerät den Sperrwert erst beim dritten Lesen, ist die Sperre trotzdem gelungen.
+#[tokio::test]
+async fn sperre_wartet_auf_ein_traeges_geraet() {
+    let mut cfg = seq_cfg();
+    cfg["controlWrite"]["wMaxLimEna"]["verify"] = json!(true);
+    let l = lauf("traege", cfg).await;
+    l.leser.set(40242, &[8000]);
+    l.leser.set(40246, &[1]);
+    l.leser.alt.lock().expect("Sperre").insert(40246, (2, vec![0]));
+    let c = dv(&l, false, false, Some("negative_price_protection")).await;
+    assert_eq!(c["dvControl"]["feedExcessDcPv"]["ok"], true, "{c}");
+}

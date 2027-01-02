@@ -67,6 +67,9 @@ pub struct State {
     pub fail_reads: Vec<(u32, usize, usize)>,
     /// Gerade sichtbare Systemhinweise (Kennungen).
     pub warnings: std::collections::BTreeSet<String>,
+    /// Träges Gerät: So viele Lesungen zeigen nach einem Write noch den alten Wert (je Register).
+    pub lag: usize,
+    stale: std::collections::BTreeMap<u32, (u16, usize)>,
     /// `(Adresse, übersprungene Lesungen, Schalter)`: beim passenden Lesen geht `foxess.<Schalter>` aus.
     pub switch_off: Option<(u32, usize, String)>,
     /// Vom Poller veröffentlichte Messwerte statt der wahren (`None` = Messung ohne Verzug).
@@ -126,6 +129,8 @@ impl Sim {
                 grid_guard: Default::default(),
                 fail_reads: Vec::new(),
                 warnings: Default::default(),
+                lag: 0,
+                stale: Default::default(),
                 switch_off: None,
                 measured: None,
                 no_battery: false,
@@ -296,11 +301,16 @@ impl CoreDeps for Sim {
         if st.write_only.iter().any(|r| (a..a + n).any(|x| r.contains(&x))) {
             return Err(ex(2));
         }
+        let st = &mut *st;
         let img = if fc == 4 { &st.img.input } else { &st.img.holding };
         let mut out = Vec::new();
         for i in 0..n {
-            match img.get(&(a + i)) {
-                Some(w) => out.push(Value::from(*w)),
+            let stale = st.stale.get_mut(&(a + i)).filter(|s| fc != 4 && s.1 > 0).map(|s| {
+                s.1 -= 1;
+                s.0
+            });
+            match stale.or_else(|| img.get(&(a + i)).copied()) {
+                Some(w) => out.push(Value::from(w)),
                 None => return Err(ex(2)),
             }
         }
@@ -344,8 +354,14 @@ impl CoreDeps for Sim {
             if !(0..words.len() as u32).all(|i| st.img.holding.contains_key(&(address + i))) {
                 return Err(ex(2));
             }
+            let lag = st.lag;
             for (i, v) in words.iter().enumerate() {
-                st.img.holding.insert(address + i as u32, *v);
+                let old = st.img.holding.insert(address + i as u32, *v);
+                if lag > 0
+                    && let Some(old) = old.filter(|o| o != v)
+                {
+                    st.stale.insert(address + i as u32, (old, lag));
+                }
             }
             uncertain = st.uncertain.as_ref().is_some_and(|u| u(&w));
         }

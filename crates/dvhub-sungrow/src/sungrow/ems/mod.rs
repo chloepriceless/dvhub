@@ -1577,9 +1577,19 @@ impl Run<'_> {
             }
         }
         self.st.dev = None;
-        let back = self.read_device(conf).await?;
+        let mut back = self.read_device(conf).await?;
         let rt = (self.now() - write_started) as f64;
         self.update_response_ms(rt);
+        // Nachfrist: Ein träges Gerät zeigt den Befehl erst kurz danach.
+        for ms in [200u64, 400, 900] {
+            // Ein Not-Halt wartet nicht; `write_guard` aus = Abgleich mit den Node-Aufzeichnungen.
+            if !self.e.deps.write_guard || self.paused() || ems_matches(Some(&back), d, 10.0, w.mode_value, self.is_slave()) {
+                break;
+            }
+            (self.e.deps.sleep)(ms).await;
+            self.st.dev = None;
+            back = self.read_device(conf).await?;
+        }
         if !ems_matches(Some(&back), d, 10.0, w.mode_value, self.is_slave()) {
             return Err(EmsErr::new(
                 "readback_mismatch",
