@@ -67,6 +67,8 @@ pub struct State {
     pub fail_reads: Vec<(u32, usize, usize)>,
     /// Das Gerät schweigt bei Lesungen dieser Register (Zeitüberschreitung statt Modbus-Ausnahme).
     pub silent: Vec<u32>,
+    /// Aussetzer: So oft bleibt eine Lesung dieses Registers unbeantwortet.
+    pub deaf: Vec<(u32, usize)>,
     /// Gerade sichtbare Systemhinweise (Kennungen).
     pub warnings: std::collections::BTreeSet<String>,
     /// Träges Gerät: So viele Lesungen zeigen nach einem Write noch den alten Wert (je Register).
@@ -131,6 +133,7 @@ impl Sim {
                 grid_guard: Default::default(),
                 fail_reads: Vec::new(),
                 silent: Vec::new(),
+                deaf: Vec::new(),
                 warnings: Default::default(),
                 lag: 0,
                 stale: Default::default(),
@@ -292,6 +295,10 @@ impl CoreDeps for Sim {
             }
         }
         if st.silent.iter().any(|r| *r >= a && *r < a + n) {
+            return Err(JsError::new("timeout"));
+        }
+        if let Some(d) = st.deaf.iter_mut().find(|d| d.1 > 0 && d.0 >= a && d.0 < a + n) {
+            d.1 -= 1;
             return Err(JsError::new("timeout"));
         }
         for f in st.fail_reads.iter_mut() {

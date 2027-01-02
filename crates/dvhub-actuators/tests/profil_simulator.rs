@@ -2171,3 +2171,42 @@ async fn growatt_vpp_schaltet_bei_abweichender_istleistung_nicht_aus_und_ein() {
     assert!(s.writes().iter().any(|w| w.address == 30407), "erneuert");
     assert!(s.writes().iter().all(|w| w.address != 30407 || w.words == [1]), "nie aus");
 }
+
+#[tokio::test]
+async fn growatt_einzelner_aussetzer_umgeht_die_fremde_steuerung_nicht() {
+    let (s, c) = growatt_vpp();
+    s.set(30407, 1); // Ein anderer steuert.
+    s.st.lock().unwrap().deaf = vec![(30099, 1)];
+    let r = apply(&c, 3000.0).await;
+    assert_eq!(r["error"], "foreign_control", "{r}");
+    assert!(s.writes().is_empty(), "{:?}", s.addr_seq());
+}
+
+/// Ladestand schwankt an der eigenen Grenze: erst deutlich darunter wird wieder geladen, dauerhaft gespeicherte Register bleiben ruhig.
+#[tokio::test]
+async fn growatt_vpp_pendelt_nicht_an_der_ladegrenze() {
+    let (s, c) = growatt_vpp_bis(80, 50.0);
+    assert_eq!(apply(&c, 3000.0).await["ok"], true);
+    s.st.lock().unwrap().world.soc = 80.0;
+    ticks(&c, &s, 2, 30_000.0, Some(3000.0)).await;
+    assert_eq!(s.h(30407), 0, "freigegeben");
+    s.clear_writes();
+    for i in 0..60 {
+        s.st.lock().unwrap().world.soc = if i % 2 == 0 { 79.0 } else { 80.0 };
+        ticks(&c, &s, 4, 30_000.0, Some(3000.0)).await;
+    }
+    assert!(s.writes().is_empty(), "{} Writes: {:?}", s.writes().len(), s.addr_seq().first());
+    s.st.lock().unwrap().world.soc = 77.0;
+    ticks(&c, &s, 40, 30_000.0, Some(3000.0)).await;
+    assert_eq!(s.h(30407), 1, "3 % unter der Grenze wird wieder geladen");
+}
+
+/// Meldet das Gerät trotz Auffrischung keine Leistung, steht das einmal im Protokoll.
+#[tokio::test]
+async fn growatt_vpp_ohne_istleistung_steht_einmal_im_protokoll() {
+    let (s, c) = growatt_vpp();
+    assert_eq!(apply(&c, 3000.0).await["ok"], true);
+    s.set(30474, 0);
+    ticks(&c, &s, 30, 30_000.0, Some(3000.0)).await;
+    assert_eq!(s.logs().iter().filter(|l| l.contains("growatt_vpp_not_following")).count(), 1, "{:?}", s.logs());
+}

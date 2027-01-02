@@ -127,8 +127,8 @@ Meldet das Gerät in Holding 30099 das VPP-Protokoll (200–299), steuert DVhub 
 - Ob erneutes Schreiben die Dauer neu startet, belegt keine Quelle. Jede Erneuerung schreibt Dauer, Leistung und 30407 = 1; ist die
   Fernsteuerung aus, geht sie dadurch wieder an. DVhub schaltet sie dafür nie aus.
 - Ladegrenze (`chargeStopSocPct` unter 100): Die VPP-Befehle kennen sie nicht. DVhub gibt beim Erreichen frei; die PV kann den
-  Akku danach im Eigenverbrauch weiter laden. Ist DVhub weg, gilt nur der Rückfall nach 5 Minuten.
-- Antwortet das Gerät auf 30099 gar nicht oder mit einem Fehler, gelten die Zeitfenster.
+  Akku danach im Eigenverbrauch weiter laden. Ist DVhub weg, gilt nur der Rückfall nach 5 Minuten. Wieder geladen wird erst 3 % unter der Grenze.
+- Antwortet das Gerät auf 30099 gar nicht (auch nach zweimal Nachfragen) oder mit einem Fehler, gelten die Zeitfenster.
 - Eine aktive Fernsteuerung (30407 ≠ 0) gehört einem anderen: DVhub übernimmt dann nicht. Kunden-Zeitfenster sperren die Übernahme
   wie unten.
 

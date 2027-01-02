@@ -36,6 +36,8 @@ pub const VPP_PERCENT: u32 = 30409;
 pub const VPP_AC_CHARGE: u32 = 30410;
 /// VPP: Leistung, der das Gerät gerade folgt (nur gelesen).
 pub const VPP_ACTUAL: u32 = 30474;
+/// Abstand unter der Ladegrenze, ab dem wieder geladen wird (VPP-Betrieb).
+const CHARGE_RESUME_PCT: f64 = 3.0;
 /// Dauer je Befehl und Abstand der Erneuerung.
 const VPP_DURATION_MIN: u16 = 5;
 const VPP_RENEW_MS: u64 = 120_000;
@@ -109,8 +111,15 @@ async fn vpp_restore(io: &Io, saved: &Value) -> JsResult<()> {
 
 /// VPP nutzbar? `Ok(None)`: Gerät meldet es nicht (Zeitfenster wie bisher).
 async fn vpp_probe(io: &Io) -> JsResult<Option<[u16; 2]>> {
-    // Schon die Version bleibt aus (Ausnahme oder Schweigen): Das Gerät kennt sie nicht, es gelten die Zeitfenster.
-    if !io.read(3, VPP_VERSION, 1).await.is_ok_and(|r| (200..300).contains(&r[0])) {
+    // Schon die Version bleibt aus (Ausnahme oder Schweigen): Das Gerät kennt sie nicht, es gelten die Zeitfenster. Ein einzelner
+    // Aussetzer zählt nicht, sonst liefe der Schutz vor einer fremden Fernsteuerung ins Leere: bis zu zweimal nachfragen.
+    let mut version = io.read(3, VPP_VERSION, 1).await;
+    for _ in 0..2 {
+        if version.as_ref().is_err_and(|e| !modbus_exception(&e.message)) {
+            version = io.read(3, VPP_VERSION, 1).await;
+        }
+    }
+    if !version.is_ok_and(|r| (200..300).contains(&r[0])) {
         return Ok(None);
     }
     let read = async {
@@ -318,6 +327,8 @@ pub struct GrowattSph {
     hold_logged: AtomicBool,
     /// Beim letzten Entscheiden war die eigene Ladegrenze erreicht (für den ersten VPP-Befehl, vor dem `info` feststeht).
     charge_full: AtomicBool,
+    /// Dass das Gerät keine Leistung meldet, steht schon im Protokoll.
+    idle_logged: AtomicBool,
 }
 
 impl GrowattSph {
@@ -371,6 +382,17 @@ impl DriverA for GrowattSph {
             return Ok(Value::Null);
         }
         vpp_command(io, &cmd, Some("keepalive")).await?;
+        // Nur melden: Bei vollem Akku oder an seiner Grenze ist 0 W richtig, neu eingeschaltet wird deshalb nicht.
+        let idle = vpp_percent(&cmd) != 0 && io.read(3, VPP_ACTUAL, 1).await.is_ok_and(|r| r[0] == 0);
+        if idle && !self.idle_logged.swap(true, Ordering::SeqCst) {
+            io.log(
+                "growatt_vpp_not_following",
+                obj([("text", "Growatt: Das Gerät meldet keine Leistung, obwohl der VPP-Befehl aktiv ist.".into())]),
+                Lv::Undef,
+            );
+        } else if !idle {
+            self.idle_logged.store(false, Ordering::SeqCst);
+        }
         Ok(Value::Null)
     }
     fn persist_command(&self) -> bool {
@@ -497,7 +519,10 @@ impl DriverA for GrowattSph {
             let st = f(opts, "chargeStopSocPct");
             let stop = math_round(if st.is_nan() || st == 0.0 { 100.0 } else { st }).clamp(10.0, 100.0);
             // Im VPP-Betrieb kennt das Gerät die Grenze nicht: DVhub beendet das Laden selbst. Bei 100 % stoppt der Akku von sich aus.
-            let full = stop < 100.0 && fin(get(tel, "socPct")) && f(tel, "socPct") >= stop;
+            // Wieder geladen wird erst deutlich darunter, sonst pendelt ein schwankender Ladestand und schreibt dauerhaft Gespeichertes.
+            let was_full = self.charge_full.load(Ordering::SeqCst);
+            let soc = f(tel, "socPct");
+            let full = stop < 100.0 && fin(get(tel, "socPct")) && (soc >= stop || was_full && soc > stop - CHARGE_RESUME_PCT);
             self.charge_full.store(full, Ordering::SeqCst);
             if full && (is_vpp(get(&args, "info")) || is_vpp(Some(prev))) {
                 return Ok(keep(self_cmd("charge_stop_soc", Some(true))));

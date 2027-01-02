@@ -68,7 +68,7 @@ verweist hierher.
 - Huawei: Das Zwangsladen wird nach 3 statt 1 Minute erneuert (weniger Schreibbefehle über den SDongle).
 - Deye: Ist die Fernsteuerung nicht verfügbar, sagt DVhub das und schreibt nichts.
 - Growatt SPH: Meldet das Gerät das VPP-Protokoll, steuert DVhub mit befristeten Befehlen statt mit Zeitfenstern (Beta, ungetestet). Die
-  eingestellte Ladegrenze (unter 100 %) beendet das Laden auch dort.
+  eingestellte Ladegrenze (unter 100 %) beendet das Laden auch dort, geladen wird erst wieder 3 % darunter.
 - Schreibprotokoll: Auffrischungen ohne Wertwechsel stehen als eine Zeile je 15 Minuten mit Anzahl darin. Der erste Befehl und jede Änderung
   bleiben einzeln.
 
