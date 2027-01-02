@@ -594,3 +594,44 @@ async fn nicht_uebertragbares_token_wird_abgelehnt() {
     assert_eq!(s, StatusCode::OK, "{b}");
     assert_eq!(ctx.config.current().raw_config["apiToken"], alt.as_str());
 }
+
+/// Ohne Token darf keine Eingrenzung des Heimnetzes den Speichernden selbst ausschließen.
+#[tokio::test]
+async fn heimnetz_eingrenzung_ohne_token_sperrt_nicht_aus() {
+    let mut cfg = sec("open");
+    cfg["apiToken"] = json!("");
+    let (_d, ctx, app) = setup("aussperren-netz", cfg);
+    for (liste, wert) in [("lanCidrs", "10.0.0.0/8"), ("trustedClientIps", "192.168.1.9")] {
+        let mut security = json!({ "lanTrust": "open" });
+        security[liste] = json!([wert]);
+        let (s, b) = call(&app, "POST", "/api/config", LAN, &[], json!({ "config": { "security": security } })).await;
+        assert_eq!((s, &b["error"]), (StatusCode::BAD_REQUEST, &json!("access_would_lock_out")), "{liste}: {b}");
+        assert!(ctx.config.effective()["security"][liste].as_array().is_none_or(Vec::is_empty), "nichts geändert");
+    }
+    // Das eigene Netz eingrenzen geht.
+    let neu = json!({ "security": { "lanTrust": "open", "lanCidrs": ["192.168.1.0/24"] } });
+    let (s, b) = call(&app, "POST", "/api/config", LAN, &[], json!({ "config": neu })).await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+}
+
+/// `dvhub token new|open` auf der Box, bevor der Dienst neu gestartet ist: Ein Speichern in der Oberfläche nimmt das
+/// nicht zurück.
+#[tokio::test]
+async fn speichern_behaelt_token_und_offen_von_der_box() {
+    let mut cfg = sec("restricted");
+    cfg["security"]["lanCidrs"] = json!(["10.0.0.0/8"]);
+    let (_d, ctx, app) = setup("box-befehl", cfg.clone());
+    let pfad = ctx.config.current().path.clone();
+    let mut platte: Value = serde_json::from_str(&std::fs::read_to_string(&pfad).expect("lesen")).expect("json");
+    platte["apiToken"] = json!("neu-ATTRAPPE");
+    platte["security"]["lanTrust"] = json!("open");
+    platte["security"].as_object_mut().expect("security").remove("lanCidrs");
+    std::fs::write(&pfad, platte.to_string()).expect("schreiben");
+    let auth = bearer();
+    let h = [("authorization", auth.as_str())];
+    let (s, b) = call(&app, "POST", "/api/config", BOX, &h, json!({ "config": cfg })).await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    let raw = ctx.config.current().raw_config.clone();
+    assert_eq!((&raw["apiToken"], &raw["security"]["lanTrust"]), (&json!("neu-ATTRAPPE"), &json!("open")));
+    assert!(raw["security"]["lanCidrs"].as_array().is_none_or(Vec::is_empty), "{}", raw["security"]);
+}

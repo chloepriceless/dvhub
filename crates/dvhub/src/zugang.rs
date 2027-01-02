@@ -13,7 +13,7 @@ const ORTE: &[&str] = &["/etc/dvhub/config.json", "/var/lib/dvhub/config/config.
 const HILFE: &str = "dvhub token [show|new|open] [--config PFAD]\n\
   \x20 show   API-Token anzeigen (Vorgabe)\n\
   \x20 new    neues API-Token erzeugen und anzeigen; das bisherige gilt nach dem Neustart nicht mehr\n\
-  \x20 open   Zugriffsschutz auf „Offen“ stellen (Heimnetz wieder ohne Token)";
+  \x20 open   Zugriffsschutz auf „Offen“ stellen und Eingrenzungen des Heimnetzes aufheben (Heimnetz wieder ohne Token)";
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Was {
@@ -92,7 +92,16 @@ fn ausfuehren(was: Was, pfad: &Path, uid: Option<u32>) -> Result<(Option<String>
                 *sec = json!({});
             }
             sec["lanTrust"] = json!("open");
-            (None, "Zugriffsschutz steht auf „Offen“. Jetzt DVhub neu starten.".to_string())
+            // Sonst bliebe ein dort ausgeschlossenes Gerät trotz „Offen“ beim Token. Die alten Werte werden genannt.
+            let mut weg = String::new();
+            for liste in ["lanCidrs", "trustedClientIps"] {
+                if let Some(v) = sec.as_object_mut().and_then(|s| s.remove(liste))
+                    && v.as_array().is_some_and(|a| !a.is_empty())
+                {
+                    weg.push_str(&format!(" Entfernt: security.{liste} = {v}."));
+                }
+            }
+            (None, format!("Zugriffsschutz steht auf „Offen“.{weg} Jetzt DVhub neu starten."))
         }
     };
     // Neue Datei daneben (nie über eine vorhandene oder einen Verweis), Besitzer wie bisher, dann umbenennen.
@@ -174,13 +183,11 @@ mod tests {
         assert_eq!((&c["apiToken"], &c["httpPort"], &c["security"]["lanTrust"]), (&json!(neu), &json!(8080), &json!("restricted")));
         assert_eq!(std::fs::metadata(&p).expect("meta").permissions().mode() & 0o777, 0o600);
 
-        let (ausgabe, _) = ausfuehren(Was::Oeffnen, &p, eigene()).expect("offen");
+        let (ausgabe, hinweis) = ausfuehren(Was::Oeffnen, &p, eigene()).expect("offen");
+        assert!(hinweis.contains("10.0.0.0/8"), "{hinweis}");
         assert_eq!(ausgabe, None);
         let c = lesen(&p);
-        assert_eq!(
-            (&c["security"]["lanTrust"], &c["security"]["lanCidrs"], &c["apiToken"]),
-            (&json!("open"), &json!(["10.0.0.0/8"]), &json!(neu))
-        );
+        assert_eq!((&c["security"]["lanTrust"], c["security"].get("lanCidrs"), &c["apiToken"]), (&json!("open"), None, &json!(neu)));
         assert_eq!(std::fs::read_dir(p.parent().expect("ordner")).expect("liste").count(), 1, "keine Reste");
     }
 

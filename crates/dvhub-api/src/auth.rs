@@ -599,7 +599,7 @@ impl Default for ApiAuthorizer {
     }
 }
 
-fn is_loopback_ip(s: &str) -> bool {
+pub(crate) fn is_loopback_ip(s: &str) -> bool {
     s == "127.0.0.1" || s == "::1"
 }
 

@@ -42,9 +42,11 @@ verweist hierher.
 
 ### Zugang und API-Token (Issue #64)
 - DVhub lässt dich nicht mehr aussperren: Ohne API-Token lässt sich der Zugriffsschutz nicht auf „Eingeschränkt“ oder „Strikt“ stellen, und bei
-  diesen Stufen lässt sich das Token nicht leeren oder zurückziehen. Ein Token mit Leerzeichen oder Umlauten wird nicht mehr gespeichert.
+  diesen Stufen lässt sich das Token nicht leeren oder zurückziehen. Ohne Token lässt sich das Heimnetz auch nicht so eingrenzen, dass
+  das eigene Gerät draußen wäre. Ein Token mit Leerzeichen oder Umlauten wird nicht mehr gespeichert.
 - Neuer Weg zurück auf der Box: `dvhub token` zeigt das Token, `dvhub token new` erzeugt ein neues, `dvhub token open` stellt auf „Offen“
-  (Anleitung, Seite „Zugang und API-Token“).
+  und hebt Eingrenzungen des Heimnetzes auf (Anleitung, Seite „Zugang und API-Token“). Ein Speichern in der Oberfläche vor dem Neustart nimmt
+  beides nicht mehr zurück.
 - „Kopieren“ meldet nur noch Erfolg, wenn wirklich kopiert wurde, auch über http im Heimnetz. Ein zweiter offener Tab zeigt nicht mehr das alte
   Token. Nach „Zurückziehen“ vergisst der Browser das Token.
 - Der Export der Einstellungen gibt das Token nicht mehr in der Adresse mit.

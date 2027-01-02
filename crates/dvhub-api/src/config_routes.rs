@@ -258,11 +258,13 @@ async fn save_and_apply_locked(
         return Err(ImportFailure::Save(SaveFailure::Invalid(body)));
     }
     let path = prev.path.clone();
+    let prev_raw = prev.raw_config.clone();
     let dirs = migration_dirs(ctx);
     // Ein blockierender Auftrag hält die Rücknahme bis zum Ergebnis des Config-Schreibens.
     // Bis dahin werden weder neue Regeln noch Änderungen an Dienste veröffentlicht.
     let (mut loaded, written) = tokio::task::spawn_blocking(move || {
         let migration = files.map(|f| sc::Migration::prepare(&f, &dirs)).transpose().map_err(|e| ImportFailure::Files(e.to_string()))?;
+        keep_box_commands(&path, &prev_raw, &mut next);
         let loaded = dvhub_config::save_config_file_with(&path, &next, dvhub_config::load::now_ms(), opts).map_err(|e| {
             ImportFailure::Save(match e {
                 dvhub_config::SaveError::ConfigBroken { broken_copy_path, .. } => {
@@ -287,6 +289,33 @@ async fn save_and_apply_locked(
         svc.after_save(&changed, &effective);
     }
     Ok((SaveResult { changed_paths: changed, restart_required, restart_required_paths }, written))
+}
+
+/// `dvhub token new|open` ändert nur die Datei, der laufende Dienst hat noch den alten Stand. Was dieses Speichern selbst
+/// nicht ändert, darf das nicht zurücknehmen.
+fn keep_box_commands(path: &std::path::Path, running: &Value, next: &mut Value) {
+    let Some(disk) = std::fs::read_to_string(path).ok().and_then(|t| dvhub_config::load::parse_json_text(&t).ok()) else { return };
+    let token = disk.get("apiToken").filter(|t| t.as_str().is_some_and(|t| !t.is_empty()));
+    if let Some(t) = token
+        && running.get("apiToken") != Some(t)
+        && next.get("apiToken") == running.get("apiToken")
+    {
+        next["apiToken"] = t.clone();
+    }
+    let trust = |v: &Value| v.pointer("/security/lanTrust").cloned();
+    if trust(&disk) != Some(json!("open")) || trust(running) == trust(&disk) || trust(next) != trust(running) {
+        return;
+    }
+    let old = running.get("security");
+    let Some(sec) = next.get_mut("security").and_then(Value::as_object_mut) else { return };
+    for key in ["lanTrust", "lanCidrs", "trustedClientIps"] {
+        if sec.get(key) == old.and_then(|s| s.get(key)) {
+            match disk.get("security").and_then(|s| s.get(key)) {
+                Some(v) => sec.insert(key.into(), v.clone()),
+                None => sec.remove(key),
+            };
+        }
+    }
 }
 
 /// Ungültige Werte in `cfg` als fertige 400-Antwort; ein Normalisierungsfehler fällt beim Speichern selbst auf.
@@ -787,7 +816,7 @@ async fn save_route_locked(ctx: Ctx, actor: Value, support: bool, headers: http:
     if let Some(r) = check_security_change(&ctx, &headers, &actor, &config, &raw_cur) {
         return r;
     }
-    if let Some(r) = check_lock_out(&ctx, &actor, &config, &raw_cur) {
+    if let Some(r) = check_lock_out(&ctx, &headers, &actor, &config, &raw_cur) {
         return r;
     }
     keep_setup_completed(&mut config, &raw_cur);
@@ -965,25 +994,57 @@ pub(crate) fn lan_needs_token(cfg: &Value) -> bool {
 
 /// Keine Speicherung hinterlässt eine Box, deren Heimnetz ein Token braucht, das es nicht gibt: Aus dieser Lage führt in
 /// der Oberfläche kein Weg zurück.
-fn check_lock_out(ctx: &Ctx, actor: &Value, config: &Map<String, Value>, raw_cur: &Value) -> Option<Response> {
+fn check_lock_out(ctx: &Ctx, headers: &http::HeaderMap, actor: &Value, config: &Map<String, Value>, raw_cur: &Value) -> Option<Response> {
     let cur_token = raw_cur.get("apiToken").and_then(Value::as_str).unwrap_or("");
     let next_token = match config.get("apiToken").and_then(Value::as_str) {
         Some(t) if t == REDACTED => cur_token,
         t => t.unwrap_or(""),
     };
-    let next = Value::Object(config.clone());
-    if !next_token.is_empty() || !lan_needs_token(&next) || (cur_token.is_empty() && lan_needs_token(&ctx.config.effective())) {
+    if !next_token.is_empty() {
         return None;
     }
+    let next = Value::Object(config.clone());
+    let detail = if lan_needs_token(&next) && !(cur_token.is_empty() && lan_needs_token(&ctx.config.effective())) {
+        "Nichts gespeichert: Ohne API-Token käme danach niemand mehr in die Oberfläche. Erst unter System → Zugang \u{201e}Token neu erzeugen\u{201c}, dann den Zugriffsschutz umstellen. Soll das Token weg, stelle den Zugriffsschutz auf \u{201e}Offen\u{201c}."
+    } else if shuts_out_caller(ctx, actor, headers, &next) {
+        "Nichts gespeichert: Dein Gerät läge danach nicht mehr im Heimnetz, und ein API-Token gibt es nicht. Erst unter System → Zugang \u{201e}Token neu erzeugen\u{201c}."
+    } else {
+        return None;
+    };
     push(ctx, "config_lock_out_refused", json!({}), actor);
     Some(json(
         StatusCode::BAD_REQUEST,
         &json!({
             "ok": false,
             "error": "access_would_lock_out",
-            "detail": "Nichts gespeichert: Ohne API-Token käme danach niemand mehr in die Oberfläche. Erst unter System → Zugang \u{201e}Token neu erzeugen\u{201c}, dann den Zugriffsschutz umstellen. Soll das Token weg, stelle den Zugriffsschutz auf \u{201e}Offen\u{201c}.",
+            "detail": detail,
         }),
     ))
+}
+
+/// Schließen geänderte Heimnetz-Listen (`lanCidrs`, `trustedClientIps`) den Speichernden aus? Der Rechner selbst bleibt
+/// immer drin.
+fn shuts_out_caller(ctx: &Ctx, actor: &Value, headers: &http::HeaderMap, next: &Value) -> bool {
+    let eff = ctx.config.effective();
+    let list = |cfg: &Value, key: &str| -> Vec<String> {
+        let a = cfg.pointer(&format!("/security/{key}")).and_then(Value::as_array);
+        a.into_iter().flatten().filter_map(Value::as_str).filter(|v| !v.is_empty()).map(str::to_string).collect()
+    };
+    let (cidrs, trusted) = (list(next, "lanCidrs"), list(next, "trustedClientIps"));
+    if cidrs == list(&eff, "lanCidrs") && trusted == list(&eff, "trustedClientIps") {
+        return false;
+    }
+    let ip = derive_client_ip(actor["actor_ip"].as_str().unwrap_or(""), headers, &eff);
+    let ip = ip.strip_prefix("::ffff:").unwrap_or(&ip);
+    if ip.is_empty() || crate::auth::is_loopback_ip(ip) {
+        return false;
+    }
+    let in_range = if cidrs.is_empty() {
+        dvhub_config::ip_access::is_default_private_addr(ip, &[])
+    } else {
+        cidrs.iter().any(|c| dvhub_config::ip_access::ip_matches_cidr(ip, c))
+    };
+    !in_range || (!trusted.is_empty() && !trusted.iter().any(|t| t.strip_prefix("::ffff:").unwrap_or(t) == ip))
 }
 
 /// Wohin die automatische Sicherung geht und womit sie sich dort anmeldet.

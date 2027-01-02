@@ -44,7 +44,7 @@ Auf der Box selbst (Konsole oder SSH) hilft der Befehl `dvhub token`:
 |---|---|
 | `dvhub token` | zeigt das Token. Gib es in der Oberfläche ein. |
 | `dvhub token new` | erzeugt ein neues Token und zeigt es. |
-| `dvhub token open` | stellt den Zugriffsschutz auf **Offen**. |
+| `dvhub token open` | stellt den Zugriffsschutz auf **Offen** und hebt Eingrenzungen des Heimnetzes (`lanCidrs`, `trustedClientIps`) auf; die alten Werte werden angezeigt. |
 
 Nach `new` und `open` muss DVhub neu gestartet werden. Gib das Token niemandem weiter.
 
