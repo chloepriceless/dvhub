@@ -233,7 +233,17 @@ fn load_manufacturer_profile(path: &Path) -> Result<Value, (String, ParseErrorKi
     if !parsed.is_object() {
         return Err(("manufacturer profile root must be an object".into(), ParseErrorKind::ProfileRoot));
     }
-    Ok(parsed)
+    Ok(with_newer_keys(parsed))
+}
+
+/// Profilteile, die nur diese und neuere Versionen kennen (Block `x-ab-1.1.2`), über das übrige Profil legen. Ältere
+/// Versionen übergehen `x-`-Schlüssel: Bleibt nach einem Rückweg das neue Profil liegen, verhalten sie sich wie mit ihrem
+/// eigenen.
+fn with_newer_keys(mut v: Value) -> Value {
+    match v.as_object_mut().and_then(|m| m.remove("x-ab-1.1.2")) {
+        Some(newer @ Value::Object(_)) => normalize::deep_merge(&v, &newer),
+        _ => v,
+    }
 }
 
 /// `isManufacturerId(value)`: `/^[a-z0-9][a-z0-9_-]{0,63}$/` (E1). Hält Pfadtrenner, Großbuchstaben und
