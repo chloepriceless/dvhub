@@ -709,7 +709,8 @@ fn run_failsafe(cx: &mut Ctx<'_>, inp: &GuardInput<'_>, target: f64) {
         let cur = jmax(0.0, cur_raw);
         // Auf 100 W aufrunden: ein laufendes Gerät wird durch das Einfrieren nicht umgestellt, nur nicht mehr steigen. Eingefroren wird
         // einmal: Ein Auto zieht stets etwas weniger als angeboten, eine nachgeführte Grenze drückte es Takt für Takt bis zum Stopp. Aus
-        // demselben Grund bekommt ein Gerät, das gerade zieht, mindestens seine Mindestleistung.
+        // demselben Grund bekommt ein Gerät, das gerade zieht, mindestens seine Mindestleistung. Nur darunter darf es also noch bis zur
+        // Mindestleistung steigen (ein Auto mit 3680 W bekommt 4140 W): Darunter liefe es gar nicht.
         let cur_up = (cur / STEP_W).ceil() * STEP_W;
         let cur_up = if cur > 0.0 { jmax(cur_up, d.min_w) } else { cur_up };
         let next = match cap {
