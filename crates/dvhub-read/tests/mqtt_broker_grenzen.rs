@@ -10,6 +10,9 @@ use tokio::net::TcpStream;
 
 type Seen = Arc<Mutex<Vec<String>>>;
 
+/// Obergrenze für Ereignisse, die kommen müssen: großzügig, ein überlasteter Rechner ist kein Fehler.
+const GEDULD: Duration = Duration::from_secs(30);
+
 /// Abonnent auf `cmd/#` (wie die Befehlsannahme): empfangene Nutzlasten.
 async fn subscriber(port: u16) -> (Seen, tokio::task::JoinHandle<()>) {
     let (c, mut ev) = AsyncClient::new(MqttOptions::new("sub", "127.0.0.1", port), 64);
@@ -47,7 +50,7 @@ async fn connect(port: u16, clean: bool) -> (TcpStream, bool) {
 
 async fn read4(s: &mut TcpStream) -> [u8; 4] {
     let mut b = [0u8; 4];
-    tokio::time::timeout(Duration::from_secs(3), s.read_exact(&mut b)).await.expect("Antwort").expect("lesen");
+    tokio::time::timeout(GEDULD, s.read_exact(&mut b)).await.expect("Antwort").expect("lesen");
     b
 }
 
@@ -62,8 +65,55 @@ async fn publish(s: &mut TcpStream, payload: &str, dup: bool) {
     assert_eq!(read4(s).await, [0x50, 2, 0, 7], "PUBREC");
 }
 
-async fn settle() {
+/// Wartet, bis der Abonnent `n` Befehle hat, und dann die feste Nachlaufzeit, in der nichts Weiteres kommen darf.
+async fn erwarte(seen: &Seen, n: usize) {
+    tokio::time::timeout(GEDULD, async {
+        while seen.lock().expect("s").len() < n {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("keine {n} Befehle: {:?}", seen.lock().expect("s")));
     tokio::time::sleep(Duration::from_millis(200)).await;
+}
+
+/// Wartet, bis der Broker den Abbruch bemerkt hat (`$SYS/…/disconnect/clients`), statt eine Zeit zu raten.
+struct Abbrueche {
+    n: tokio::sync::watch::Receiver<usize>,
+    _task: tokio::task::JoinHandle<()>,
+}
+
+impl Abbrueche {
+    async fn neu(port: u16) -> Self {
+        let (c, mut ev) = AsyncClient::new(MqttOptions::new("beobachter", "127.0.0.1", port), 16);
+        c.subscribe("$SYS/+/disconnect/clients", QoS::AtMostOnce).await.expect("sub");
+        let (tx, n) = tokio::sync::watch::channel(0);
+        let (bereit, ok) = tokio::sync::oneshot::channel();
+        let mut bereit = Some(bereit);
+        let task = tokio::spawn(async move {
+            let _c = c;
+            while let Ok(e) = ev.poll().await {
+                match e {
+                    Event::Incoming(Packet::Publish(p)) if p.payload.as_ref() == b"ha" => tx.send_modify(|n| *n += 1),
+                    Event::Incoming(Packet::SubAck(_)) => {
+                        if let Some(t) = bereit.take() {
+                            let _ = t.send(());
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        });
+        tokio::time::timeout(GEDULD, ok).await.expect("suback").expect("suback");
+        Self { n, _task: task }
+    }
+
+    /// Schließt die Verbindung und wartet auf die nächste Abbruch-Meldung.
+    async fn trenne(&mut self, s: TcpStream) {
+        let vorher = *self.n.borrow_and_update();
+        drop(s);
+        tokio::time::timeout(GEDULD, self.n.wait_for(|x| *x > vorher)).await.expect("Abbruch").expect("Beobachter");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -72,46 +122,44 @@ async fn wiederholte_freigabe_nach_abbruch_wird_nicht_erneut_zugestellt() {
     let port = b.local_addr().port();
     let (seen, h) = subscriber(port).await;
     let got = || seen.lock().expect("s").clone();
+    let mut weg = Abbrueche::neu(port).await;
 
     let (mut s, _) = connect(port, false).await;
     publish(&mut s, "OFF", false).await;
-    drop(s);
-    settle().await;
+    weg.trenne(s).await;
     let (mut s, present) = connect(port, false).await;
     assert!(present, "Sitzung auch ohne Abo vorhanden");
     publish(&mut s, "OFF", true).await;
-    settle().await;
+    erwarte(&seen, 1).await;
     assert_eq!(got(), ["OFF"], "Wiederholung nach Abbruch");
 
     // Ablösung bei noch offener alter Verbindung.
     let (mut s2, present) = connect(port, false).await;
     assert!(present);
     publish(&mut s2, "OFF", true).await;
-    settle().await;
+    erwarte(&seen, 1).await;
     assert_eq!(got(), ["OFF"], "Wiederholung nach Ablösung");
 
     // Nach PUBREL ist die Nummer frei.
     s2.write_all(&[0x62, 2, 0, 7]).await.expect("w");
     assert_eq!(read4(&mut s2).await, [0x70, 2, 0, 7], "PUBCOMP");
     publish(&mut s2, "OFF", false).await;
-    settle().await;
+    erwarte(&seen, 2).await;
     assert_eq!(got(), ["OFF", "OFF"]);
 
     // Client hat seinen Stand verloren und vergibt die Nummer neu: der Not-Halt darf nicht verschluckt werden.
-    drop(s2);
-    settle().await;
+    weg.trenne(s2).await;
     let (mut s3, _) = connect(port, false).await;
     publish(&mut s3, "ON", false).await;
-    settle().await;
+    erwarte(&seen, 3).await;
     assert_eq!(got(), ["OFF", "OFF", "ON"]);
 
     // `clean = true` verwirft die Sitzung.
-    drop(s3);
-    settle().await;
+    weg.trenne(s3).await;
     let (mut s4, present) = connect(port, true).await;
     assert!(!present);
     publish(&mut s4, "ON", false).await;
-    settle().await;
+    erwarte(&seen, 4).await;
     assert_eq!(got(), ["OFF", "OFF", "ON", "ON"]);
     h.abort();
     b.shutdown().await;
@@ -124,13 +172,21 @@ async fn gehaltene_nachrichten_sind_begrenzt() {
     let b = MiniBroker::start(0).await.expect("start");
     let port = b.local_addr().port();
     let (c, mut ev) = AsyncClient::new(MqttOptions::new("pub", "127.0.0.1", port), 64);
-    let pump = tokio::spawn(async move { while ev.poll().await.is_ok() {} });
+    // PUBACKs zählen: Der Broker verarbeitet der Reihe nach, mit dem Beleg ist alles davor angekommen.
+    let (tx, mut belege) = tokio::sync::watch::channel(0usize);
+    let pump = tokio::spawn(async move {
+        while let Ok(e) = ev.poll().await {
+            if matches!(e, Event::Incoming(Packet::PubAck(_))) {
+                tx.send_modify(|n| *n += 1);
+            }
+        }
+    });
     c.publish("wichtig", QoS::AtLeastOnce, true, "alt").await.expect("p");
     for i in 0..12_000 {
         c.publish(format!("viel/{i}"), QoS::AtMostOnce, true, "x").await.expect("p");
     }
     c.publish("wichtig", QoS::AtLeastOnce, true, "neu").await.expect("p");
-    tokio::time::sleep(Duration::from_millis(1000)).await;
+    tokio::time::timeout(GEDULD, belege.wait_for(|n| *n >= 2)).await.expect("PUBACK").expect("pump");
     let gehalten = retained(port, "#").await;
     assert_eq!(gehalten.len(), 10_000, "Zahl begrenzt");
     assert!(gehalten.contains(&("wichtig".to_string(), 3)));
@@ -143,7 +199,8 @@ async fn gehaltene_nachrichten_sind_begrenzt() {
     for i in 0..1_500 {
         c.publish(format!("mittel/{i}"), QoS::AtMostOnce, true, vec![b'x'; 8_000]).await.expect("p");
     }
-    tokio::time::sleep(Duration::from_millis(1500)).await;
+    c.publish("ende", QoS::AtLeastOnce, false, "").await.expect("p");
+    tokio::time::timeout(GEDULD, belege.wait_for(|n| *n >= 3)).await.expect("PUBACK").expect("pump");
     let bytes: usize = retained(port, "#").await.iter().map(|(t, n)| t.len() + n).sum();
     assert!((7_000_000..=8 * 1024 * 1024).contains(&bytes), "Größe begrenzt: {bytes}");
     pump.abort();
@@ -156,13 +213,25 @@ async fn retained(port: u16, filter: &str) -> Vec<(String, usize)> {
     o.set_max_packet_size(1 << 20, 1 << 20);
     let (c, mut ev) = AsyncClient::new(o, 64);
     c.subscribe(filter, QoS::AtMostOnce).await.expect("sub");
+    // Ein zweites Abo ohne Treffer: Der Broker beantwortet es erst, wenn alle gehaltenen Nachrichten des ersten raus sind.
+    c.subscribe("nichts/davon", QoS::AtMostOnce).await.expect("sub");
     let mut out = Vec::new();
-    while let Ok(Ok(e)) = tokio::time::timeout(Duration::from_millis(700), ev.poll()).await {
-        if let Event::Incoming(Packet::Publish(p)) = e
-            && p.retain
-        {
-            out.push((p.topic, p.payload.len()));
+    let (mut quittiert, mut frist) = (0, GEDULD);
+    loop {
+        match tokio::time::timeout(frist, ev.poll()).await {
+            Ok(Ok(Event::Incoming(Packet::Publish(p)))) if p.retain => out.push((p.topic, p.payload.len())),
+            Ok(Ok(Event::Incoming(Packet::SubAck(_)))) => {
+                quittiert += 1;
+                if quittiert == 2 {
+                    // Nachlauf: Danach darf nichts Gehaltenes mehr kommen.
+                    frist = Duration::from_millis(700);
+                }
+            }
+            Ok(Ok(_)) => {}
+            Ok(Err(e)) => panic!("Leser {filter}: {e}"),
+            Err(_) => break,
         }
     }
+    assert_eq!(quittiert, 2, "Leser {filter}: Abo unbestätigt");
     out
 }

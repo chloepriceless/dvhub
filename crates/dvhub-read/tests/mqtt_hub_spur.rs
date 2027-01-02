@@ -48,8 +48,12 @@ fn norm_msg(m: &str, port: u16) -> String {
     }
 }
 
-async fn until(f: impl Fn() -> bool, ms: u64) -> bool {
-    let end = Instant::now() + Duration::from_millis(ms);
+/// Obergrenze für Ereignisse, die kommen müssen: großzügig, ein überlasteter Rechner ist kein Fehler.
+const GEDULD: Duration = Duration::from_secs(30);
+
+/// Wartet auf das Ereignis. Bleibt es aus, geht es weiter: Dann zeigt der Spurvergleich, was fehlt.
+async fn until(f: impl Fn() -> bool) -> bool {
+    let end = Instant::now() + GEDULD;
     while Instant::now() < end {
         if f() {
             return true;
@@ -116,6 +120,11 @@ impl Run {
         self.got.lock().expect("l").len()
     }
 
+    /// So oft hat der Beobachter das Topic gesehen.
+    fn gesehen(&self, topic: &str) -> u64 {
+        self.obs.topics().iter().find(|t| t["topic"] == topic).and_then(|t| t["count"].as_u64()).unwrap_or(0)
+    }
+
     async fn finish(mut self, id: &str, cfg: Value) -> Value {
         self.hub.close().await;
         self.obs.close();
@@ -154,7 +163,7 @@ async fn eingebettet(port: u16) -> Value {
     let c = r.hub.connected();
     r.rec("vor-start", json!({"status": s, "connected": c}));
     r.hub.start().await;
-    until(|| r.hub.connected(), 5000).await;
+    until(|| r.hub.connected()).await;
     let s = r.status();
     r.rec("verbunden", json!({"status": s}));
     r.obs.start();
@@ -171,19 +180,21 @@ async fn eingebettet(port: u16) -> Value {
     r.hub.publish("a/b/c", br#"{"x":1}"#.to_vec(), 0, false);
     r.hub.publish("a/b/d", b"nein".to_vec(), 0, false);
     r.hub.publish("q/1", b"eins".to_vec(), 1, false);
-    until(|| r.got_len() >= 3, 2000).await;
-    sleep(200).await;
+    // Zuletzt gesendet ist q/1; danach der Nachlauf, in dem nichts Weiteres kommen darf.
+    until(|| r.got_len() >= 2 && r.gesehen("q/1") >= 1).await;
+    sleep(300).await;
     let (g, s) = (r.take_got(), r.status());
     r.rec("zustellung", json!({"got": g, "status": s}));
     r.hub.subscribe("r/+", r.handler("r+"));
-    until(|| r.got_len() >= 2, 2000).await;
-    sleep(200).await;
+    until(|| r.got_len() >= 2 && r.gesehen("r/1") >= 2).await;
+    sleep(300).await;
     let g = r.take_got();
     r.rec("gehalten-nachgeliefert", json!({"got": g}));
     r.hub.unsubscribe("a/+/c", ida);
     sleep(150).await;
     r.hub.publish("a/b/c", b"weg".to_vec(), 0, false);
     r.hub.publish("r/2", b"zwei".to_vec(), 0, false);
+    until(|| r.got_len() >= 2 && r.gesehen("r/2") >= 1 && r.gesehen("a/b/c") >= 2).await;
     sleep(300).await;
     let (g, s) = (r.take_got(), r.status());
     r.rec("nach-abmelden", json!({"got": g, "status": s}));
@@ -197,16 +208,19 @@ async fn eingebettet(port: u16) -> Value {
     r.hub.publish("r/3", b"verworfen".to_vec(), 0, false);
     let res = r.hub.connect().await;
     r.rec("verbinden", json!({"result": res}));
-    until(|| r.hub.connected(), 5000).await;
+    until(|| r.hub.connected()).await;
     let s = r.status();
     r.rec("wieder-verbunden", json!({"status": s}));
     let res = r.hub.connect().await;
     r.rec("verbinden-doppelt", json!({"result": res}));
-    sleep(200).await;
+    // Die nachgelieferten gehaltenen Nachrichten nach dem Wiederverbinden (je Abo an jeden passenden Handler).
+    until(|| r.got_len() >= 6).await;
+    sleep(300).await;
     let res = r.hub.restart().await;
     r.rec("neustart", json!({"result": res}));
-    until(|| r.hub.connected(), 5000).await;
-    sleep(200).await;
+    until(|| r.hub.connected()).await;
+    // Der neu gestartete Broker hält nichts mehr: Es darf nichts dazukommen.
+    sleep(300).await;
     let (s, g) = (r.status(), r.take_got());
     r.rec("nach-neustart", json!({"status": s, "got": g}));
     let len = |v: Value| v.as_array().map_or(0, Vec::len);
@@ -260,7 +274,9 @@ async fn port_belegt(port: u16) -> Value {
         json!({"mqtt": {"enabled": true, "embeddedBroker": {"port": port}, "reconnectPeriodMs": 60000, "clientId": "  dvhub-test  "}});
     let mut r = Run::new(cfg.clone(), port);
     r.hub.start().await;
-    sleep(600).await;
+    // Bis der gescheiterte Versuch gemeldet ist; Nachlauf, in dem kein zweiter kommt (reconnectPeriod 60 s).
+    until(|| !r.status()["lastError"].is_null()).await;
+    sleep(300).await;
     let s = r.status();
     let keys = ["embedded", "embeddedListening", "embeddedPort", "clientId", "brokerUrl", "connected", "reconnectPeriodMs"];
     let pick: serde_json::Map<String, Value> = keys.iter().map(|k| (k.to_string(), s[*k].clone())).collect();
@@ -317,7 +333,7 @@ async fn stille_sitzung_bleibt_ueber_die_verbindungsfrist_hinaus_verbunden() {
     let cfg = json!({"mqtt": {"enabled": true, "embeddedBroker": {"port": port}, "reconnectPeriodMs": 400, "connectTimeoutMs": 300}});
     let r = Run::new(cfg, port);
     r.hub.start().await;
-    assert!(until(|| r.hub.connected(), 5000).await, "verbunden");
+    assert!(until(|| r.hub.connected()).await, "verbunden");
     sleep(1500).await;
     assert!(r.hub.connected(), "nach 5 Fristen ohne Verkehr noch verbunden");
 }

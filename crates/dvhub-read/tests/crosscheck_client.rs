@@ -34,6 +34,19 @@ fn opts(v: &Value, broker: String, reject: bool) -> LiteOptions {
 
 type Log = Arc<Mutex<Vec<String>>>;
 
+/// Obergrenze für Ereignisse, die kommen müssen: großzügig, ein überlasteter Rechner ist kein Fehler.
+const GEDULD: Duration = Duration::from_secs(30);
+
+async fn bis(was: &str, f: impl Fn() -> bool) {
+    tokio::time::timeout(GEDULD, async {
+        while !f() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    })
+    .await
+    .unwrap_or_else(|_| panic!("ausgeblieben: {was}"));
+}
+
 fn recorder(log: Log, port_text: Option<u16>) -> LiteHandler {
     Arc::new(move |e| {
         let s = match e {
@@ -99,9 +112,12 @@ async fn broker_case(v: &Value, name: &str, tls: bool) {
     let seen2 = seen.clone();
     let ready = Arc::new(tokio::sync::Notify::new());
     let r2 = ready.clone();
+    let stored = Arc::new(tokio::sync::Notify::new());
+    let st2 = stored.clone();
     tokio::spawn(async move {
         while let Ok(ev) = el.poll().await {
             match ev {
+                rumqttc::Event::Incoming(rumqttc::Packet::PubAck(_)) => st2.notify_one(),
                 rumqttc::Event::Incoming(rumqttc::Packet::SubAck(_)) => r2.notify_one(),
                 rumqttc::Event::Incoming(rumqttc::Packet::Publish(p)) => seen2.lock().expect("l").push(p.topic.clone()),
                 _ => {}
@@ -110,8 +126,9 @@ async fn broker_case(v: &Value, name: &str, tls: bool) {
     });
     helper.subscribe(format!("R/{portal}/#"), rumqttc::QoS::AtMostOnce).await.expect("sub");
     ready.notified().await;
-    helper.publish(&topics[0], rumqttc::QoS::AtMostOnce, true, b"{\"value\":55}".to_vec()).await.expect("pub");
-    tokio::time::sleep(Duration::from_millis(100)).await;
+    // QoS 1: Mit dem PUBACK hält der Broker den Wert.
+    helper.publish(&topics[0], rumqttc::QoS::AtLeastOnce, true, b"{\"value\":55}".to_vec()).await.expect("pub");
+    tokio::time::timeout(GEDULD, stored.notified()).await.expect("PUBACK");
     let port = if tls { tls_front("ss.key.der", "ss.crt.der", bport).await } else { bport };
     let log: Log = Arc::default();
     let client = LiteClient::idle();
@@ -127,16 +144,22 @@ async fn broker_case(v: &Value, name: &str, tls: bool) {
             assert!(!c2.publish(&format!("W/{p2}/settings/0/x"), b"{}"), "nur R/-Topics");
         }
     });
-    client.spawn(opts(v, format!("{}://127.0.0.1:{port}", if tls { "mqtts" } else { "mqtt" }), false), on);
-    tokio::time::sleep(Duration::from_millis(400)).await;
+    let mut o = opts(v, format!("{}://127.0.0.1:{port}", if tls { "mqtts" } else { "mqtt" }), false);
+    // Die Aufbaufrist ist hier nicht Gegenstand; unter Last meldete sie sonst „connack timeout“.
+    o.connect_timeout = GEDULD;
+    client.spawn(o, on);
+    let c = case(v, name);
+    let ka: Vec<String> = c["keepalive"].as_array().expect("ka").iter().map(|t| t.as_str().expect("s").to_string()).collect();
+    // Erst wenn der gehaltene Wert da ist, steht das Abo.
+    bis("connect und gehaltener Wert", || log.lock().expect("l").len() >= 2).await;
     helper.publish(&topics[1], rumqttc::QoS::AtMostOnce, false, b"{\"value\":-1200}".to_vec()).await.expect("pub");
+    bis("Ereignisse", || log.lock().expect("l").len() >= events(c).len() && seen.lock().expect("l").len() >= ka.len()).await;
+    // Nachlauf: Es darf nichts mehr kommen.
     tokio::time::sleep(Duration::from_millis(300)).await;
     assert!(client.connected());
     client.end();
     assert!(!client.connected());
-    let c = case(v, name);
     assert_eq!(*log.lock().expect("l"), events(c), "{name}");
-    let ka: Vec<String> = c["keepalive"].as_array().expect("ka").iter().map(|t| t.as_str().expect("s").to_string()).collect();
     assert_eq!(*seen.lock().expect("l"), ka, "{name}: Keepalive am Broker");
     b.shutdown().await;
 }
@@ -182,6 +205,17 @@ async fn raw_server(mode: &'static str) -> (u16, Arc<AtomicUsize>) {
     (port, n)
 }
 
+/// Ende eines Fehlerfalls: nach so vielen beendeten Sitzungen bzw. angenommenen Verbindungen (Node: was in sein
+/// Zeitfenster passte). Dazwischen liegen Pausen von `reconnectPeriodMs`, darum auch die Mindestdauer.
+enum Bis {
+    /// `n` Sitzungen zu Ende, der Client baut weiter auf.
+    Sitzungen(usize),
+    /// `n`-te Verbindung angenommen.
+    Annahmen(usize),
+    /// Der Client gibt selbst auf; danach darf nichts mehr kommen.
+    Aufgabe,
+}
+
 async fn error_case(
     v: &Value,
     name: &str,
@@ -192,11 +226,13 @@ async fn error_case(
     accepts: Option<Arc<AtomicUsize>>,
 ) {
     let c = case(v, name);
-    let wait = match name {
-        "connack-abgelehnt" | "connack-falsches-passwort" => 1200,
-        "connack-zeit" => 1450,
-        "sofort-zu" => 900,
-        _ => 350,
+    let expected = events(c);
+    // Gezählt wird je Sitzung (`Close`), nicht nach Uhr: so bleiben Häufigkeit und Reihenfolge auch unter Last exakt.
+    let (ende, mindestens) = match name {
+        "connack-abgelehnt" | "connack-falsches-passwort" => (Bis::Aufgabe, 0),
+        "connack-zeit" => (Bis::Annahmen(3), 1300),
+        "sofort-zu" => (Bis::Annahmen(4), 750),
+        _ => (Bis::Sitzungen(2), 250),
     };
     let log: Log = Arc::default();
     let mut o = opts(v, url, reject);
@@ -204,26 +240,46 @@ async fn error_case(
         o.username = u.into();
         o.password = p.into();
     }
-    let client = LiteClient::start(o, recorder(log.clone(), Some(port)));
-    let expected = events(c);
-    if cfg!(target_arch = "arm") && name.starts_with("tls-") {
-        // Unter QEMU variiert die Dauer der Zertifikatsprüfung. Auf die vollständige
-        // Ereignisfolge warten, die Häufigkeit und Reihenfolge weiterhin exakt prüfen.
-        tokio::time::timeout(Duration::from_secs(5), async {
-            while log.lock().expect("l").len() < expected.len() {
-                tokio::time::sleep(Duration::from_millis(5)).await;
-            }
-        })
-        .await
-        .expect("TLS-Neuaufbau fehlt");
-    } else {
-        tokio::time::sleep(Duration::from_millis(wait)).await;
+    // Wo die Aufbaufrist nicht Gegenstand ist, darf sie unter Last nicht zuschlagen (TLS unter Emulation).
+    if name != "connack-zeit" {
+        o.connect_timeout = GEDULD;
+    }
+    let client = LiteClient::idle();
+    let sessions = Arc::new(AtomicUsize::new(0));
+    let (c2, s2, rec) = (client.clone(), sessions.clone(), recorder(log.clone(), Some(port)));
+    let stop_after = if let Bis::Sitzungen(n) = ende { Some(n) } else { None };
+    let on: LiteHandler = Arc::new(move |e| {
+        let close = e == LiteEvent::Close;
+        rec(e);
+        if close && Some(s2.fetch_add(1, Ordering::SeqCst) + 1) == stop_after {
+            c2.end();
+        }
+    });
+    let start = std::time::Instant::now();
+    client.spawn(o, on);
+    match ende {
+        Bis::Sitzungen(n) => bis(name, || sessions.load(Ordering::SeqCst) >= n).await,
+        Bis::Annahmen(n) => {
+            let a = accepts.clone().expect("accepts");
+            bis(name, || a.load(Ordering::SeqCst) >= n).await;
+        }
+        Bis::Aufgabe => bis(name, || sessions.load(Ordering::SeqCst) >= 1).await,
+    }
+    let dauer = start.elapsed();
+    // Gibt der Client selbst auf, darf auch ohne `end()` nichts mehr kommen (Nachlauf länger als eine Pause).
+    if matches!(ende, Bis::Aufgabe) {
+        tokio::time::sleep(Duration::from_millis(1200)).await;
     }
     client.end();
+    // Nach `end()` kommt nichts mehr.
+    tokio::time::sleep(Duration::from_millis(600)).await;
     assert_eq!(*log.lock().expect("l"), expected, "{name}");
     if let Some(n) = accepts {
         assert_eq!(n.load(Ordering::SeqCst) as u64, c["accepts"].as_u64().expect("accepts"), "{name}: Verbindungsversuche");
     }
+    assert!(dauer >= Duration::from_millis(mindestens), "{name}: zu schnell neu aufgebaut ({dauer:?})");
+    // Obergrenze gegen einen viel zu langsamen Neuaufbau, reichlich für einen überlasteten Rechner.
+    assert!(dauer <= Duration::from_millis(4 * mindestens + 4000), "{name}: zu langsam ({dauer:?})");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -263,7 +319,16 @@ async fn tls_verweigert_doppelt_wie_mqtt_js() {
     let log: Log = Arc::default();
     let mut o = LiteOptions::crosscheck(&format!("mqtts://127.0.0.1:{p}"), "", "", true);
     o.reconnect_period = Duration::from_secs(10);
-    let c = LiteClient::start(o, recorder(log.clone(), Some(p)));
+    let closed = Arc::new(AtomicUsize::new(0));
+    let (n, rec) = (closed.clone(), recorder(log.clone(), Some(p)));
+    let on: LiteHandler = Arc::new(move |e| {
+        if e == LiteEvent::Close {
+            n.fetch_add(1, Ordering::SeqCst);
+        }
+        rec(e);
+    });
+    let c = LiteClient::start(o, on);
+    bis("Fehler", || closed.load(Ordering::SeqCst) >= 1).await;
     tokio::time::sleep(Duration::from_millis(300)).await;
     c.end();
     assert_eq!(*log.lock().expect("l"), vec!["error:connect ECONNREFUSED 127.0.0.1:<port>"; 2]);
