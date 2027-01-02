@@ -471,6 +471,18 @@ async fn gelernt_und_am_ertrag_nachgefuehrt() {
     let ratio = at(resp["pv"]["slots"].as_array().unwrap(), "start", "powerW") / at(&state(&rt), "ts_utc", "power_w");
     // Eine Stunde voraus ist die Kürzung halb abgeklungen (Halbwertszeit 2 h).
     assert!((ratio - (1.0 - 0.5 * 0.5_f64.sqrt())).abs() < 0.02, "{ratio}");
+    // Seltene Abfrage (alle 120 s, je Probe höchstens 90 s angerechnet) ist keine Lücke: weiter kürzen.
+    db.batch(&format!(
+        r#"UPDATE energy_slots_15m SET meta_json = '{{"coverageS": 675, "samples": 8, "maxResS": 120}}' WHERE slot_start_utc >= '{}'"#,
+        dvhub_forecast::js::iso(now - 3 * H)
+    ))
+    .await
+    .unwrap();
+    let rt = build(c.clone());
+    rt.store.ensure_schema(db.clone()).await.unwrap();
+    rt.pv.run_forecast().await.unwrap();
+    let resp = rt.build_forecast_response().await;
+    assert!(resp["meta"]["pvCorrection"]["factor"].as_f64().is_some_and(|f| f < 0.9), "{}", resp["meta"]["pvCorrection"]);
     // War DVhub in diesen Viertelstunden zeitweise aus, ist der Ertrag keine Messung: nichts kürzen.
     db.batch(&format!(
         r#"UPDATE energy_slots_15m SET meta_json = '{{"coverageS": 300, "samples": 60, "maxResS": 5}}' WHERE slot_start_utc >= '{}'"#,

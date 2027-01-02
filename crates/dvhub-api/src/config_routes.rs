@@ -1040,12 +1040,35 @@ pub(crate) fn shuts_out_caller(ctx: &Ctx, actor: &Value, headers: &http::HeaderM
     if ip.is_empty() || crate::auth::is_loopback_ip(ip) {
         return false;
     }
+    outside_lists(ip, &cidrs, &trusted, &dvhub_config::ip_access::own_ipv6_prefixes())
+}
+
+/// Liegt `ip` außerhalb der Listen? Leere `cidrs` = private Adressen und das eigene IPv6-Präfix (`own_v6`), wie beim Zugriff.
+fn outside_lists(ip: &str, cidrs: &[String], trusted: &[String], own_v6: &[([u16; 8], u32)]) -> bool {
     let in_range = if cidrs.is_empty() {
-        dvhub_config::ip_access::is_default_private_addr(ip, &[])
+        dvhub_config::ip_access::is_default_private_addr(ip, own_v6)
     } else {
         cidrs.iter().any(|c| dvhub_config::ip_access::ip_matches_cidr(ip, c))
     };
     !in_range || (!trusted.is_empty() && !trusted.iter().any(|t| t.strip_prefix("::ffff:").unwrap_or(t) == ip))
+}
+
+#[cfg(test)]
+mod netz_tests {
+    use super::*;
+
+    /// Wer eine Liste leert und aus dem eigenen IPv6-Netz kommt, bleibt drin.
+    #[test]
+    fn eigenes_ipv6_netz_zaehlt_bei_leerer_liste() {
+        let own = [([0x2001, 0x0db8, 1, 2, 0, 0, 0, 1], 64)];
+        let lan = "2001:db8:1:2::5";
+        assert!(!shuts_out(lan, &own));
+        assert!(shuts_out("2001:db8:9:9::5", &own), "fremdes Netz");
+    }
+
+    fn shuts_out(ip: &str, own: &[([u16; 8], u32)]) -> bool {
+        outside_lists(ip, &[], &[], own)
+    }
 }
 
 /// Wohin die automatische Sicherung geht und womit sie sich dort anmeldet.

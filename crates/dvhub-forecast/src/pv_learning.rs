@@ -221,12 +221,14 @@ impl PvLearning {
     }
 
     /// Viertelstunden mit eigenem, nur teilweise erfasstem Ertrag (DVhub war zeitweise aus): kein voller Messwert.
-    /// Ohne gespeicherte Abdeckung (ältere Zeilen, VRM) gilt der Wert.
+    /// Ohne gespeicherte Abdeckung (ältere Zeilen, VRM) gilt der Wert. Je Probe zählen höchstens 90 s: Bei seltenerer Abfrage
+    /// (`maxResS`) ist entsprechend weniger Abdeckung die volle.
     pub async fn partial_slots(&self, from: i64) -> Result<HashSet<i64>, String> {
         let sql = "
           SELECT slot_start_utc AS ts FROM energy_slots_15m
           WHERE series_key = 'pv_total_w' AND source_kind = 'local_live' AND slot_start_utc >= $1::text::timestamptz
-            AND (nullif(meta_json::text, '')::jsonb ->> 'coverageS')::float8 < 810";
+            AND (nullif(meta_json::text, '')::jsonb ->> 'coverageS')::float8
+              < 810 * LEAST(1.0, 90.0 / GREATEST(COALESCE((nullif(meta_json::text, '')::jsonb ->> 'maxResS')::float8, 1), 1))";
         let r = self.store.query(sql, &[json!(js::iso(from))]).await.map_err(|e| e.message)?;
         Ok(r.rows.iter().filter_map(|r| js::ts_of(r.get("ts"))).collect())
     }
