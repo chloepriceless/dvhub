@@ -161,8 +161,10 @@ async fn forecast_solar_liest_ortszeit_in_der_zone_der_anlage() {
     let fs = dvhub_forecast::forecast_solar::ForecastSolar::new(env, fetch, store);
     let slots = fs.fetch_forecast().await.unwrap();
     // London im Sommer = UTC+1 → 12:00 Ortszeit = 11:00 UTC; ein ausdrücklicher Versatz gilt unverändert.
-    assert_eq!(slots[0]["ts_utc"], json!("2026-06-01T11:00:00.000Z"), "{slots:?}");
-    assert_eq!(slots[1]["ts_utc"], json!("2026-06-01T10:00:00.000Z"), "{slots:?}");
+    // Also eine Stunde von 500 W (10:00 UTC) auf 1000 W (11:00 UTC), als Mittel je Viertelstunde.
+    let got: Vec<(&str, f64)> = slots.iter().filter_map(|s| Some((s["ts_utc"].as_str()?, s["power_w"].as_f64()?))).collect();
+    assert_eq!(got.first(), Some(&("2026-06-01T10:00:00.000Z", 562.5)), "{slots:?}");
+    assert_eq!(got.last(), Some(&("2026-06-01T10:45:00.000Z", 937.5)), "{slots:?}");
 }
 
 // ── VRM ─────────────────────────────────────────────────────────────────────────────────────────────────────────

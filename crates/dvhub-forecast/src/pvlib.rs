@@ -196,8 +196,29 @@ fn num(v: Option<&Value>) -> Result<f64, String> {
     }
 }
 
-/// Leistung einer Fläche in W je Schritt (vor Rundung): ModelChain-PVWatts mit Hay-Davies.
-fn string_power(s: &Step, kwp: f64, tilt: f64, azimuth: f64) -> f64 {
+/// Anteil der Direktstrahlung, der durch das Glas kommt (`pvlib.iam.physical`, Fresnel mit n = 1,526, K = 4 /m, L = 2 mm),
+/// bezogen auf senkrechten Einfall.
+pub fn iam_physical(aoi_deg: f64) -> f64 {
+    const N: f64 = 1.526;
+    const KL: f64 = 4.0 * 0.002;
+    if !aoi_deg.is_finite() || aoi_deg >= 90.0 {
+        return 0.0;
+    }
+    let a = rad(aoi_deg.abs());
+    if a < 1e-6 {
+        return 1.0;
+    }
+    let r = (a.sin() / N).asin();
+    let rs = ((r - a).sin() / (r + a).sin()).powi(2);
+    let rp = ((r - a).tan() / (r + a).tan()).powi(2);
+    let through = (-KL / r.cos()).exp() * (1.0 - 0.5 * (rs + rp));
+    let straight = (-KL).exp() * (1.0 - ((1.0 - N) / (1.0 + N)).powi(2));
+    nmax(through / straight, 0.0)
+}
+
+/// Leistung einer Fläche in W je Schritt (vor Rundung): ModelChain-PVWatts mit Hay-Davies. `glass`: mit dem Verlust bei
+/// schrägem Einfall ([`iam_physical`]).
+fn string_power(s: &Step, kwp: f64, tilt: f64, azimuth: f64, glass: bool) -> f64 {
     let pdc0 = kwp * 1000.0;
     let proj = (cosd(tilt) * cosd(s.zenith) + sind(tilt) * sind(s.zenith) * cosd(s.azimuth - azimuth)).clamp(-1.0, 1.0);
     let cos_tt = nmax(proj, 0.0);
@@ -213,7 +234,7 @@ fn string_power(s: &Step, kwp: f64, tilt: f64, azimuth: f64) -> f64 {
     let poa_direct = nmax(s.dni * rad(aoi_deg).cos(), 0.0);
     let poa_diffuse = sky + ground;
     let poa_global = poa_direct + poa_diffuse;
-    let effective = 1.0 * (poa_direct * 1.0 + 1.0 * poa_diffuse);
+    let effective = poa_direct * if glass { iam_physical(aoi_deg) } else { 1.0 } + poa_diffuse;
     let temp_module = poa_global * (SAPM_A + SAPM_B * s.wind).exp() + s.temp_air;
     let temp_cell = temp_module + poa_global / 1000.0 * SAPM_DELTA_T;
     let pdc = effective * 0.001 * pdc0 * (1.0 + GAMMA_PDC * (temp_cell - TEMP_REF));
@@ -240,7 +261,8 @@ fn round1(x: f64) -> f64 {
     format!("{x:.1}").parse().unwrap_or(x)
 }
 
-/// Rechnet wie `pv_forecast.py` (`compute_multi_string` bzw. `compute_pv_forecast`) mit Wetterzeilen.
+/// Rechnet wie `pv_forecast.py` (`compute_multi_string` bzw. `compute_pv_forecast`) mit Wetterzeilen. Dazu wahlweise
+/// `aoi = "physical"` (Verlust bei schrägem Einfall), `lossPct` (Systemverlust) und `acLimitKw` (Grenze der ganzen Anlage).
 /// `Ok(None)`: keine Wetterzeilen (Klarhimmel-Zweig, nicht nachgebaut). `Err`: das Skript wäre mit einem Fehler beendet.
 pub fn compute(input: &Value) -> Result<Option<Vec<Value>>, String> {
     let weather = match input.get("weather") {
@@ -286,8 +308,9 @@ pub fn compute(input: &Value) -> Result<Option<Vec<Value>>, String> {
         });
     }
     let fin = |p: f64| if p.is_nan() { 0.0 } else { nmax(p, 0.0) };
+    let glass = input.get("aoi").and_then(Value::as_str) == Some("physical");
     let single = |kwp: f64, tilt: f64, az: f64| -> Vec<(String, f64)> {
-        steps.iter().map(|s| (pandas_ts(s.ms), round1(fin(string_power(s, kwp, tilt, az))))).collect()
+        steps.iter().map(|s| (pandas_ts(s.ms), round1(fin(string_power(s, kwp, tilt, az, glass))))).collect()
     };
     let rows: Vec<(String, f64)> = if strings.is_some() {
         let mut merged: BTreeMap<String, f64> = BTreeMap::new();
@@ -301,7 +324,10 @@ pub fn compute(input: &Value) -> Result<Option<Vec<Value>>, String> {
         let (kwp, tilt, az) = areas[0];
         single(kwp, tilt, az)
     };
-    Ok(Some(rows.into_iter().map(|(ts, p)| json!({ "ts": ts, "power_w": js::jnum(p) })).collect()))
+    let keep = input.get("lossPct").and_then(Value::as_f64).map_or(1.0, |l| 1.0 - l.clamp(0.0, 100.0) / 100.0);
+    let cap = input.get("acLimitKw").and_then(Value::as_f64).filter(|k| *k > 0.0).map(|k| k * 1000.0);
+    let limited = |p: f64| if keep == 1.0 && cap.is_none() { p } else { round1(cap.map_or(p * keep, |c| nmin(p * keep, c))) };
+    Ok(Some(rows.into_iter().map(|(ts, p)| json!({ "ts": ts, "power_w": js::jnum(limited(p)) })).collect()))
 }
 
 /// Die native Umsetzung des Ports [`PvlibEngine`] (ersetzt `pythonBridge.call(pv_forecast.py, …)`).

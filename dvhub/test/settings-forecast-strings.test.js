@@ -80,6 +80,19 @@ describe('PV-Strings-Editor', () => {
     assert.equal(hint.textContent, 'Richtung: 0 = Nord, 90 = Ost, 180 = Süd, 270 = West');
   });
 
+  it('alte, abweichende Neigung/Richtung: Hinweis, und „verwerfen“ nimmt nur sie weg', () => {
+    const old = { label: 'Garten', kwp: 2, tiltDeg: 60, azimuthDeg: 180, tilt: 25, azimuth: 90 };
+    const same = { label: 'Süd', kwp: 9, tiltDeg: 35, azimuthDeg: 180, tilt: 35 };
+    const { context } = pageWith({ forecast: { pv: { configLevel: 'detailed', strings: [old, same] } } });
+    context.renderForecastStringEditor();
+    const banner = context.renderLegacyGeometryBanner();
+    assert.match(banner.children[0].textContent, /„Garten“/);
+    assert.doesNotMatch(banner.children[0].textContent, /„Süd“/);
+    banner.children[1].fire('click');
+    assert.deepEqual(draft(context), [{ label: 'Garten', kwp: 2, tiltDeg: 60, azimuthDeg: 180 }, { label: 'Süd', kwp: 9, tiltDeg: 35, azimuthDeg: 180 }]);
+    assert.equal(context.renderLegacyGeometryBanner(), null);
+  });
+
   it('leerer Editor legt keinen Beispiel-String an', () => {
     const { context } = pageWith({ forecast: { pv: { configLevel: 'detailed' } } });
     context.renderForecastStringEditor();

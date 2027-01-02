@@ -99,6 +99,36 @@ impl ForecastStore {
         pool.batch(SCHEMA_SQL).await
     }
 
+    /// Tabelle der Prognosestände mit Vorlauf ([`crate::pv_vintages`], nur 1.1).
+    pub async fn ensure_vintage_schema(&self) -> DbResult<()> {
+        self.pool()?.batch(include_str!("pv_vintages.sql")).await
+    }
+
+    /// Je Spalte bleibt der letzte Stand stehen, der dafür in Frage kam: Fehlt sie im neuen, gilt die alte weiter.
+    pub async fn upsert_vintages(&self, rows: &[Value]) -> DbResult<()> {
+        let columns = crate::pv_vintages::COLUMNS;
+        let width = columns.len() + 2;
+        let keep: Vec<String> = columns.iter().map(|c| format!("{c} = COALESCE(EXCLUDED.{c}, pv_forecast_vintages.{c})")).collect();
+        for chunk in rows.chunks(2000) {
+            let params: Vec<Value> = chunk
+                .iter()
+                .flat_map(|r| ["layer", "slot_utc"].iter().chain(columns.iter()).map(|k| r.get(*k).cloned().unwrap_or(Value::Null)))
+                .collect();
+            let sql = format!(
+                "INSERT INTO pv_forecast_vintages (layer, slot_utc, {}) VALUES {} ON CONFLICT (layer, slot_utc) DO UPDATE SET {}",
+                columns.join(", "),
+                values_groups(chunk.len(), width),
+                keep.join(", ")
+            );
+            self.q(&sql, &params).await?;
+        }
+        Ok(())
+    }
+
+    pub async fn prune_vintages(&self, before: &str) -> DbResult<()> {
+        self.q("DELETE FROM pv_forecast_vintages WHERE slot_utc < $1", &[json!(before)]).await.map(|_| ())
+    }
+
     /// Gespeichertes Wetter auf den heutigen Zeitbezug umstellen (einmalig, nur 1.1). Muss vor dem ersten Schreiben laufen.
     pub async fn ensure_weather_basis(&self) -> DbResult<()> {
         self.require_weather_basis();
@@ -241,6 +271,8 @@ impl ForecastStore {
       ON CONFLICT (model, ts_utc) DO UPDATE SET
         power_w = EXCLUDED.power_w, confidence = EXCLUDED.confidence,
         meta_json = EXCLUDED.meta_json, fetched_at = NOW()
+      -- Eine vergangene Viertelstunde behält, was vorher gesagt war (nicht die nachträgliche Schätzung des Dienstes).
+      WHERE pv_forecasts.ts_utc > NOW() - INTERVAL '15 minutes'
     ",
             values_groups(rows.len(), 5)
         );

@@ -218,13 +218,34 @@ impl PvLearning {
         Ok(r.rows.iter().filter_map(|r| js::ts_of(r.get("ts"))).map(|t| t - t.rem_euclid(Q)).collect())
     }
 
+    /// Ein einzelner Laderegler an seiner Grenze verschwindet in der Summe, solange die anderen noch steigen: Deshalb zählt
+    /// jede Reihe je Regler (`pv_mppt_N_w`) auch für sich.
+    pub async fn controller_plateaus(&self, from: i64) -> Result<HashSet<i64>, String> {
+        let sql = format!(
+            "SELECT slot_start_utc AS ts, series_key, {ACTUAL_POWER_W_SQL} AS w FROM energy_slots_15m
+             WHERE series_key ~ '^pv_mppt_[0-9]+_w$' AND source_kind = 'local_live'
+               AND slot_start_utc >= $1::text::timestamptz AND value_num IS NOT NULL"
+        );
+        let rows = self.store.query(&sql, &[json!(js::iso(from))]).await.map_err(|e| e.message)?.rows;
+        let mut series: HashMap<String, BTreeMap<i64, f64>> = HashMap::new();
+        for r in &rows {
+            if let (Some(k), Some(t), w) = (r.get("series_key").and_then(Value::as_str), js::ts_of(r.get("ts")), js::number(r.get("w")))
+                && w.is_finite()
+            {
+                series.entry(k.to_string()).or_default().insert(t, w);
+            }
+        }
+        Ok(series.values().flat_map(plateau_slots).collect())
+    }
+
     async fn load(&self, location: (f64, f64), zone: &str, today: &str) -> Result<Learned, String> {
         let from = self.env.now() - (LONG_DAYS as i64 + 2) * DAY;
         let err = |e: crate::sql::DbError| e.message;
         let snap = "
           SELECT s.slot_utc, s.layer, s.power_w FROM forecast_snapshots s
           WHERE s.slot_utc >= $1::text::timestamptz AND s.fetched_at < s.slot_utc
-            AND (s.layer <> ALL($2::text[]) OR s.fetched_at >= (SELECT at FROM pv_learning_basis WHERE key = 'weather'))";
+            AND (s.layer <> ALL($2::text[]) OR s.fetched_at >= (SELECT at FROM pv_learning_basis WHERE key = 'weather'))
+            AND (s.layer <> 'pvlib' OR s.fetched_at >= (SELECT at FROM pv_learning_basis WHERE key = 'pvlib'))";
         let weather = format!("{{{}}}", WEATHER_MODELS.join(","));
         let mut snapshots: HashMap<String, BTreeMap<i64, f64>> = HashMap::new();
         for r in self.store.query(snap, &[json!(js::iso(from)), json!(weather)]).await.map_err(err)?.rows {
@@ -255,6 +276,7 @@ impl PvLearning {
             .collect();
         let mut curtailed = self.curtailed_since(from).await?;
         curtailed.extend(plateau_slots(&actual));
+        curtailed.extend(self.controller_plateaus(from).await?);
         let _ = self
             .store
             .query("DELETE FROM pv_curtailed_slots WHERE slot_utc < $1::text::timestamptz", &[json!(js::iso(from - 30 * DAY))])

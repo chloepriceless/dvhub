@@ -66,6 +66,7 @@ pub mod pv_forecast;
 pub mod pv_intraday_correction;
 pub mod pv_learning;
 pub mod pv_provider_setup;
+pub mod pv_vintages;
 pub mod pvlib;
 pub mod pvnode_backfill;
 pub mod pvnode_client;

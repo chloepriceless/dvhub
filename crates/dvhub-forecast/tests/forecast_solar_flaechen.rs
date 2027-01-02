@@ -223,17 +223,6 @@ fn verschiedene_ausrichtung_ist_kein_hinderungsgrund_mehr() {
 }
 
 #[tokio::test]
-async fn eine_flaeche_bleibt_unveraendert() {
-    let cfg = json!({ "forecast": { "location": { "latitude": 50, "longitude": 10 }, "pv": { "totalKwp": 5 } } });
-    let lab = Lab::new(cfg, Box::new(|_, _| Ok(answer(SOUTH))));
-    let slots = lab.start().await.fetch_forecast().await.unwrap();
-    assert_eq!(lab.urls(), vec![format!("{BASE}/35/0/5")]);
-    // Die Zeilen der API, unverändert: kein eigenes Raster.
-    assert_eq!(slots.len(), 2 * SOUTH.len());
-    assert_eq!(slots[0], json!({ "ts_utc": "2026-06-01T03:17:00.000Z", "power_w": 0 }));
-}
-
-#[tokio::test]
 async fn ein_abruf_scheitert_keine_teilsumme() {
     for bad in [500_u16, 200] {
         // Abruf 2 (Nord) des zweiten Laufs scheitert: einmal mit Fehlerstatus, einmal mit leerer Antwort.
@@ -389,4 +378,16 @@ async fn ohne_eigenen_7_tage_fehler_neutraler_einstieg() {
     // Fehler 400 und 600, Neuling mit dem Mittel 500.
     let inv = 1.0 / 400.0 + 1.0 / 600.0 + 1.0 / 500.0;
     assert!((js::number(w.get("forecast_solar")) - (1.0 / 500.0) / inv).abs() < 1e-9, "{w}");
+}
+
+/// Auch eine einzige Fläche: Die Viertelstunde trägt ihre mittlere Leistung, nicht den Augenblickswert am Zeitpunkt der
+/// Antwort (der Aufgang 05:17 stünde sonst mit 0 W für 05:15 bis 05:30 da, und Energie ginge verloren).
+#[tokio::test]
+async fn eine_flaeche_ergibt_viertelstundenmittel() {
+    let lab = Lab::new(strings_cfg(&[(8.0, 40.0, 180.0)]), by_azimuth());
+    let slots = lab.start().await.fetch_forecast().await.unwrap();
+    assert_eq!(lab.urls(), vec![format!("{BASE}/40/0/8")]);
+    let want = trapezoid_wh(SOUTH);
+    assert!((quarter_wh(&slots) - want).abs() < 5.0, "{} statt {want}", quarter_wh(&slots));
+    assert!(slots.iter().all(|s| js::ts_of(s.get("ts_utc")).unwrap() % (15 * MIN) == 0), "Viertelstundenraster");
 }

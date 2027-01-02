@@ -53,6 +53,12 @@ impl pf::PvlibEngine for FeedPvlib {
                 }
             }
         }
+        // Die Verluste (Einfallswinkel, System, Wechselstrom-Grenze) kennt Node hier nicht.
+        for k in ["aoi", "lossPct", "acLimitKw"] {
+            seen.as_object_mut().into_iter().for_each(|o| {
+                o.remove(k);
+            });
+        }
         rows_of(self.0.next_cb("pythonBridge.call", &[path, seen]))
     }
 }

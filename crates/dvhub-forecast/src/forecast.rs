@@ -296,6 +296,7 @@ impl ForecastRuntime {
         pv.set_fog(Arc::clone(&fog));
         let learning = PvLearning::new(env.clone(), Arc::clone(&store));
         pv.set_learning(Arc::clone(&learning));
+        pv.set_vintages(Arc::new(crate::pv_vintages::PvVintages::new(env.clone(), Arc::clone(&store))));
         weather.set_fog(Arc::clone(&fog));
         pvnode.set_weather_sink(Arc::clone(&fog));
         let has_tel = Arc::clone(&hooks.has_telemetry);
@@ -373,6 +374,10 @@ impl ForecastRuntime {
                     }
                     // Scheitert es hier, holt es die Lastprognose vor ihrer Abfrage nach.
                     let _ = self.store.mark_load_separation().await;
+                    // Scheitert es hier, meldet jeder Schreibversuch den Fehler.
+                    if let Err(e) = self.store.ensure_vintage_schema().await {
+                        self.env.log("forecast_schema_error", json!({ "step": "vintages", "error": e.message }));
+                    }
                     // Scheitert es hier, wird nur nicht gedämpft.
                     if let Err(e) = self.store.ensure_fog_schema().await {
                         self.env.log("pv_fog_error", json!({ "step": "schema", "error": e.message }));

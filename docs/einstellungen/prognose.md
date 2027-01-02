@@ -52,7 +52,8 @@ Das läuft ab Werk von selbst. Zwei Teile lassen sich abschalten (siehe unten).
   (höchstens 48 Stunden).
 
 Zeiten, in denen die Erzeugung begrenzt war, lernt DVhub nicht mit: Börsenpreis bei null oder darunter, Abregelung durch den
-Direktvermarkter oder Netzbetreiber, Einspeisegrenze, voller Akku, Wechselrichter oder Laderegler an der Leistungsgrenze.
+Direktvermarkter oder Netzbetreiber, Einspeisegrenze, voller Akku, Wechselrichter oder Laderegler an der Leistungsgrenze (auch ein einzelner Regler, wenn es Werte je Regler
+gibt).
 
 Kürzt DVhub gerade, steht das im Leitstand bei der PV-Tagesprognose.
 
@@ -73,3 +74,43 @@ Die Umrechnung je Prognosedienst aus den letzten 14 Tagen (oben „Je Prognosedi
 - **Vorgabe:** An
 
 Die Gewichte im Ensemble aus den letzten 28 Tagen. Aus: Es gelten die Gewichte aus der kurzen Bewertung.
+
+<a id="forecast.pv.correction.nowcastBoostEnabled"></a>
+## pvnode am laufenden Tag bevorzugen
+
+- **Konfig-Pfad:** `forecast.pv.correction.nowcastBoostEnabled`
+- **Werte:** An oder Aus
+- **Vorgabe:** Aus
+
+In den nächsten 6 Stunden zählt pvnode in der Mischung mindestens zu 60 %, die anderen Dienste teilen sich den Rest. Nur
+wenn pvnode und mindestens ein weiterer Dienst liefern. Ob das auf deiner Anlage besser ist, hat DVhub nicht geprüft.
+
+<a id="forecast.pv.inverterAcKw"></a>
+## AC-Grenze der PV (kW)
+
+- **Konfig-Pfad:** `forecast.pv.inverterAcKw`
+- **Werte:** Zahl in kW, leer = keine Grenze
+- **Vorgabe:** leer
+
+Höchste Wechselstrom-Leistung, die deine PV-Anlage abgeben kann (Summe der PV-Wechselrichter). Die örtliche
+pvlib-Prognose kappt die Summe aller Dachflächen darauf.
+
+<a id="forecast.pv.systemLossPct"></a>
+## Systemverlust pvlib (%)
+
+- **Konfig-Pfad:** `forecast.pv.systemLossPct`
+- **Werte:** 0 bis 50
+- **Vorgabe:** 14
+
+Verluste durch Kabel, Verschmutzung und Abweichungen der Module in der örtlichen pvlib-Prognose. Dazu rechnet pvlib den
+Verlust bei schrägem Lichteinfall am Glas.
+
+<a id="forecast.pv.vintages.retentionDays"></a>
+## Prognosestände aufbewahren (Tage)
+
+- **Konfig-Pfad:** `forecast.pv.vintages.retentionDays`
+- **Werte:** 30 bis 60
+- **Vorgabe:** 45
+
+DVhub hebt je Prognosedienst auf, was er Tage und Stunden vor einer Viertelstunde gesagt hat (nur Tageslicht, etwa
+0,1 MB je Tag). Damit lässt sich die Güte je Vorlauf messen.

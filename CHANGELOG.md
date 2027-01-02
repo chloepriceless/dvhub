@@ -46,6 +46,13 @@ verweist hierher.
 - **Wetter über MQTT ergab mit pvlib fast keine PV.** DVhub leitet Direkt- und Streulicht jetzt aus der Gesamtstrahlung ab.
 - **Die Werte von pvnode lagen eine Viertelstunde zu spät.** pvnode stempelt eine Viertelstunde mit ihrem Ende.
 - Die Ortsnetz-Funktion rechnet mit derselben Tagesprognose wie Planung und Anzeige.
+- **Forecast.Solar mit nur einer Dachfläche** ergibt jetzt richtige Viertelstunden; vorher standen Augenblickswerte als Mittel da.
+- **pvlib rechnet Verluste ein** (System ab Werk 14 %, schräger Lichteinfall, auf Wunsch eine AC-Grenze) und sagt deshalb weniger voraus.
+- Neuer Schalter „pvnode am laufenden Tag bevorzugen“ (ab Werk aus).
+- Stehen an Dachflächen noch alte, abweichende Neigungs- oder Richtungsangaben, sagt die Oberfläche das und bietet an, sie
+  zu entfernen. Gerechnet wurde nie mit ihnen.
+- **Vergangene Prognosewerte bleiben stehen.** Bisher überschrieb jeder Abruf auch abgelaufene Viertelstunden, die
+  Nowcast-Güte von pvnode sah dadurch zu gut aus. DVhub hebt außerdem die Stände je Vorlauf auf.
 - Das gespeicherte Wetter wird beim ersten Start einmal umgestellt, es geht nichts verloren. Gelernte Werte der Abregelung rechnet DVhub danach
   von selbst neu.
 - **Liefert ein Prognose-Anbieter nur noch Stundenwerte**, bleiben keine alten Viertelstunden mehr dazwischen stehen.

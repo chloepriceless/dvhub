@@ -4883,6 +4883,44 @@ function buildFieldDefinitions() {
       group: 'pv',
       groupLabel: 'PV-Anlage',
       groupDescription: 'PV-Konfiguration f\u00fcr die Ertragsprognose.',
+      path: 'forecast.pv.inverterAcKw',
+      label: 'AC-Grenze der PV (kW)',
+      type: 'number',
+      step: 0.1,
+      min: 0,
+      help: 'Höchste Wechselstrom-Leistung der PV-Anlage. Nur für pvlib. Leer = keine Grenze.'
+    },
+    {
+      section: 'forecast',
+      group: 'pv',
+      groupLabel: 'PV-Anlage',
+      groupDescription: 'PV-Konfiguration f\u00fcr die Ertragsprognose.',
+      path: 'forecast.pv.systemLossPct',
+      label: 'Systemverlust pvlib (%)',
+      type: 'number',
+      default: 14,
+      min: 0,
+      max: 50,
+      help: 'Kabel, Verschmutzung und Ähnliches. Nur für pvlib.'
+    },
+    {
+      section: 'forecast',
+      group: 'pv',
+      groupLabel: 'PV-Anlage',
+      groupDescription: 'PV-Konfiguration f\u00fcr die Ertragsprognose.',
+      path: 'forecast.pv.vintages.retentionDays',
+      label: 'Prognosestände aufbewahren (Tage)',
+      type: 'number',
+      default: 45,
+      min: 30,
+      max: 60,
+      help: 'Was die Dienste Tage und Stunden vorher vorhergesagt haben, zum Messen ihrer Güte.'
+    },
+    {
+      section: 'forecast',
+      group: 'pv',
+      groupLabel: 'PV-Anlage',
+      groupDescription: 'PV-Konfiguration f\u00fcr die Ertragsprognose.',
       path: 'forecast.pv.model',
       label: 'PV-Prognose-Quelle',
       type: 'select',
@@ -4936,6 +4974,17 @@ function buildFieldDefinitions() {
       type: 'boolean',
       default: true,
       help: 'Die Gewichte im Ensemble stammen aus den letzten 28 Tagen deiner Anlage.'
+    },
+    {
+      section: 'forecast',
+      group: 'pv',
+      groupLabel: 'PV-Anlage',
+      groupDescription: 'PV-Konfiguration f\u00fcr die Ertragsprognose.',
+      path: 'forecast.pv.correction.nowcastBoostEnabled',
+      label: 'pvnode am laufenden Tag bevorzugen',
+      type: 'boolean',
+      default: false,
+      help: 'In den nächsten 6 Stunden zählt pvnode in der Mischung mindestens zu 60 %.'
     },
     {
       section: 'forecast',

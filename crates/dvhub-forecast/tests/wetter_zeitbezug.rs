@@ -559,3 +559,135 @@ fn zeitstempel_von_pvnode() {
     );
     assert_eq!(slots[0]["ts_utc"], "2027-01-15T10:00:00.000Z");
 }
+
+/// Nowcast-Anhebung: ab Werk aus; eingeschaltet zählt pvnode in den nächsten sechs Stunden zu 60 %.
+#[tokio::test]
+async fn nowcast_hebt_pvnode_in_den_naechsten_stunden() {
+    use dvhub_forecast::env::Env;
+    use dvhub_forecast::pv_forecast::PvProvider;
+    struct Fest(f64);
+    #[async_trait]
+    impl PvProvider for Fest {
+        async fn fetch(&self) -> Result<Option<Vec<Value>>, String> {
+            let slot = |i: i64| json!({ "ts_utc": dvhub_forecast::js::iso(DAY + 8 * H + i * H / 4), "power_w": self.0 });
+            Ok(Some((0..40).map(slot).collect()))
+        }
+    }
+    let run = |boost: bool| async move {
+        let env = Env::fixed(
+            json!({ "forecast": { "enabled": true, "location": { "latitude": LAT, "longitude": LON },
+                "pv": { "model": "auto", "totalKwp": 10, "correction": { "nowcastBoostEnabled": boost } },
+                "pvnode": { "apiKey": "x", "siteId": "s" } } }),
+            DAY + 9 * H,
+        );
+        let store = Arc::new(ForecastStore::new(env.clone()));
+        store.ensure_schema(Arc::new(Db::default())).await.unwrap();
+        let state = Arc::new(Mutex::new(initial_forecast_state(0)));
+        let providers =
+            pf::PvProviders { pvnode: Some(Arc::new(Fest(1000.0))), open_meteo: Some(Arc::new(Fest(3000.0))), ..Default::default() };
+        pf::PvForecast::new(env, state.clone(), None, store, providers).run_forecast().await.unwrap();
+        let data = state.lock().unwrap().pointer("/pv/data").and_then(Value::as_array).cloned().unwrap_or_default();
+        let at = |h: i64| {
+            let ts = dvhub_forecast::js::iso(DAY + h * H);
+            data.iter()
+                .find(|r| r["ts_utc"] == json!(ts) || r["ts"] == json!(ts))
+                .and_then(|r| r["power_w"].as_f64().or(r["powerW"].as_f64()))
+                .unwrap()
+        };
+        (at(10), at(16))
+    };
+    let (off, on) = (run(false).await, run(true).await);
+    assert!((on.0 - 1800.0).abs() < 1.0, "60 % pvnode: {on:?}");
+    assert!(off.0 > on.0, "ohne Schalter wiegt pvnode weniger: {off:?}");
+    assert_eq!(off.1, on.1, "nach sechs Stunden gilt wieder die übliche Mischung");
+}
+
+/// Vorlauf-Stände: nur Tageslicht, je Viertelstunde die Vorläufe, für die der Stand zählt.
+#[test]
+fn vorlaeufe_eines_standes() {
+    use dvhub_forecast::pv_vintages::rows_for;
+    let slots: Vec<Value> = [DAY, DAY + 12 * H, DAY + 2 * 24 * H + 12 * H]
+        .iter()
+        .map(|t| json!({ "ts_utc": dvhub_forecast::js::iso(*t), "power_w": 1234.56 }))
+        .collect();
+    // Stand am 21.06. um 08:00 UTC.
+    let rows = rows_for("pvnode", &slots, DAY + 8 * H, (LAT, LON), "UTC");
+    assert_eq!(rows.len(), 2, "Mitternacht ist Nacht: {rows:?}");
+    let keys = |i: usize| {
+        rows[i]
+            .as_object()
+            .unwrap()
+            .keys()
+            .filter(|k| !k.ends_with("_at") && k.as_str() != "layer" && k.as_str() != "slot_utc")
+            .cloned()
+            .collect::<std::collections::BTreeSet<_>>()
+    };
+    let set = |k: &[&str]| k.iter().map(|k| (*k).to_string()).collect::<std::collections::BTreeSet<_>>();
+    // Heute Mittag, nach 06:00 entstanden: kein d0.
+    assert_eq!(keys(0), set(&["i09", "i12", "r60", "r0"]));
+    // Übermorgen: vor 06:00 des Tages selbst und des Vortags, nicht mehr vor 06:00 von vor zwei Tagen (heute 06:00).
+    assert_eq!(keys(1), set(&["d0", "d1", "i09", "i12", "r60", "r0"]));
+    assert_eq!(rows[0]["r0"], json!(1234.6));
+}
+
+/// Echte Datenbank: Ein späterer Stand überschreibt nur, wofür er zählt; Vergangenes in `pv_forecasts` bleibt stehen.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[cfg_attr(not(dvhub_test_pg), ignore = "braucht DVHUB_TEST_PG")]
+async fn staende_und_vergangenes_bleiben() {
+    let db = postgres("om_vorlauf").await;
+    let (env, _logs) = test_env(cfg(180), DAY);
+    let store = ForecastStore::new(env);
+    store.ensure_schema(db.clone()).await.unwrap();
+    store.ensure_vintage_schema().await.unwrap();
+    let slot = "2027-06-21T12:00:00.000Z";
+    store
+        .upsert_vintages(&[json!({ "layer": "pvnode", "slot_utc": slot, "d1": 100, "r0": 100, "r0_issued_at": "2027-06-20T05:00:00Z" })])
+        .await
+        .unwrap();
+    store
+        .upsert_vintages(&[json!({ "layer": "pvnode", "slot_utc": slot, "r0": 200, "r0_issued_at": "2027-06-21T11:00:00Z" })])
+        .await
+        .unwrap();
+    let r = db.query("SELECT concat_ws(' ', d1::text, r0::text) AS x FROM pv_forecast_vintages", &[]).await.unwrap();
+    assert_eq!(r.rows[0]["x"], json!("100 200"));
+    store.prune_vintages("2027-07-01T00:00:00Z").await.unwrap();
+    assert!(db.query("SELECT 1 AS x FROM pv_forecast_vintages", &[]).await.unwrap().rows.is_empty());
+    // Vergangene und künftige Viertelstunde, je zweimal geschrieben.
+    let row = |t: &str, w: i64| json!({ "model": "pvnode", "ts_utc": t, "power_w": w });
+    for w in [1, 2] {
+        store.insert_pv_forecast_batch(&[row("2020-06-21T12:00:00Z", w), row("2099-06-21T12:00:00Z", w)]).await.unwrap();
+    }
+    let r = db.query("SELECT power_w::int::text AS x FROM pv_forecasts WHERE model = 'pvnode' ORDER BY ts_utc", &[]).await.unwrap();
+    assert_eq!(r.rows.iter().map(|r| r["x"].clone()).collect::<Vec<_>>(), vec![json!("1"), json!("2")]);
+}
+
+/// Echte Datenbank: Kappt nur ein Regler, zählen seine Viertelstunden als begrenzt, auch wenn die Summe rund bleibt.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[cfg_attr(not(dvhub_test_pg), ignore = "braucht DVHUB_TEST_PG")]
+async fn ein_gekappter_regler_wird_nicht_gelernt() {
+    use dvhub_forecast::pv_learning::PvLearning;
+    let db = postgres("om_regler").await;
+    db.batch(
+        "CREATE TABLE energy_slots_15m (series_key TEXT, source_kind TEXT, slot_start_utc TIMESTAMPTZ, value_num DOUBLE PRECISION,
+           unit TEXT, sample_count INTEGER, resolution_seconds INTEGER, quality TEXT, meta_json JSONB)",
+    )
+    .await
+    .unwrap();
+    let (env, _logs) = test_env(cfg(180), DAY);
+    let store = Arc::new(ForecastStore::new(env.clone()));
+    store.ensure_schema(db.clone()).await.unwrap();
+    store.ensure_weather_basis().await.unwrap();
+    // Gestern: Regler 1 steht zwei Stunden bei 2400 W, die Summe steigt und fällt mit Regler 2.
+    db.batch(
+        "INSERT INTO energy_slots_15m (series_key, source_kind, slot_start_utc, value_num, unit)
+         SELECT k, 'local_live', TIMESTAMPTZ '2027-06-20 10:00Z' + i * INTERVAL '15 minutes',
+                CASE k WHEN 'pv_mppt_1_w' THEN 2400 WHEN 'pv_mppt_2_w' THEN 1000 + 200 * i ELSE 3400 + 200 * i END, 'W'
+         FROM generate_series(0, 7) i, unnest(ARRAY['pv_mppt_1_w', 'pv_mppt_2_w', 'pv_total_w']) k",
+    )
+    .await
+    .unwrap();
+    let hit = PvLearning::new(env, Arc::clone(&store)).controller_plateaus(DAY - 2 * 24 * H).await.unwrap();
+    // Nur Regler 1 ist flach: seine acht Viertelstunden.
+    let want: std::collections::HashSet<i64> = (0..8).map(|i| DAY - 24 * H + 10 * H + i * H / 4).collect();
+    assert_eq!(hit, want);
+}
