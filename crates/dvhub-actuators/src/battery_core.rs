@@ -377,6 +377,10 @@ pub trait DriverP: Send + Sync {
     fn engaged_ms(&self, _ctx: &PCtx) -> Option<f64> {
         None
     }
+    /// Abstand, in dem `apply` mit `renew` kommt (Rust-Zusatz: ein Treiber kann ihn an die Dauer seines Befehls binden).
+    fn renew_every_ms(&self, opts: &Value) -> f64 {
+        js_num(get(opts, "renewEveryMs"))
+    }
     async fn apply(&self, cmd: &Value, ctx: &PCtx, prev: &Value, renew: bool) -> JsResult<()>;
     async fn release(&self, ctx: &PCtx, reason: &str, halt: bool) -> JsResult<()>;
     /// Not-Halt: Hat das Gerät die Rücknahme angenommen, ohne dass sie sich nachlesen lässt (SMA)? Dann bleibt sie offen und der
@@ -596,6 +600,46 @@ fn err_text(e: &JsError) -> String {
 // ---------------------------------------------------------------------------------------------------------------
 // io (Vertrag A) und ctx (Vertrag P)
 
+/// Nachfrist beim Rücklesen: Manche Geräte zeigen einen angenommenen Wert erst kurz danach. Weicht er ab, liest DVhub nach
+/// diesen Abständen erneut.
+pub const READBACK_AGAIN_MS: [u64; 3] = [200, 400, 900];
+
+static NODE_PARITY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Nur für den Abgleich mit den Node-Aufzeichnungen: ohne Nachfrist beim Rücklesen und ohne das vom Regeltakt
+/// unabhängige Lebenszeichen (beides kennt Node nicht, die Aufzeichnungen enthalten die Aufrufe dazu nicht).
+#[doc(hidden)]
+pub fn node_parity() {
+    NODE_PARITY.store(true, std::sync::atomic::Ordering::SeqCst);
+}
+
+fn parity() -> bool {
+    NODE_PARITY.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// Rücklesen mit Nachfrist. `stop` (Not-Halt während eines Writes, der keine Rücknahme ist) beendet das Warten sofort: Die
+/// Rücknahme wartet auf diesen Schritt.
+pub(crate) async fn readback<F, Fut>(mut read: F, ok: impl Fn(&[u16]) -> bool, stop: impl Fn() -> bool) -> JsResult<Vec<u16>>
+where
+    F: FnMut() -> Fut,
+    Fut: std::future::Future<Output = JsResult<Vec<u16>>>,
+{
+    let mut back = read().await?;
+    for ms in READBACK_AGAIN_MS {
+        if ok(&back) || parity() {
+            break;
+        }
+        for _ in 0..ms / 100 {
+            if stop() {
+                return Err(JsError::coded("emergency_stop_active", "emergency_stop_active"));
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        }
+        back = read().await?;
+    }
+    Ok(back)
+}
+
 /// Ein Write über `io.write(point, { fc, address, words, value, kind, action, source, readback })`.
 #[derive(Debug, Clone, Default)]
 pub struct IoWrite {
@@ -651,8 +695,10 @@ impl Io {
         let r = self.c.send_write(point, fc, w.address, &w.words, w.value, Some(&kind), &action, w.source.as_deref()).await?;
         let check = w.readback.unwrap_or(kind == "neutralize" || kind == "restore");
         if check {
-            let back = self.read(3, w.address, w.words.len() as u32).await?;
-            if !w.words.iter().enumerate().all(|(i, x)| back.get(i) == Some(x)) {
+            let same = |back: &[u16]| w.words.iter().enumerate().all(|(i, x)| back.get(i) == Some(x));
+            let undo = kind == "neutralize" || kind == "restore";
+            let back = readback(|| self.read(3, w.address, w.words.len() as u32), same, || !undo && self.c.halted()).await?;
+            if !same(&back) {
                 let n = w.words.len().min(back.len());
                 return Err(JsError::coded(
                     "readback_mismatch",
@@ -1242,7 +1288,12 @@ impl Inner {
         if spec.no_readback {
             return Ok(spec.words.clone());
         }
-        let back = self.read_regs(f64::from(spec.address), spec.words.len() as f64, 3.0).await?;
+        let same = |back: &[u16]| match &spec.verify {
+            Some(f) => f(back),
+            None => back.iter().enumerate().all(|(i, w)| spec.words.get(i) == Some(w)),
+        };
+        let back = readback(|| self.read_regs(f64::from(spec.address), spec.words.len() as f64, 3.0), same, || !restoring && self.halted())
+            .await?;
         self.s().readbacks += 1;
         let ok = match &spec.verify {
             Some(f) => f(&back),
@@ -2498,7 +2549,7 @@ impl Inner {
             }
             let ctx = {
                 let s = self.s();
-                obj([("info", s.info.clone()), ("opts", opts.clone()), ("lastKnown", s.last_known_cmd.clone())])
+                obj([("info", s.info.clone()), ("opts", opts.clone()), ("saved", s.saved.clone()), ("lastKnown", s.last_known_cmd.clone())])
             };
             let mut decision = decision.clone();
             let r = d.update(&io, &mut decision, prev_cmd.clone(), ctx).await?;
@@ -2604,11 +2655,19 @@ impl Inner {
         self.s().last_verify_mono = Some(m);
         let info = self.s().info.clone();
         let ctx = obj([("info", info), ("opts", self.opts_a())]);
-        let v = if d.has(AMethod::Verify) {
-            d.verify(&io, expected.clone(), ctx).await
+        let mut v = if d.has(AMethod::Verify) {
+            d.verify(&io, expected.clone(), ctx.clone()).await
         } else {
             Err(JsError { name: "TypeError".into(), ..JsError::new("driver.verify is not a function") })
         };
+        // Nachfrist: Ein träges Gerät zeigt den neuen Befehl erst kurz danach.
+        for ms in READBACK_AGAIN_MS {
+            if !v.as_ref().is_ok_and(|v| get(v, "state").and_then(Value::as_str) == Some("mismatch")) || self.halted() || parity() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
+            v = d.verify(&io, expected.clone(), ctx.clone()).await;
+        }
         let v = match v {
             Ok(v) => v,
             Err(e) => {
@@ -2934,7 +2993,7 @@ impl Inner {
         let Some(d) = self.p().cloned() else { return Ok(ok_idle()) };
         let lr = self.s().last_renew_at;
         let started = self.mono();
-        let renew = started - lr >= js_num(get(opts, "renewEveryMs"));
+        let renew = started - lr >= d.renew_every_ms(opts);
         let cur = self.s().cmd.clone();
         let read_fail = |e: &JsError| res([("ok", false.into()), ("readError", true.into()), ("error", e.message.clone().into())]);
         if same_cmd(&plan.cmd, &cur, js_num(get(opts, "stepW"))) && !renew {
@@ -3450,7 +3509,8 @@ impl BatteryCore {
             }
             let urgent = c.p().is_some_and(|d| d.deferred()) && (c.newly_blocked() | (owns && c.limit_exceeded(&opts).await));
             let due_regulate = urgent || c.mono() - lr >= js_num(get(&opts, "regulateEveryMs"));
-            let due_renew = owns && c.mono() - lrn >= js_num(get(&opts, "renewEveryMs"));
+            let renew_ms = c.p().map_or_else(|| js_num(get(&opts, "renewEveryMs")), |d| d.renew_every_ms(&opts));
+            let due_renew = owns && c.mono() - lrn >= renew_ms;
             if !due_regulate && !due_renew {
                 return ok_idle();
             }
@@ -3473,7 +3533,15 @@ impl BatteryCore {
         if !owns && t.is_none() && !pr {
             return ok_idle();
         }
+        // Ein Lebenszeichen darf nicht am längeren Regeltakt hängen (sonst läuft die Frist im Gerät ab).
+        let keepalive_due = owns
+            && !parity()
+            && c.a().is_some_and(|d| {
+                let every = d.keepalive_every_ms(&opts).ok().map_or(f64::NAN, |v| js_num(Some(&v)));
+                every > 0.0 && c.s().last_keepalive_mono.is_some_and(|l| c.mono() - l >= every)
+            });
         if let Some(ls) = ls
+            && !keepalive_due
             && c.mono() - ls < js_num(get(&opts, "regulateEveryMs")) - 250.0
         {
             let fresh = t.as_ref().is_some_and(|t| c.mono() - t.mono_at <= js_num(get(&opts, "targetMaxAgeMs")));

@@ -1,6 +1,6 @@
 # Growatt SPH (Speicher-Block 1000+) — Anzeige, Abregelung und eingeschränkte Akku-Steuerung (Beta)
 
-Stand 18.11.2026. Profil `growatt-sph` (`dvhub/hersteller/growatt-sph.json`).
+Stand 01.01.2027. Profil `growatt-sph` (`dvhub/hersteller/growatt-sph.json`).
 
 **Anzeige, Abregelung und eingeschränkte Akku-Steuerung — Akku-Steuerung am Gerät ungeprüft (Beta)** (Stand
 06.12.2026). DVhub liest die Anlage, regelt für Direktvermarktung und Negativpreis-Schutz ab und schaltet für den Akku
@@ -108,6 +108,32 @@ Growatt „Modbus RTU Protocol II“ V1.24 (Spiegel im Repo [johanmeijer/grott](
 Plexlog-Treiber `GrowattProtocollA` als Strukturhinweis (nur gelesen, kein Code übernommen).
 
 ## Akku-Steuerung (eingeschränkt, Beta)
+
+### Erster Weg: VPP-Fernsteuerung (befristet)
+
+Meldet das Gerät in Holding 30099 das VPP-Protokoll (200–299), steuert DVhub darüber. **Am Gerät ungeprüft.**
+
+| Register | Inhalt | Gespeichert | DVhub schreibt | Freigabe |
+|---|---|---|---|---|
+| 30100 Freigabe | 0/1 | ja | 1, nur wenn es anders steht | gesicherter Wert |
+| 30407 Fernsteuerung | 0/1 | nein | 1 | 0 |
+| 30408 Dauer | Minuten | nein | 5, alle 2 min erneuert | — |
+| 30409 Leistung | −100…+100 % (+ Laden) | nein | Rate wie unten | — |
+| 30410 Netzladen | 0/1 | ja | 1, nur zum Laden und wenn es 0 ist | gesicherter Wert |
+
+- **Rückfall:** Bleibt DVhub weg, endet der Befehl nach höchstens 5 Minuten. 30100 (und ggf. 30410) bleiben dann auf 1. Bei einem
+  anderen Growatt-Modell (MIN TL-XH) ruhte der Akku mit 30100 = 1 ohne Befehl fast ganz, bis 30100 wieder 0 war. Ob der SPH das auch tut,
+  ist offen. DVhub räumt beim nächsten Start auf.
+- Ob erneutes Schreiben die Dauer neu startet, belegt keine Quelle. DVhub prüft deshalb 30474 (Leistung, der das Gerät gerade
+  folgt) und schaltet 30407 aus und wieder ein, wenn das Gerät dem Befehl nicht mehr folgt.
+- Eine aktive Fernsteuerung (30407 ≠ 0) gehört einem anderen: DVhub übernimmt dann nicht. Kunden-Zeitfenster sperren die Übernahme
+  wie unten.
+
+Quellen (abgerufen 01.01.2027): Growatt „VPP Communication Protocol“ V2.03,
+[0xAHA/Growatt_ModbusTCP](https://github.com/0xAHA/Growatt_ModbusTCP),
+[wills106/homeassistant-solax-modbus](https://github.com/wills106/homeassistant-solax-modbus).
+
+### Sonst: Zeitfenster
 
 **Am Gerät ungeprüft.** Quelle ist allein die Herstellerdoku Growatt „Inverter Modbus RTU Protocol II“ V1.24 (Spiegel
 <https://github.com/johanmeijer/grott/raw/master/documentatie/Growatt-Inverter-Modbus-RTU-Protocol-II-V1-24-English-new.pdf>),

@@ -1,12 +1,16 @@
 //! `services/inverter/actuators/growatt-sph.js` @84694cce — Growatt SPH über Prioritäts-Zeitfenster.
 //!
+//! Meldet das Gerät Growatts VPP-Protokoll (Holding 30099 = 2xx, Rust-Zusatz), steuert DVhub zuerst darüber: flüchtiger Befehl
+//! mit Dauer (30407 an, 30408 Minuten, 30409 Leistung ±%), Freigabe 30100 und Netzladen 30410 (Growatt „VPP Communication
+//! Protocol“ V2.03). Bleibt die Erneuerung aus, endet der Befehl im Gerät. Sonst wie folgt:
+//!
 //! Kein Leistungsregister, kein Watchdog: DVhub setzt Fenster 1 von „Battery First“ (1090 Rate/Stopp-SoC/Netzladen,
 //! 1100–1102 Fenster) bzw. „Grid First“ (1070, 1080–1082) auf den ganzen Tag. Eigene Entscheidung (`decide`) mit
 //! Haltezeit; jeder Schreibversuch wird vorher gemerkt (`persistCommand`/`noteAttempt`), damit die Freigabe nach einem
 //! Neustart weiß, was DVhub geschrieben haben kann (H-8: nur DVhubs eigene Werte zurück).
 
-use crate::a_util::{coded, exception_12, f, fc16};
-use crate::battery_core::{AMethod, DriverA, Io, Lv};
+use crate::a_util::{coded, exception_12, f, fc16, modbus_exception};
+use crate::battery_core::{AMethod, DriverA, Io, IoWrite, Lv};
 use crate::js::{JsError, JsResult, get, is_true, js_truthy, math_round, num, obj};
 use crate::p_util::n2s;
 use async_trait::async_trait;
@@ -20,6 +24,112 @@ pub const BAT_PARAMS: u32 = 1090;
 pub const BAT_SLOT1: u32 = 1100;
 pub const SLOTS_4_6: u32 = 1017;
 pub const WHOLE_DAY: [u16; 2] = [0x0000, (23 << 8) | 59];
+/// VPP: Protokollversion (nur gelesen, 201 = V2.01).
+pub const VPP_VERSION: u32 = 30099;
+/// VPP: Freigabe der Fernsteuerung (dauerhaft gespeichert).
+pub const VPP_AUTHORITY: u32 = 30100;
+/// VPP: Fernsteuerung an, Dauer in Minuten, Leistung in % (+ Laden); alle drei nicht gespeichert.
+pub const VPP_REMOTE: u32 = 30407;
+pub const VPP_MINUTES: u32 = 30408;
+pub const VPP_PERCENT: u32 = 30409;
+/// VPP: Laden aus dem Netz erlaubt (dauerhaft gespeichert).
+pub const VPP_AC_CHARGE: u32 = 30410;
+/// VPP: Leistung, der das Gerät gerade folgt (nur gelesen).
+pub const VPP_ACTUAL: u32 = 30474;
+/// Dauer je Befehl und Abstand der Erneuerung.
+const VPP_DURATION_MIN: u16 = 5;
+const VPP_RENEW_MS: u64 = 120_000;
+
+fn is_vpp(v: Option<&Value>) -> bool {
+    v.and_then(|v| get(v, "vpp")).is_some_and(|x| js_truthy(Some(x)))
+}
+
+fn vpp_percent(cmd: &Value) -> u16 {
+    let r = f(cmd, "ratePct") as i16;
+    (if mode_of(cmd) == Some("batFirst") { r } else { -r }) as u16
+}
+
+async fn single(io: &Io, point: &str, address: u32, value: u16, kind: Option<&str>, action: Option<&str>) -> JsResult<()> {
+    let w = IoWrite {
+        fc: Some(6),
+        address,
+        words: vec![value],
+        value: Some(f64::from(value as i16)),
+        kind: kind.map(Into::into),
+        action: action.map(Into::into),
+        ..IoWrite::default()
+    };
+    io.write(point, w).await.map(|_| ())
+}
+
+/// VPP-Befehl setzen (und damit erneuern): Dauer und Leistung vor dem Einschalten.
+async fn vpp_command(io: &Io, cmd: &Value, kind: Option<&str>) -> JsResult<()> {
+    single(io, "growattVppMinutes", VPP_MINUTES, VPP_DURATION_MIN, kind, kind).await?;
+    single(io, "growattVppPower", VPP_PERCENT, vpp_percent(cmd), kind, kind).await?;
+    single(io, "growattVppRemote", VPP_REMOTE, 1, kind, kind).await
+}
+
+async fn vpp_write(io: &Io, cmd: &mut Value) -> JsResult<()> {
+    let mode = mode_of(cmd).unwrap_or_default().to_string();
+    if let Value::Object(m) = cmd {
+        m.insert("vpp".into(), true.into());
+    }
+    if io.read(3, VPP_AUTHORITY, 1).await?[0] != 1 {
+        single(io, "growattVppAuthority", VPP_AUTHORITY, 1, None, None).await?;
+    }
+    if mode == "batFirst" && io.read(3, VPP_AC_CHARGE, 1).await?[0] == 0 {
+        single(io, "growattVppAcCharge", VPP_AC_CHARGE, 1, None, None).await?;
+    }
+    vpp_command(io, cmd, None).await
+}
+
+/// Fernsteuerung aus, dann die Freigabe auf den gesicherten Wert (Reihenfolge: Freigabe zuletzt).
+async fn vpp_off(io: &Io, saved: &Value) -> JsResult<()> {
+    let (k, a) = (Some("neutralize"), Some("haltNeutralize"));
+    single(io, "growattVppRemote", VPP_REMOTE, 0, k, a).await?;
+    if get(&saved["vpp"], "authority").and_then(Value::as_u64) == Some(0) && io.read(3, VPP_AUTHORITY, 1).await?[0] == 1 {
+        single(io, "growattVppAuthority", VPP_AUTHORITY, 0, k, a).await?;
+    }
+    Ok(())
+}
+
+/// Nach der Rücknahme: gesicherte Werte, die DVhub geändert hat.
+async fn vpp_restore(io: &Io, saved: &Value) -> JsResult<()> {
+    let v = &saved["vpp"];
+    for (point, address, key, ours) in
+        [("growattVppAuthority", VPP_AUTHORITY, "authority", 1), ("growattVppAcCharge", VPP_AC_CHARGE, "ac", 1)]
+    {
+        let Some(want) = get(v, key).and_then(Value::as_u64).map(|x| x as u16) else { continue };
+        if want != ours && io.read(3, address, 1).await?[0] == ours {
+            single(io, point, address, want, Some("restore"), Some("autoRestore")).await?;
+        }
+    }
+    Ok(())
+}
+
+/// VPP nutzbar? `Ok(None)`: Gerät meldet es nicht (Zeitfenster wie bisher).
+async fn vpp_probe(io: &Io) -> JsResult<Option<[u16; 2]>> {
+    let read = async {
+        if !(200..300).contains(&io.read(3, VPP_VERSION, 1).await?[0]) {
+            return Ok(None);
+        }
+        let authority = io.read(3, VPP_AUTHORITY, 1).await?[0];
+        let remote = io.read(3, VPP_REMOTE, 4).await?;
+        io.read(3, VPP_ACTUAL, 1).await?;
+        if remote[0] != 0 {
+            return Err(coded(
+                "foreign_control",
+                "Growatt: VPP-Fernsteuerung ist schon aktiv — eine andere Steuerung führt den Wechselrichter.".into(),
+            ));
+        }
+        Ok(Some([authority, remote[3]]))
+    }
+    .await;
+    match read {
+        Err(e) if modbus_exception(&e.message) => Ok(None),
+        other => other,
+    }
+}
 
 fn fin(v: Option<&Value>) -> bool {
     v.is_some_and(|x| !x.is_null()) && crate::js::js_num(v).is_finite()
@@ -232,7 +342,26 @@ impl DriverA for GrowattSph {
         serde_json::json!({"minModeDwellMs": 600000, "chargeStopSocPct": 100, "regulateEveryMs": 30000})
     }
     fn has(&self, m: AMethod) -> bool {
-        !matches!(m, AMethod::Keepalive | AMethod::KeepaliveEveryMs)
+        let _ = m;
+        true
+    }
+    fn update_refreshes_watchdog(&self) -> bool {
+        true
+    }
+    fn keepalive_every_ms(&self, _opts: &Value) -> JsResult<Value> {
+        Ok(VPP_RENEW_MS.into())
+    }
+    /// Erneuert den VPP-Befehl. Folgt das Gerät ihm nicht mehr (30474), wird die Fernsteuerung neu eingeschaltet.
+    async fn keepalive(&self, io: &Io, _ctx: Value) -> JsResult<Value> {
+        let cmd = io.last_command();
+        if !is_vpp(Some(&cmd)) {
+            return Ok(Value::Null);
+        }
+        if io.read(3, VPP_ACTUAL, 1).await?[0] != vpp_percent(&cmd) {
+            single(io, "growattVppRemote", VPP_REMOTE, 0, Some("keepalive"), Some("keepalive")).await?;
+        }
+        vpp_command(io, &cmd, Some("keepalive")).await?;
+        Ok(Value::Null)
     }
     fn persist_command(&self) -> bool {
         true
@@ -289,20 +418,26 @@ impl DriverA for GrowattSph {
                 ),
             ]));
         }
+        let vpp = match vpp_probe(io).await {
+            Ok(v) => v,
+            Err(e) if e.code_is("foreign_control") => {
+                return Ok(obj([("ok", false.into()), ("error", "foreign_control".into()), ("text", e.message.into())]));
+            }
+            Err(e) => {
+                return Ok(obj([("ok", false.into()), ("readError", true.into()), ("error", format!("read_vpp: {}", e.message).into())]));
+            }
+        };
         let wj = crate::js::words_json;
-        Ok(obj([
-            ("ok", true.into()),
-            ("info", obj([("ratedW", Value::Null)])),
-            (
-                "saved",
-                obj([
-                    ("gridParams", wj(&a.grid_params)),
-                    ("gridSlot", wj(&a.grid[..3])),
-                    ("batParams", wj(&a.bat_params)),
-                    ("batSlot", wj(&a.bat[..3])),
-                ]),
-            ),
-        ]))
+        let mut saved = obj([
+            ("gridParams", wj(&a.grid_params)),
+            ("gridSlot", wj(&a.grid[..3])),
+            ("batParams", wj(&a.bat_params)),
+            ("batSlot", wj(&a.bat[..3])),
+        ]);
+        if let Some([authority, ac]) = vpp {
+            saved = obj([("vpp", obj([("authority", authority.into()), ("ac", ac.into())]))]);
+        }
+        Ok(obj([("ok", true.into()), ("info", obj([("ratedW", Value::Null), ("vpp", vpp.is_some().into())])), ("saved", saved)]))
     }
     fn decide(&self, io: &Io, args: Value) -> JsResult<Value> {
         let s = f(&args, "setpointW");
@@ -407,10 +542,18 @@ impl DriverA for GrowattSph {
     }
     async fn enter(&self, io: &Io, decision: &mut Value, ctx: Value) -> JsResult<Value> {
         let lk = get(&ctx, "lastKnown").cloned().unwrap_or(Value::Null);
-        write_mode(io, decision, &lk).await?;
+        if is_vpp(get(&ctx, "saved")) {
+            vpp_write(io, decision).await?;
+        } else {
+            write_mode(io, decision, &lk).await?;
+        }
         Ok(Value::Null)
     }
     async fn update(&self, io: &Io, decision: &mut Value, prev: Value, ctx: Value) -> JsResult<Value> {
+        if is_vpp(get(&ctx, "saved")) {
+            vpp_write(io, decision).await?;
+            return Ok(obj([("written", true.into())]));
+        }
         let mode = mode_of(decision).unwrap_or_default().to_string();
         let other = if mode == "batFirst" { "gridFirst" } else { "batFirst" };
         let lk = get(&ctx, "lastKnown").filter(|v| !v.is_null()).cloned();
@@ -427,6 +570,18 @@ impl DriverA for GrowattSph {
         Ok(obj([("written", true.into())]))
     }
     async fn exit(&self, io: &Io, ctx: Value) -> JsResult<Value> {
+        if is_vpp(get(&ctx, "saved")) {
+            let saved = ctx["saved"].clone();
+            vpp_off(io, &saved).await?;
+            if js_truthy(get(&ctx, "halt")) {
+                return Ok(obj([(
+                    "pendingRestore",
+                    obj([("cleanup", true.into()), ("saved", saved), ("cmd", obj([("vpp", true.into())]))]),
+                )]));
+            }
+            vpp_restore(io, &saved).await?;
+            return Ok(obj([]));
+        }
         let cmd = io.last_command();
         let lk = io.last_known_command();
         let known = if lk.is_null() { cmd.clone() } else { lk };
@@ -466,10 +621,34 @@ impl DriverA for GrowattSph {
         Ok(Value::Null)
     }
     async fn cleanup(&self, io: &Io, saved: Value, cmd: Value) -> JsResult<Value> {
-        cleanup(io, &saved, &cmd).await?;
+        if is_vpp(Some(&saved)) {
+            vpp_restore(io, &saved).await?;
+        } else {
+            cleanup(io, &saved, &cmd).await?;
+        }
         Ok(Value::Null)
     }
     async fn verify(&self, io: &Io, expected: Value, _ctx: Value) -> JsResult<Value> {
+        if is_vpp(Some(&expected)) {
+            let authority = io.read(3, VPP_AUTHORITY, 1).await?[0];
+            let r = io.read(3, VPP_REMOTE, 3).await?;
+            if authority == 0 || r[0] == 0 {
+                return Ok(obj([
+                    ("state", "idle".into()),
+                    ("text", "Growatt: VPP-Fernsteuerung ist aus (Dauer abgelaufen oder Neustart).".into()),
+                ]));
+            }
+            let want = vpp_percent(&expected);
+            if r[2] != want {
+                let (got, want) = (r[2] as i16, want as i16);
+                return Ok(obj([
+                    ("state", "mismatch".into()),
+                    ("got", got.into()),
+                    ("text", format!("Growatt: VPP-Leistung {got} % statt {want} %.").into()),
+                ]));
+            }
+            return Ok(obj([("state", "ours".into())]));
+        }
         let a = read_all(io).await?;
         let bat = mode_of(&expected) == Some("batFirst");
         let own = if bat { &a.bat } else { &a.grid };

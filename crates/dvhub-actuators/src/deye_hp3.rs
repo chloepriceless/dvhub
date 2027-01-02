@@ -135,6 +135,13 @@ impl DriverA for DeyeRemote {
             }
         };
         let mode = regs[0];
+        if mode == 0xffff {
+            return Ok(obj([
+                ("ok", false.into()),
+                ("error", "remote_mode_unavailable".into()),
+                ("text", format!("{}: Fernsteuerung nicht verfügbar (Register 1100 = 0xFFFF) — DVhub schreibt nichts.", self.label).into()),
+            ]));
+        }
         if (1..=3).contains(&mode) {
             return Ok(obj([
                 ("ok", false.into()),

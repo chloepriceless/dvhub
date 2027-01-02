@@ -294,6 +294,7 @@ async fn play(spur: &Value) -> Result<usize, String> {
 
 #[tokio::test]
 async fn host_spur_wie_node() {
+    dvhub_actuators::battery_core::node_parity();
     let mut played = 0;
     let mut checks = 0;
     let mut errors = Vec::new();
