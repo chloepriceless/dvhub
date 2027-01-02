@@ -51,7 +51,7 @@ const HINTS = {
   solcast: {
     disabled: 'Solcast ist ausgeschaltet (Einstellungen → Prognosen → Solcast aktiv)',
     missing_api_key: `kein API-Key hinterlegt (${WHERE_PROVIDERS} → Solcast)`,
-    missing_site_id: `keine Site-ID hinterlegt (${WHERE_PROVIDERS} → Solcast)`,
+    missing_site_id: `keine Resource ID hinterlegt (${WHERE_PROVIDERS} → Solcast)`,
   },
   pvnode: {
     missing_api_key: `kein API-Key hinterlegt (${WHERE_PROVIDERS} → pvnode)`,
@@ -95,9 +95,9 @@ function finiteCoord(v) {
   return v != null && String(v).trim() !== '' && Number.isFinite(Number(v));
 }
 
-// Solcast (solcast-client.js fetchPvForecast): API-Key UND Site-ID, sonst kein Abruf. Der Schalter
+// Solcast (solcast-client.js fetchPvForecast): API-Key UND Resource ID, sonst kein Abruf. Der Schalter
 // „Solcast aktiv“ (forecast.solcast.enabled) zählt, wenn er ausdrücklich false ist; fehlt er (ältere
-// Configs), gilt Solcast mit Key + Site-ID als eingeschaltet (so lief es bisher).
+// Configs), gilt Solcast mit Key + Resource ID als eingeschaltet (so lief es bisher).
 function solcastSetup(cfg) {
   const sc = cfg?.forecast?.solcast || {};
   if (sc.enabled === false) return missing('solcast', 'disabled');

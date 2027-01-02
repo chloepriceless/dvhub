@@ -18,6 +18,10 @@ verweist hierher.
 - **Zurück auf 1.1.1, GoodWe:** Steht in der Konfigurationsdatei ein Block `goodwe`, vorher die GoodWe-Akkusteuerung ausschalten, warten, bis der Akku
   wieder selbst regelt, und den Block löschen. 1.1.1 kennt ihn nicht und speichert sonst keine Einstellungen mehr. 1.1.1 steuert GoodWe ohne Schalter.
 
+### Solcast: „Resource ID“ (Issue #63)
+- Das Feld heißt jetzt wie bei Solcast „Resource ID“ statt „Site-ID“.
+- Eine Resource ID (xxxx-xxxx-xxxx-xxxx) lässt sich in den Integrationen speichern. Bisher verlangte das Feld dort eine UUID und lehnte sie ab.
+
 ### Zugang und API-Token (Issue #64)
 - DVhub lässt dich nicht mehr aussperren: Ohne API-Token lässt sich der Zugriffsschutz nicht auf „Eingeschränkt“ oder „Strikt“ stellen, und bei
   diesen Stufen lässt sich das Token nicht leeren oder zurückziehen. Ein Token mit Leerzeichen oder Umlauten wird nicht mehr gespeichert.

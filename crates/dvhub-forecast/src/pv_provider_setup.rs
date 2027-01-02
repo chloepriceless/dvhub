@@ -39,7 +39,7 @@ fn hint(provider: &str, reason: &str) -> Option<String> {
     let s = match (provider, reason) {
         ("solcast", "disabled") => "Solcast ist ausgeschaltet (Einstellungen → Prognosen → Solcast aktiv)".into(),
         ("solcast", "missing_api_key") => format!("kein API-Key hinterlegt ({WHERE_PROVIDERS} → Solcast)"),
-        ("solcast", "missing_site_id") => format!("keine Site-ID hinterlegt ({WHERE_PROVIDERS} → Solcast)"),
+        ("solcast", "missing_site_id") => format!("keine Resource ID hinterlegt ({WHERE_PROVIDERS} → Solcast)"),
         ("pvnode", "missing_api_key") => format!("kein API-Key hinterlegt ({WHERE_PROVIDERS} → pvnode)"),
         ("pvnode", "missing_location") => {
             format!("weder Standort-ID noch Standort für die Inline-Prognose ({WHERE_PLANT} → Standort)")

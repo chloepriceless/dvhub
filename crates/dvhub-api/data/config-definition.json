@@ -5713,7 +5713,7 @@
         "label": "Solcast aktiv",
         "type": "boolean",
         "default": true,
-        "help": "Nimmt Solcast in die PV-Prognose auf. Wirkt nur mit API-Key und Site-ID (Integrationen → PV-Forecast-Provider). Aus = Solcast wird nicht abgefragt und zählt nicht im Ensemble."
+        "help": "Nimmt Solcast in die PV-Prognose auf. Wirkt nur mit API-Key und Resource ID (Integrationen → PV-Forecast-Provider). Aus = Solcast wird nicht abgefragt und zählt nicht im Ensemble."
       },
       {
         "section": "forecast",
@@ -5731,9 +5731,9 @@
         "groupLabel": "Solcast",
         "groupDescription": "Solcast Cloud-API für hochpräzise PV-Prognosen.",
         "path": "forecast.solcast.siteId",
-        "label": "Solcast Site-ID",
+        "label": "Solcast Resource ID",
         "type": "text",
-        "help": "Resource-ID der Solcast-Site (z.B. \"1234-5678-abcd\")."
+        "help": "Resource ID deiner Rooftop-Site bei Solcast (Format xxxx-xxxx-xxxx-xxxx)."
       },
       {
         "section": "forecast",

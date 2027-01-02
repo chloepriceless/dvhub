@@ -4933,10 +4933,10 @@ function buildFieldDefinitions() {
       path: 'forecast.solcast.enabled',
       label: 'Solcast aktiv',
       type: 'boolean',
-      // Ohne gespeicherten Wert gilt Solcast mit API-Key + Site-ID als eingeschaltet
+      // Ohne gespeicherten Wert gilt Solcast mit API-Key + Resource ID als eingeschaltet
       // (pv-provider-setup.js) \u2014 die Anzeige zeigt das auch so.
       default: true,
-      help: 'Nimmt Solcast in die PV-Prognose auf. Wirkt nur mit API-Key und Site-ID (Integrationen \u2192 PV-Forecast-Provider). Aus = Solcast wird nicht abgefragt und z\u00e4hlt nicht im Ensemble.'
+      help: 'Nimmt Solcast in die PV-Prognose auf. Wirkt nur mit API-Key und Resource ID (Integrationen \u2192 PV-Forecast-Provider). Aus = Solcast wird nicht abgefragt und z\u00e4hlt nicht im Ensemble.'
     },
     {
       section: 'forecast',
@@ -4954,9 +4954,9 @@ function buildFieldDefinitions() {
       groupLabel: 'Solcast',
       groupDescription: 'Solcast Cloud-API f\u00fcr hochpr\u00e4zise PV-Prognosen.',
       path: 'forecast.solcast.siteId',
-      label: 'Solcast Site-ID',
+      label: 'Solcast Resource ID',
       type: 'text',
-      help: 'Resource-ID der Solcast-Site (z.B. "1234-5678-abcd").'
+      help: 'Resource ID deiner Rooftop-Site bei Solcast (Format xxxx-xxxx-xxxx-xxxx).'
     },
     {
       section: 'forecast',
@@ -6941,10 +6941,10 @@ function sanitizeManufacturerId(raw, value, warnings) {
 // Christin 19.11.2026 („nicht eingerichtete PV-Dienste nicht ins Ensemble“): Der Schalter „Solcast aktiv“
 // (forecast.solcast.enabled) wirkt jetzt — die Prognose liest ihn (services/forecast/pv-provider-setup.js).
 // Bis dahin las ihn nie jemand, und das Integrationen-Fenster schrieb seit 21.05.2026 beim Speichern von
-// Key + Site-ID still `enabled: false` (es hat keinen Schalter). Solche Anlagen liefen trotzdem mit Solcast.
+// Key + Resource ID still `enabled: false` (es hat keinen Schalter). Solche Anlagen liefen trotzdem mit Solcast.
 // Damit sie nach dem Update nicht still ohne Solcast dastehen, einmal auf den bisher WIRKSAMEN Stand heben:
-// Key + Site-ID + false → true. Die Marke enabledHonored sorgt dafür, dass ein danach bewusst gesetztes
-// „aus“ nicht erneut umgestellt wird (sie wandert mit jedem Speichern mit). Ohne Key/Site-ID bleibt der
+// Key + Resource ID + false → true. Die Marke enabledHonored sorgt dafür, dass ein danach bewusst gesetztes
+// „aus“ nicht erneut umgestellt wird (sie wandert mit jedem Speichern mit). Ohne Key/Resource ID bleibt der
 // Wert, wie er ist — Solcast ist dann ohnehin nicht eingerichtet.
 function migrateSolcastEnabled(raw) {
   const sc = raw?.forecast?.solcast;

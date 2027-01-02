@@ -4161,9 +4161,9 @@
     if (provider === 'solcast') {
       // apiKey == '***' (= keep-existing): skip length check.
       if (body.apiKey !== '***' && body.apiKey && body.apiKey.length < 20) errors.push('API-Key muss mindestens 20 Zeichen haben.');
-      // UUID v4 / generic UUID format (8-4-4-4-12 hex).
-      if (body.siteId && !/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(body.siteId)) {
-        errors.push('Site-ID im UUID-Format erwartet (8-4-4-4-12 Hex-Zeichen).');
+      // Resource ID von Solcast: vier Vierergruppen (z. B. cbf6-a872-1cb2-566f); eine UUID bleibt erlaubt.
+      if (body.siteId && !/^([0-9a-f]{4}(-[0-9a-f]{4}){3}|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i.test(body.siteId)) {
+        errors.push('Resource ID im Format xxxx-xxxx-xxxx-xxxx erwartet.');
       }
     } else if (provider === 'pvnode') {
       if (body.apiKey !== '***' && body.apiKey && body.apiKey.length < 20) errors.push('API-Key muss mindestens 20 Zeichen haben.');
