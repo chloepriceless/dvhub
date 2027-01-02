@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 const Q: i64 = 900_000;
 const DAY: i64 = 86_400_000;
 const BIAS_DAYS: usize = 14;
-const BIAS_MIN_DAYS: usize = 5;
+pub(crate) const BIAS_MIN_DAYS: usize = 5;
 const BIAS_CLAMP: (f64, f64) = (0.5, 1.3);
 const LONG_DAYS: usize = 28;
 const LONG_MIN_DAYS: usize = 7;
@@ -87,6 +87,8 @@ pub struct Learned {
     /// Gewichte aus den Fehlern ohne Faktor (gelten, wenn der Faktor abgeschaltet ist).
     pub weights_raw: Option<Map<String, Value>>,
     pub days: HashMap<String, usize>,
+    /// Erster Ortstag mit gezähltem Stand je Dienst (für die Anzeige).
+    pub since: HashMap<String, String>,
 }
 
 pub struct History<'a> {
@@ -247,6 +249,21 @@ impl PvLearning {
             AND (s.layer <> ALL($2::text[]) OR s.fetched_at >= (SELECT at FROM pv_learning_basis WHERE key = 'weather'))
             AND (s.layer <> 'pvlib' OR s.fetched_at >= (SELECT at FROM pv_learning_basis WHERE key = 'pvlib'))";
         let weather = format!("{{{}}}", WEATHER_MODELS.join(","));
+        let first = "
+          SELECT s.layer, MIN(s.slot_utc) AS since FROM forecast_snapshots s
+          WHERE s.fetched_at < s.slot_utc
+            AND (s.layer <> ALL($1::text[]) OR s.fetched_at >= (SELECT at FROM pv_learning_basis WHERE key = 'weather'))
+            AND (s.layer <> 'pvlib' OR s.fetched_at >= (SELECT at FROM pv_learning_basis WHERE key = 'pvlib'))
+          GROUP BY s.layer";
+        let since: HashMap<String, String> = self
+            .store
+            .query(first, &[json!(weather)])
+            .await
+            .map_err(err)?
+            .rows
+            .iter()
+            .filter_map(|r| Some((r.get("layer")?.as_str()?.to_string(), tz::local_date(js::ts_of(r.get("since"))?, zone))))
+            .collect();
         let mut snapshots: HashMap<String, BTreeMap<i64, f64>> = HashMap::new();
         for r in self.store.query(snap, &[json!(js::iso(from)), json!(weather)]).await.map_err(err)?.rows {
             if let (Some(p), Some(t), w) =
@@ -281,7 +298,7 @@ impl PvLearning {
             .store
             .query("DELETE FROM pv_curtailed_slots WHERE slot_utc < $1::text::timestamptz", &[json!(js::iso(from - 30 * DAY))])
             .await;
-        Ok(learn(&History { snapshots: &snapshots, actual: &actual, curtailed: &curtailed, today, zone, location }))
+        Ok(Learned { since, ..learn(&History { snapshots: &snapshots, actual: &actual, curtailed: &curtailed, today, zone, location }) })
     }
 
     /// Gelerntes für heute, mit den Schaltern `forecast.pv.correction.{biasEnabled,longWeightsEnabled}` (ab Werk an).

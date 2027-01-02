@@ -62,6 +62,7 @@ verweist hierher.
 - Das gespeicherte Wetter wird beim ersten Start einmal umgestellt, es geht nichts verloren. Gelernte Werte der Abregelung rechnet DVhub danach
   von selbst neu.
 - **Liefert ein Prognose-Anbieter nur noch Stundenwerte**, bleiben keine alten Viertelstunden mehr dazwischen stehen.
+- Neu: Im Prognose-Inspektor zeigt „Prognose-Korrektur“ je Dienst den gelernten Faktor, sein Gewicht und seit wann gelernt wird.
 - **Die PV-Prognose lernt jetzt von deiner Anlage.** Je Dienst gleicht DVhub dauerhafte Abweichungen aus und gewichtet die
   Mischung nach den letzten 28 Tagen. Abgeregelte Zeiten zählen nicht mit.
 - **Solcast und VRM lagen in der Mischung 8 bis 22 Minuten zu spät.** Ihre Halbstunden- und Stundenwerte gelten jetzt für ihren Zeitraum.

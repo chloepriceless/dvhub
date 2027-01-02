@@ -5905,6 +5905,29 @@ function pvProvidersOutOfEnsembleLines(payload, outOfEnsemble) {
   return lines;
 }
 
+// Zeilen der Tabelle „Prognose-Korrektur“. Pure → test/settings-pv-correction.test.js.
+function pvCorrectionRows(payload) {
+  return ((payload && payload.correction) || []).map(function (r) {
+    var factor = r.factor == null
+      ? (r.days < 5 ? 'lernt ' + r.days + '/5 Tage' : '–')
+      : Number(r.factor).toFixed(2).replace('.', ',');
+    var weight = r.weight == null ? '–' : Math.round(Number(r.weight) * 100) + ' %';
+    var d = String(r.since || '').split('-');
+    return [r.label || r.provider, factor, weight, d.length === 3 ? d[2] + '.' + d[1] + '.' + d[0].slice(2) : '–'];
+  });
+}
+
+function renderPvCorrection(payload) {
+  var box = document.querySelector('[data-inspector-box="pv-correction"]');
+  var tbody = document.querySelector('[data-inspector-tbody="pv-correction"]');
+  if (!box || !tbody) return;
+  var rows = pvCorrectionRows(payload);
+  box.classList.toggle('u-hidden', !rows.length);
+  tbody.innerHTML = rows.map(function (r) {
+    return '<tr>' + r.map(function (c) { return '<td>' + escHtmlForecastInspector(c) + '</td>'; }).join('') + '</tr>';
+  }).join('');
+}
+
 function renderPvProvidersInspector(payload) {
   if (!payload || !payload.providers) return;
   var providers = payload.providers || {};
@@ -6008,6 +6031,8 @@ function renderPvProvidersInspector(payload) {
       pvBanner.innerHTML = '';
     }
   }
+
+  renderPvCorrection(payload);
 
   // 5. Detail-meta — slot count + window length.
   var meta = document.querySelector('[data-inspector-meta="pv-providers"]');

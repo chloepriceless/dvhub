@@ -57,6 +57,14 @@ gibt).
 
 Kürzt DVhub gerade, steht das im Leitstand bei der PV-Tagesprognose.
 
+**Prognose-Korrektur** (Einstellungen, Reiter „Prognose-Daten“, Kasten „PV-Provider“) zeigt je Dienst:
+
+- **Faktor:** Damit wird seine Prognose umgerechnet. 0,90 heißt, er lag zuletzt rund 10 % zu hoch. „–“ heißt, dieser Teil
+  ist abgeschaltet.
+- **Gewicht:** sein Anteil an der Mischung. Nach einem Update, das die Rechnung eines Dienstes ändert, beginnt er neu: Bis
+  7 Tage zusammen sind, steht dort 0 %, sofern andere Dienste schon länger gelernt sind.
+- **Daten seit:** der erste Tag, der für diesen Dienst zählt.
+
 <a id="forecast.pv.correction.biasEnabled"></a>
 ## PV-Prognose am Ertrag nachführen
 

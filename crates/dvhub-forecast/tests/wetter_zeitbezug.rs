@@ -417,6 +417,12 @@ async fn gelernt_und_am_ertrag_nachgefuehrt() {
     rt.pv.run_forecast().await.unwrap();
     let learned = day(&state(&rt)) / raw;
     assert!((learned - 0.8).abs() < 0.002, "{learned}");
+    // Anzeige im PV-Teil: Faktor, Gewicht und seit wann.
+    let insp = rt.inspector.get_pv_providers(None, None).await;
+    let row = &insp["correction"][0];
+    assert_eq!((row["provider"].as_str(), row["days"].as_i64()), (Some("open_meteo"), Some(14)), "{insp}");
+    assert!((row["factor"].as_f64().unwrap() - 0.8).abs() < 0.002, "{row}");
+    assert_eq!((row["weight"].as_f64(), row["since"].as_str()), (Some(1.0), Some("2027-06-01")), "{row}");
     let mut off = c.clone();
     off["forecast"]["pv"]["correction"] = json!({ "biasEnabled": false });
     let plain = build(off);

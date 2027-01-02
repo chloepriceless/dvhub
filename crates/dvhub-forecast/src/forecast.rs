@@ -307,7 +307,8 @@ impl ForecastRuntime {
             Some(store.clone()),
             has_tel().then(|| actuals.clone() as Arc<dyn LoadActuals>),
             Some(Arc::new(move || plan_pv_providers(&plan_cfg.cfg(), true).to_json())),
-        );
+        )
+        .with_learning(Arc::clone(&learning));
         let rt = Arc::new(Self {
             env,
             state,
