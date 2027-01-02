@@ -109,13 +109,18 @@ impl ForecastStore {
         let columns = crate::pv_vintages::COLUMNS;
         let width = columns.len() + 2;
         let keep: Vec<String> = columns.iter().map(|c| format!("{c} = COALESCE(EXCLUDED.{c}, pv_forecast_vintages.{c})")).collect();
+        // Nur Zeilen mit geändertem Wert neu schreiben (SD-Karten); ein neuer Zeitpunkt allein zählt nicht.
+        let values = columns.iter().filter(|c| !c.ends_with("_issued_at"));
+        let (old, new): (Vec<String>, Vec<String>) =
+            values.map(|c| (format!("pv_forecast_vintages.{c}"), format!("COALESCE(EXCLUDED.{c}, pv_forecast_vintages.{c})"))).unzip();
+        let changed = format!("ROW({}) IS DISTINCT FROM ROW({})", old.join(", "), new.join(", "));
         for chunk in rows.chunks(2000) {
             let params: Vec<Value> = chunk
                 .iter()
                 .flat_map(|r| ["layer", "slot_utc"].iter().chain(columns.iter()).map(|k| r.get(*k).cloned().unwrap_or(Value::Null)))
                 .collect();
             let sql = format!(
-                "INSERT INTO pv_forecast_vintages (layer, slot_utc, {}) VALUES {} ON CONFLICT (layer, slot_utc) DO UPDATE SET {}",
+                "INSERT INTO pv_forecast_vintages (layer, slot_utc, {}) VALUES {} ON CONFLICT (layer, slot_utc) DO UPDATE SET {} WHERE {changed}",
                 columns.join(", "),
                 values_groups(chunk.len(), width),
                 keep.join(", ")

@@ -124,4 +124,5 @@ Verlust bei schrägem Lichteinfall am Glas.
 - **Vorgabe:** 45
 
 DVhub hebt je Prognosedienst auf, was er Tage und Stunden vor einer Viertelstunde gesagt hat (nur Tageslicht, etwa
-0,1 MB je Tag). Damit lässt sich die Güte je Vorlauf messen.
+0,1 MB bleibender Platz je Tag; geschrieben wird mehr, weil sich die Werte im Lauf des Tages ändern, neu geschrieben werden nur
+geänderte Viertelstunden). Damit lässt sich die Güte je Vorlauf messen.

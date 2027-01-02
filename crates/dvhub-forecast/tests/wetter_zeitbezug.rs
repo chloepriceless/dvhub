@@ -685,6 +685,36 @@ async fn staende_und_vergangenes_bleiben() {
         .unwrap();
     let r = db.query("SELECT concat_ws(' ', d1::text, r0::text) AS x FROM pv_forecast_vintages", &[]).await.unwrap();
     assert_eq!(r.rows[0]["x"], json!("100 200"));
+    // Derselbe Wert mit neuem Stand schreibt nichts neu (SD-Karte); gemessen an 2700 Zeilen.
+    let rows = |issued: &str, w: i64| -> Vec<Value> {
+        (0..2700)
+            .map(|i| {
+                json!({ "layer": "solcast", "slot_utc": dvhub_forecast::js::iso(DAY + i * H / 4), "d1": w, "r60": w, "r0": w,
+                "r60_issued_at": issued, "r0_issued_at": issued })
+            })
+            .collect()
+    };
+    let wal = async || {
+        let r = db.query("SELECT pg_wal_lsn_diff(pg_current_wal_insert_lsn(), '0/0')::float8 AS x", &[]).await.unwrap();
+        r.rows[0]["x"].as_f64().unwrap()
+    };
+    let versions = async || {
+        let r = db
+            .query("SELECT string_agg(xmin::text, ',' ORDER BY slot_utc) AS x FROM pv_forecast_vintages WHERE layer = 'solcast'", &[])
+            .await;
+        r.unwrap().rows[0]["x"].clone()
+    };
+    store.upsert_vintages(&rows("2027-05-31T05:00:00Z", 100)).await.unwrap();
+    let before = versions().await;
+    let start = wal().await;
+    store.upsert_vintages(&rows("2027-05-31T06:00:00Z", 100)).await.unwrap();
+    println!("unverändert: {} Byte WAL", wal().await - start);
+    assert_eq!(versions().await, before, "keine Zeile neu geschrieben");
+    let start = wal().await;
+    store.upsert_vintages(&rows("2027-05-31T07:00:00Z", 101)).await.unwrap();
+    println!("geändert: {} Byte WAL", wal().await - start);
+    assert_ne!(versions().await, before);
+    db.batch("DELETE FROM pv_forecast_vintages WHERE layer = 'solcast'").await.unwrap();
     store.prune_vintages("2027-07-01T00:00:00Z").await.unwrap();
     assert!(db.query("SELECT 1 AS x FROM pv_forecast_vintages", &[]).await.unwrap().rows.is_empty());
     // Vergangene und künftige Viertelstunde, je zweimal geschrieben.
