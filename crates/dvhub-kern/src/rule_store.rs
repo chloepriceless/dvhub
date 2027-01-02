@@ -12,7 +12,7 @@ pub const SCHEDULE_RULES_FILE: &str = "schedule-rules.json";
 /// Ablage der Plan-Regeln für einen Neustart (Node `OPTIMIZER_RULES_FILE`, `rule-store.js`).
 pub const OPTIMIZER_RULES_FILE: &str = "optimizer-rules.json";
 
-/// Merker einer Regel, die in diesem Fenster schon gegriffen hat.
+/// Merker einer Regel, die schon gegriffen hat: Zeitpunkt in ms (ältere Stände: `true`).
 const WAS_ACTIVE: &str = "_wasActive";
 
 fn is_optimizer_rule(r: &Value) -> bool {
@@ -39,7 +39,7 @@ fn manual(rules: &[Value]) -> Vec<Value> {
         .map(|r| {
             let mut out = strip_runtime(r);
             if let (true, Some(m)) = (ran(r), out.as_object_mut()) {
-                m.insert(WAS_ACTIVE.into(), Value::Bool(true));
+                m.insert(WAS_ACTIVE.into(), r[WAS_ACTIVE].clone());
             }
             out
         })

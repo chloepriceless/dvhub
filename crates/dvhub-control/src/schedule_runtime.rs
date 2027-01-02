@@ -117,9 +117,16 @@ pub fn rule_content_key(r: &Value) -> String {
     s
 }
 
-/// Inhaltsschlüssel der laufenden, aktiven Regeln von Hand (nicht Plan, `_wasActive` wahr).
-fn was_active_keys(live: &[Value]) -> Vec<String> {
-    live.iter().filter(|r| is_obj(r) && !is_plan(r) && truthy_field(r, "_wasActive")).map(rule_content_key).collect()
+/// Inhaltsschlüssel und Merker der laufenden, aktiven Regeln von Hand (nicht Plan, `_wasActive` wahr).
+fn was_active_keys(live: &[Value]) -> Vec<(String, Value)> {
+    live.iter()
+        .filter(|r| is_obj(r) && !is_plan(r) && truthy_field(r, "_wasActive"))
+        .map(|r| {
+            // Ein Zeitpunkt (ms) bleibt erhalten, jeder andere wahre Wert wird `true` wie in Node.
+            let at = r["_wasActive"].as_f64().is_some_and(|at| at > 1e11);
+            (rule_content_key(r), if at { r["_wasActive"].clone() } else { Value::Bool(true) })
+        })
+        .collect()
 }
 
 /// `POST /api/schedule/rules`: Die Markierung `_wasActive` bestimmt nur der Server – eine inhaltlich unveränderte
@@ -134,10 +141,10 @@ pub fn adopt_was_active_markers(live: &[Value], incoming: &[Value]) -> Vec<Value
             clean.shift_remove("_wasActive");
             let clean = Value::Object(clean);
             let key = rule_content_key(&clean);
-            let Some(i) = active.iter().position(|k| *k == key) else { return clean };
-            active.remove(i);
+            let Some(i) = active.iter().position(|(k, _)| *k == key) else { return clean };
+            let (_, marker) = active.remove(i);
             let mut out = clean.as_object().cloned().unwrap_or_default();
-            out.insert("_wasActive".into(), Value::Bool(true));
+            out.insert("_wasActive".into(), marker);
             Value::Object(out)
         })
         .collect()
@@ -156,18 +163,18 @@ pub fn merge_loaded_schedule_rules(live: &[Value], config_rules: &[Value]) -> Ve
                 return r.clone();
             }
             let key = rule_content_key(r);
-            let Some(i) = was_active.iter().position(|k| *k == key) else { return r.clone() };
-            was_active.remove(i);
+            let Some(i) = was_active.iter().position(|(k, _)| *k == key) else { return r.clone() };
+            let (_, marker) = was_active.remove(i);
             match r {
                 Value::Object(m) => {
                     let mut out = m.clone();
-                    out.insert("_wasActive".into(), Value::Bool(true));
+                    out.insert("_wasActive".into(), marker);
                     Value::Object(out)
                 }
                 // `{...array, _wasActive: true}`: Indizes als Schlüssel
                 Value::Array(a) => {
                     let mut out: Map<String, Value> = a.iter().enumerate().map(|(i, x)| (i.to_string(), x.clone())).collect();
-                    out.insert("_wasActive".into(), Value::Bool(true));
+                    out.insert("_wasActive".into(), marker);
                     Value::Object(out)
                 }
                 other => other.clone(),
@@ -227,6 +234,9 @@ fn disabled(rule: &Map<String, Value>, drop_was_active: bool) -> Value {
     Value::Object(m)
 }
 
+/// So weit darf der Merker „lief schon“ vor der Uhr liegen, ohne dass sie als falsch gilt.
+const CLOCK_SLACK_MS: f64 = 300_000.0;
+
 /// Regeln, die im letzten Takt aktiv waren (`_wasActive`) und deren Fenster vorbei ist, werden abgeschaltet
 /// (`enabled: false`, Markierung weg). Node `autoDisableExpiredScheduleRules`.
 pub fn auto_disable_expired_schedule_rules(rules: Option<&Value>, now_min: u32, now_ms: f64) -> AutoDisable {
@@ -239,6 +249,10 @@ pub fn auto_disable_expired_schedule_rules(rules: Option<&Value>, now_min: u32, 
         .map(|r| {
             let Some(m) = r.as_object() else { return r.clone() };
             if !truthy_field(r, "_wasActive") || m.get("enabled") == Some(&Value::Bool(false)) || rule_window_open(r, now_min, now_ms) {
+                return r.clone();
+            }
+            // Liegt der Merker in der Zukunft, geht die Uhr (noch) falsch: nichts abschalten.
+            if m.get("_wasActive").and_then(Value::as_f64).is_some_and(|at| at > now_ms + CLOCK_SLACK_MS) {
                 return r.clone();
             }
             changed = true;

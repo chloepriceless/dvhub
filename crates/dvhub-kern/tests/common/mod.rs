@@ -134,10 +134,15 @@ pub async fn lauf(name: &str, cfg: Value) -> Lauf {
     let dir = std::env::temp_dir().join(format!("dvhub-kern-ein-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("Ordner");
+    lauf_in(dir, cfg, NOON).await
+}
+
+/// Start auf einem vorhandenen Datenordner (Neustart) zur Uhrzeit `start_ms`.
+pub async fn lauf_in(dir: std::path::PathBuf, cfg: Value, start_ms: i64) -> Lauf {
     let mut lc = dvhub_core::empty_config(dir.join("config.json"));
     lc.effective_config = cfg.clone();
     lc.raw_config = cfg;
-    let clock = FakeClock::new(NOON);
+    let clock = FakeClock::new(start_ms);
     let mut ctx = Ctx::for_tests(lc, Arc::new(clock.clone()), dvhub_core::paths::Paths::for_tests(&dir));
     let spur = Arc::new(Spur::default());
     ctx.gate = spur.clone();

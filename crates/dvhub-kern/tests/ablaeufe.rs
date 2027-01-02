@@ -508,7 +508,51 @@ async fn einmal_regel_laeuft_nach_neustart_nicht_noch_einmal() {
     let datei = l.kern.ctx.paths.state_file("schedule-rules.json");
     dvhub_core::durable::outcome(&datei, std::time::Duration::from_secs(60)).expect("gespeichert");
     let text = std::fs::read_to_string(&datei).expect("Datei");
-    assert!(text.contains(r#""_wasActive":true"#), "Merker „lief schon“ liegt in der Datei: {text}");
+    assert!(text.contains(&format!(r#""_wasActive":{NOON}"#)), "Merker „lief schon“ mit Zeitpunkt: {text}");
+}
+
+/// Regel 11:00–13:00 läuft um 12 Uhr an; `start_ms` ist die Uhr beim Neustart. Liefert den neuen Lauf und seine Writes.
+async fn nach_neustart(name: &str, start_ms: i64) -> (common::Lauf, Vec<(f64, String)>) {
+    let l = lauf(name, cfg()).await;
+    let regel = json!({"id": "mittag", "target": "gridSetpointW", "value": -100, "start": "11:00", "end": "13:00"});
+    assert_eq!(l.kern.set_schedule_rules(&json!({"rules": [regel]})).await.0, 200);
+    live(&l, json!({"soc": 60, "pvTotalW": 0, "selfConsumptionW": 1000}));
+    l.kern.evaluate_schedule().await;
+    assert_eq!(sources(&l), vec![(-100.0, "rule:mittag".into())]);
+    let datei = l.kern.ctx.paths.state_file("schedule-rules.json");
+    dvhub_core::durable::outcome(&datei, std::time::Duration::from_secs(60)).expect("gespeichert");
+    let neu = common::lauf_in(l.dir.clone(), cfg(), start_ms).await;
+    live(&neu, json!({"soc": 60, "pvTotalW": 0, "selfConsumptionW": 1000}));
+    neu.kern.evaluate_schedule().await;
+    let got = sources(&neu);
+    (neu, got)
+}
+
+async fn an(l: &common::Lauf) -> bool {
+    l.kern.st.lock().await.rules()[0]["enabled"] != json!(false)
+}
+
+#[tokio::test]
+async fn einmal_regel_nach_neustart_am_selben_tag_am_naechsten_und_mit_falscher_uhr() {
+    const TAG: i64 = 86_400_000;
+    let regel = vec![(-100.0, "rule:mittag".to_string())];
+    let std = vec![(-50.0, "default".to_string())];
+    let (l, got) = nach_neustart("neustart-gleich", NOON + 600_000).await;
+    assert_eq!(got, regel, "selbes Fenster: läuft weiter");
+    assert!(an(&l).await);
+    let (l, got) = nach_neustart("neustart-morgen", NOON + TAG).await;
+    assert_eq!(got, std, "nächster Tag, im Fenster: nicht noch einmal");
+    assert!(!an(&l).await);
+    // Uhr beim Start zurück (ohne Echtzeituhr): nichts abschalten; nach dem Stellen läuft die Regel weiter.
+    for (name, falsch) in [("neustart-1970", 1_000_000), ("neustart-gestern", NOON - TAG - 4 * 3_600_000)] {
+        let (l, _) = nach_neustart(name, falsch).await;
+        assert!(an(&l).await, "{name}");
+        l.clock.advance(NOON + 900_000 - falsch);
+        live(&l, json!({"soc": 60, "pvTotalW": 0, "selfConsumptionW": 1000}));
+        l.kern.evaluate_schedule().await;
+        assert_eq!(sources(&l).last().map(|x| x.0), Some(-100.0), "{name}");
+        assert!(an(&l).await, "{name}");
+    }
 }
 
 #[tokio::test]

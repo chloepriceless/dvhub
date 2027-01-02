@@ -222,7 +222,7 @@ async fn regel_im_fenster_hand_vor_automatik() {
     l.kern.evaluate_schedule().await;
     assert_eq!(l.spur.take(), vec![("gridSetpointW".into(), 1200.0, "rule:hand".into(), Action::Command)]);
     let s = l.kern.ctx.state.get(Slice::Schedule);
-    assert_eq!(s["rules"][1]["_wasActive"], true, "Treffer bekommt den Merker");
+    assert_eq!(s["rules"][1]["_wasActive"], NOON, "Treffer bekommt den Merker mit Zeitpunkt");
 }
 
 #[tokio::test]
@@ -558,7 +558,7 @@ async fn auto_abschaltung_ueberlebt_den_neustart() {
     cfg["optimizer"] = json!({"allowGridCharge": true});
     let l = lauf("autoabschaltung", cfg).await;
     l.kern.evaluate_schedule().await;
-    assert_eq!(l.kern.ctx.state.get(Slice::Schedule)["rules"][0]["_wasActive"], true);
+    assert_eq!(l.kern.ctx.state.get(Slice::Schedule)["rules"][0]["_wasActive"], NOON);
     // Fenster vorbei (13:00): der Takt schaltet die Regel ab und legt den Stand ab.
     l.clock.advance(3_600_000);
     l.kern.evaluate_schedule().await;

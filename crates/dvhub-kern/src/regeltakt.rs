@@ -970,9 +970,10 @@ impl Kern {
         let hit = matching.iter().find(|i| !is_auto(&rules[**i])).or_else(|| matching.iter().find(|i| is_auto(&rules[**i])));
         if let Some(&i) = hit {
             let mut rules = rules;
-            let first = !truthy(rules[i].get("_wasActive"));
-            if let Some(m) = rules[i].as_object_mut() {
-                m.insert("_wasActive".into(), json!(true));
+            // Der erste Zeitpunkt bleibt; ein Merker ohne Zeitpunkt (ältere Version) bekommt den jetzigen.
+            let first = !rules[i].get("_wasActive").is_some_and(Value::is_number);
+            if first && let Some(m) = rules[i].as_object_mut() {
+                m.insert("_wasActive".into(), json!(now));
             }
             let hit = rules[i].clone();
             st.set_rules(rules);

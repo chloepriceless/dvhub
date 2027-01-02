@@ -320,6 +320,29 @@ pub fn rule_slot_open(rule: &Value, now_ms: f64) -> bool {
     }
 }
 
+/// Tag, an dem das zu `ms` laufende Fenster begonnen hat (über Mitternacht zählt der Morgen zum Vortag).
+fn window_day(rule: &Value, ms: f64) -> Option<String> {
+    use crate::schedule_runtime::parse_hhmm;
+    let local = ms + dvhub_types::tz::berlin_offset_ms(ms as i64) as f64;
+    let min = (local.rem_euclid(86_400_000.0) / 60_000.0).floor();
+    let (start, end) = (parse_hhmm(rule.get("start"))?, parse_hhmm(rule.get("end"))?);
+    // 60 min Zugabe: sicher im Vortag, auch in der Nacht der Zeitumstellung.
+    let back = if start > end && min < f64::from(end) { (min + 60.0) * 60_000.0 } else { 0.0 };
+    dvhub_types::tz::local_date_berlin(ms - back)
+}
+
+/// Lief die Regel schon in einem früheren Fenster? `_wasActive` trägt den Zeitpunkt; so läuft eine Einmal-Regel nach einem Neustart am
+/// nächsten Tag nicht noch einmal, auch wenn DVhub erst wieder im Fenster startet. Regeln mit Slot-Zeitstempeln regelt ihr Slot.
+fn ran_before(rule: &Value, now_ms: f64) -> bool {
+    let Some(at) = rule.get("_wasActive").and_then(Value::as_f64).filter(|_| rule.get("slotTs").is_none_or(Value::is_null)) else {
+        return false;
+    };
+    match (window_day(rule, at), window_day(rule, now_ms)) {
+        (Some(then), Some(now)) => then < now,
+        _ => false,
+    }
+}
+
 /// Gilt die Regel jetzt? Uhrzeit-Fenster und, bei Regeln mit Slot-Zeitstempeln, der Slot. Ein Slot von einer Stunde über das Ende der
 /// Sommerzeit beginnt und endet zur gleichen Uhrzeit (02:00 bis 02:00); dort zählen nur die Zeitstempel.
 pub fn rule_window_open(rule: &Value, now_min: u32, now_ms: f64) -> bool {
@@ -327,7 +350,7 @@ pub fn rule_window_open(rule: &Value, now_min: u32, now_ms: f64) -> bool {
     let slotted = |k: &str| fin(rule.get(k)).is_some_and(|x| x > 0.0);
     let same = parse_hhmm(rule.get("start")).is_some_and(|s| Some(s) == parse_hhmm(rule.get("end")));
     let by_slot = same && rule.get("enabled") != Some(&Value::Bool(false)) && slotted("slotTs") && slotted("slotEndTs");
-    (by_slot || schedule_match(rule, now_min)) && rule_slot_open(rule, now_ms)
+    (by_slot || schedule_match(rule, now_min)) && rule_slot_open(rule, now_ms) && !ran_before(rule, now_ms)
 }
 
 /// Merker des PV-Sperr-Pfads je Not-Halt (`state.ctrl._notHaltDv`): an `pausedAt` erkannt, bei neuem Not-Halt frisch.
@@ -678,5 +701,24 @@ mod tests {
         assert_eq!(discharge_floor_hold("maxDischargeW", 0.0), None);
         assert_eq!(discharge_floor_hold("minSocPct", -5.0), None);
         assert_eq!(discharge_floor_hold("gridSetpointW", f64::NAN), None);
+    }
+}
+
+#[cfg(test)]
+mod merker_tests {
+    use super::*;
+    use serde_json::json;
+
+    /// 08.12.2026 00:00 Berlin
+    const TAG0: f64 = 1_796_684_400_000.0;
+    const H: f64 = 3_600_000.0;
+
+    #[test]
+    fn fenster_ueber_mitternacht_ist_ein_fenster() {
+        let r = json!({"start": "22:00", "end": "02:00", "_wasActive": TAG0 + 23.0 * H});
+        assert!(rule_window_open(&r, 60, TAG0 + 25.0 * H), "01:00 gehört zum selben Fenster");
+        assert!(!rule_window_open(&r, 22 * 60 + 30, TAG0 + 46.5 * H), "nächster Abend");
+        let alt = json!({"start": "22:00", "end": "02:00", "_wasActive": true});
+        assert!(rule_window_open(&alt, 22 * 60 + 30, TAG0 + 46.5 * H), "Merker ohne Zeitpunkt wie bisher");
     }
 }
