@@ -3503,13 +3503,13 @@ function renderCurtailTest(test) {
   protoEl.title = 'Klicken: Rohdaten (JSON) in die Zwischenablage kopieren';
 }
 
-function copyCurtailTestRaw() {
+async function copyCurtailTestRaw() {
   if (!curtailTestLastRaw) return;
-  try {
-    const txt = JSON.stringify(curtailTestLastRaw, null, 2);
-    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(txt);
+  if (await window.DVhubCommon.copyText(JSON.stringify(curtailTestLastRaw, null, 2))) {
     setControlMsg('Test-Protokoll (Rohdaten) in die Zwischenablage kopiert.');
-  } catch { /* ignore */ }
+  } else {
+    setControlMsg('Kopieren in diesem Browser nicht möglich.', true);
+  }
 }
 
 /* --- Schedule --- */

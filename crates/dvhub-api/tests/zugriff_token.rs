@@ -534,3 +534,63 @@ async fn box_ohne_token_nennt_bei_eingeschraenktem_heimnetz_den_weg_auf_der_box(
         assert_eq!(s, StatusCode::OK, "{mode}: {b}");
     }
 }
+
+/// Issue #64: Keine Änderung darf die Box so zurücklassen, dass das Heimnetz ein Token braucht, das es nicht gibt.
+#[tokio::test]
+async fn zugriffsschutz_ohne_token_sperrt_nicht_aus() {
+    for (name, mode) in [("ein", "restricted"), ("strikt", "strict")] {
+        let mut cfg = sec("open");
+        cfg["apiToken"] = json!("");
+        let (_d, ctx, app) = setup(&format!("aussperren-{name}"), cfg);
+        for pfad in ["/api/config", "/api/config/import"] {
+            let (s, b) = call(&app, "POST", pfad, LAN, &[], json!({ "config": { "security": { "lanTrust": mode } } })).await;
+            assert_eq!((s, &b["error"]), (StatusCode::BAD_REQUEST, &json!("access_would_lock_out")), "{pfad} {mode}: {b}");
+            assert!(b["detail"].as_str().is_some_and(|d| d.contains("Token neu erzeugen")), "nennt den Weg: {b}");
+            assert_eq!(ctx.config.effective()["security"]["lanTrust"], "open", "nichts geändert");
+        }
+    }
+}
+
+#[tokio::test]
+async fn token_leeren_sperrt_bei_eingeschraenktem_heimnetz_nicht_aus() {
+    let auth = bearer();
+    let h = [("authorization", auth.as_str())];
+    for mode in ["restricted", "strict"] {
+        let (_d, ctx, app) = setup(&format!("leeren-{mode}"), sec(mode));
+        for wert in [json!(""), json!(null)] {
+            let mut neu = sec(mode);
+            neu["apiToken"] = wert.clone();
+            let (s, b) = call(&app, "POST", "/api/config", LAN, &h, json!({ "config": neu })).await;
+            assert_eq!((s, &b["error"]), (StatusCode::BAD_REQUEST, &json!("access_would_lock_out")), "{mode} {wert}: {b}");
+        }
+        let (s, b) = call(&app, "POST", "/api/admin/token/revoke", LAN, &h, json!({})).await;
+        assert_eq!((s, &b["error"]), (StatusCode::CONFLICT, &json!("access_would_lock_out")), "{mode}: {b}");
+        assert_eq!(ctx.config.current().raw_config["apiToken"], TOKEN);
+        // Zusammen mit „offen“ geht das Leeren.
+        let mut neu = sec("open");
+        neu["apiToken"] = json!("");
+        let (s, b) = call(&app, "POST", "/api/config", LAN, &h, json!({ "config": neu })).await;
+        assert_eq!(s, StatusCode::OK, "{mode}: {b}");
+    }
+}
+
+/// Ein Token mit Leerzeichen oder Umlaut kann der Browser nicht (unverändert) senden: gespeichert wäre es eine Sperre.
+#[tokio::test]
+async fn nicht_uebertragbares_token_wird_abgelehnt() {
+    let auth = bearer();
+    let h = [("authorization", auth.as_str())];
+    let (_d, ctx, app) = setup("zeichen", sec("open"));
+    for wert in [format!("{NEU} "), format!(" {NEU}"), format!("{NEU} x"), format!("{NEU}ä"), format!("{NEU}€"), format!("{NEU}\t")] {
+        let (s, b) = call(&app, "POST", "/api/config", LAN, &h, json!({ "config": { "apiToken": wert } })).await;
+        assert_eq!((s, &b["error"]), (StatusCode::BAD_REQUEST, &json!("token_invalid_chars")), "{wert:?}: {b}");
+        assert_eq!(ctx.config.current().raw_config["apiToken"], TOKEN);
+    }
+    // Ein schon gespeichertes bleibt unangetastet speicherbar.
+    let alt = format!("{NEU}ä");
+    let mut cfg = sec("open");
+    cfg["apiToken"] = json!(alt.clone());
+    let (_d, ctx, app) = setup("zeichen-alt", cfg);
+    let (s, b) = call(&app, "POST", "/api/config", LAN, &[], json!({ "config": { "apiToken": alt } })).await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    assert_eq!(ctx.config.current().raw_config["apiToken"], alt.as_str());
+}

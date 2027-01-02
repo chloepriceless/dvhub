@@ -1,0 +1,10 @@
+#!/bin/sh
+# /usr/sbin/dvhub (Debian-Paket): Werkzeuge aus dem Programmordner des Dienstes, z. B. „sudo dvhub token“. Wie im Dienst
+# sind die Daten unter /data eingebunden, nur fuer diesen einen Aufruf (eigener Einhaenge-Namensraum).
+case "${1:-}" in
+  token|version) ;;
+  *) echo "Aufruf: sudo dvhub token [show|new|open]  oder  dvhub version" >&2; exit 2 ;;
+esac
+[ "$(id -u)" = 0 ] || { echo "dvhub: bitte mit sudo aufrufen" >&2; exit 1; }
+exec unshare --mount --propagation private sh -c \
+  'mount --bind /var/lib/dvhub /usr/lib/dvhub/data && exec chroot /usr/lib/dvhub /usr/local/bin/dvhub "$@"' sh "$@"

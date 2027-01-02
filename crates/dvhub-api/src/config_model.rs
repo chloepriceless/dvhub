@@ -146,6 +146,13 @@ pub fn validate_api_token_strength(token: &str) -> Result<(), &'static str> {
     Ok(())
 }
 
+/// Neues Zufalls-Token (32 Byte als Hex), wie es „Token neu erzeugen“ und `dvhub token new` setzen.
+pub fn new_api_token() -> Option<String> {
+    let mut b = [0u8; 32];
+    getrandom::fill(&mut b).ok()?;
+    Some(hex::encode(b))
+}
+
 /// SHA-256-Fingerabdruck des Tokens, 16 Hex-Zeichen (`tokenFingerprint`).
 pub fn token_fingerprint(token: &str) -> Option<String> {
     use sha2::Digest;

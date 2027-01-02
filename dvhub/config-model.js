@@ -532,7 +532,7 @@ function buildFieldDefinitions() {
         { value: 'restricted', label: 'Eingeschraenkt — LAN nur fuer freigegebene Bereiche, Rest braucht Token' },
         { value: 'strict', label: 'Strikt — nur 127.0.0.1, alles andere braucht Token' }
       ],
-      help: 'Offen = jedes Geraet im Heimnetz darf ohne Token; nur Sicherungen mit Zugangsdaten, Datenbank holen oder einspielen, Token aendern und VPN-Profil hochladen verlangen es trotzdem. Eingeschraenkt = nur lesende Dashboard-/Historie-/Prognose-Bereiche sind im LAN tokenfrei, Konfig-/Steuer-/Admin-Schreibzugriffe und die EOSdash-Konfig verlangen ein Bearer-Token. Strikt = ausser dem Geraet selbst (127.0.0.1) braucht jeder Aufruf ein Token. Bei Eingeschraenkt/Strikt: API-Token unter Verbindung setzen, sonst sperrst du dich aus.'
+      help: 'Offen = jedes Geraet im Heimnetz darf ohne Token; nur Sicherungen mit Zugangsdaten, Datenbank holen oder einspielen, Token aendern und VPN-Profil hochladen verlangen es trotzdem. Eingeschraenkt = nur lesende Dashboard-/Historie-/Prognose-Bereiche sind im LAN tokenfrei, Konfig-/Steuer-/Admin-Schreibzugriffe und die EOSdash-Konfig verlangen ein Bearer-Token. Strikt = ausser dem Geraet selbst (127.0.0.1) braucht jeder Aufruf ein Token. Vor Eingeschraenkt/Strikt unter System → Zugang ein API-Token erzeugen.'
     },
     {
       section: 'system',

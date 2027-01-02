@@ -40,7 +40,12 @@
     }
   }
 
+  // Nimmt der Browser nichts an (Speicher gesperrt oder voll), gilt das Token wenigstens bis zum Verlassen der Seite –
+  // sonst wäre man direkt nach „Token neu erzeugen“ ausgesperrt.
+  let unsavedToken = '';
+
   function getStoredApiToken() {
+    if (unsavedToken) return unsavedToken;
     try {
       const store = tokenStore();
       const fromStore = store ? store.getItem(STORAGE_KEY) : null;
@@ -51,16 +56,46 @@
   }
 
   function setStoredApiToken(token) {
+    unsavedToken = '';
     try {
       const store = tokenStore();
-      if (!store) return;
+      if (!store) { unsavedToken = token || ''; return; }
       if (token) store.setItem(STORAGE_KEY, token);
       else store.removeItem(STORAGE_KEY);
       // Keep the old sessionStorage home cleared so a stale value never shadows
       // the canonical localStorage token.
       try { window.sessionStorage.removeItem(STORAGE_KEY); } catch { /* ignore */ }
     } catch {
-      // ignore storage errors
+      unsavedToken = token || '';
+    }
+  }
+
+  /**
+   * In die Zwischenablage kopieren. Über http im Heimnetz gibt es `navigator.clipboard` nicht, dann geht es über ein
+   * Hilfsfeld. `true` nur, wenn wirklich kopiert wurde.
+   * @returns {Promise<boolean>}
+   */
+  async function copyText(text) {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+        return true;
+      }
+    } catch { /* verboten: Hilfsfeld versuchen */ }
+    let field = null;
+    try {
+      field = document.createElement('textarea');
+      field.value = text;
+      field.setAttribute('readonly', '');
+      field.style.position = 'fixed';
+      field.style.opacity = '0';
+      document.body.appendChild(field);
+      field.select();
+      return document.execCommand('copy') === true;
+    } catch {
+      return false;
+    } finally {
+      field?.remove();
     }
   }
 
@@ -86,17 +121,10 @@
     }
   }
 
+  // Das Token gehört nie in eine Adresse (Verlauf, Downloadliste, Protokolle): Es reist nur im Authorization-Kopf
+  // (apiFetch, tokenFetch), auch bei Downloads.
   function buildApiUrl(path) {
-    const url = new URL(path, window.location.origin);
-    // Plan 08-06 Task 2 Step 3: do NOT append ?token= to API URLs. The server now
-    // rejects ?token= on every endpoint except /api/config/export (which uses
-    // window.location.href for the file download and cannot send a header).
-    // Auth flows through the Authorization: Bearer <token> header in apiFetch().
-    if (url.pathname === '/api/config/export') {
-      const token = getStoredApiToken();
-      if (token && !url.searchParams.has('token')) url.searchParams.set('token', token);
-    }
-    return url.toString();
+    return new URL(path, window.location.origin).toString();
   }
 
   // T-0423: jede API-Antwort an Beobachter (build-watch.js) — die Kopfzeile
@@ -520,6 +548,7 @@
     round2,             // Sweep package 6 — shared frontend 2-decimal rounding helper
     getStoredApiToken,
     setStoredApiToken,
+    copyText,
     safeRender,         // Plan 09-04 — per-sub-widget error boundary
     aurChartColor,      // Plan 09.1-04 — Aurora chart token reader (resolves CSS variables at chart-build time)
     aurChartColorAlpha  // Plan 09.1-04 — Aurora chart token reader with alpha (hex→rgba conversion)

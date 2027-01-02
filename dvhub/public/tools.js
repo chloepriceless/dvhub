@@ -376,7 +376,8 @@ async function rotateApiToken() {
   common.setStoredApiToken?.(out.token);
   loadAccessToken();
   // setBanner nutzt textContent → der Token wird nicht als HTML interpretiert.
-  showTokenBanner(`Neuer API-Token (JETZT kopieren – wird nur einmal angezeigt):\n${out.token}`, 'warn');
+  showTokenBanner(`Neues API-Token, jetzt kopieren und sicher aufbewahren:\n${out.token}`, 'warn');
+  document.getElementById('tokenBanner')?.scrollIntoView?.({ block: 'nearest' });
   const meta = document.getElementById('tokenMeta');
   if (meta) meta.textContent = `Neuer Token-Fingerprint: ${out.fingerprint || '-'}`;
 }
@@ -385,10 +386,17 @@ async function revokeApiToken() {
   const res = await tokenFetch('/api/admin/token/revoke', { method: 'POST' }, 'API-Token zurückziehen');
   const out = await res.json().catch(() => ({}));
   const tokenText = tokenErrorText(out);
+  // Zurückgezogen (auch ohne automatischen Neustart): Das gemerkte Token gilt nicht mehr.
+  if ((res.ok && out.ok) || out.error === 'service_actions_disabled') {
+    common.setStoredApiToken?.('');
+    loadAccessToken();
+  }
   if (tokenText) {
     showTokenBanner(tokenText, 'error');
   } else if (res.ok && out.ok) {
     showTokenBanner('Token zurückgezogen. Der Dienst startet neu; externe Zugriffe sind bis zum Setzen eines neuen Tokens gesperrt.', 'warn');
+  } else if (out.error === 'access_would_lock_out') {
+    showTokenBanner(out.detail, 'error');
   } else if (res.status === 503) {
     showTokenBanner('Token wurde geleert, aber der automatische Neustart ist deaktiviert (Service-Aktionen aus). Bitte den Dienst manuell neu starten, damit bestehende Sitzungen ungültig werden.', 'warn');
   } else {
@@ -421,6 +429,15 @@ function loadAccessToken() {
   }
 }
 window.addEventListener?.('dvhub:token-changed', loadAccessToken); // Einstellungen haben das Token geändert
+// Ein anderer Tab hat es geändert: Feld neu, eine alte Meldung mit dem bisherigen Token weg.
+window.addEventListener?.('storage', (event) => {
+  if (event.key && event.key !== 'dvhub.apiToken') return;
+  const banner = document.getElementById('tokenBanner');
+  if (banner) { banner.textContent = ''; banner.hidden = true; }
+  const meta = document.getElementById('tokenMeta');
+  if (meta) meta.textContent = '-';
+  loadAccessToken();
+});
 function toggleAccessTokenReveal() {
   const field = document.getElementById('accessTokenField');
   const btn = document.getElementById('toggleTokenBtn');
@@ -435,19 +452,10 @@ async function copyAccessToken() {
     showTokenBanner('Kein Zugangstoken zum Kopieren vorhanden.', 'warn');
     return;
   }
-  try {
-    if (navigator.clipboard && navigator.clipboard.writeText) {
-      await navigator.clipboard.writeText(field.value);
-    } else {
-      const prev = field.type;
-      field.type = 'text';
-      field.select();
-      document.execCommand('copy');
-      field.type = prev;
-    }
+  if (await common.copyText(field.value)) {
     showTokenBanner('Zugangstoken in die Zwischenablage kopiert. Sicher aufbewahren.', 'info');
-  } catch (_) {
-    showTokenBanner('Kopieren nicht möglich — bitte das Feld manuell markieren und kopieren.', 'warn');
+  } else {
+    showTokenBanner('Kopieren nicht möglich. Bitte „Anzeigen“ wählen, das Feld markieren und kopieren.', 'warn');
   }
 }
 

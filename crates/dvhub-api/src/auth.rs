@@ -467,7 +467,7 @@ pub const TOKEN_REQUIRED_HINT: &str = "Dafür ist das API-Token dieser DVhub-Box
 pub const TOKEN_MISSING_HINT: &str = "Diese DVhub-Box hat noch kein API-Token. Bitte zuerst im Heimnetz unter „Werkzeuge“ ein neues API-Token erzeugen, dann erneut versuchen.";
 
 /// Wie [`TOKEN_MISSING_HINT`], wenn der Zugriffsschutz auch das Erzeugen aus dem Heimnetz sperrt (`restricted`, `strict`).
-pub const TOKEN_MISSING_HINT_LOCKED: &str = "Diese DVhub-Box hat noch kein API-Token, und bei diesem Zugriffsschutz lässt sich aus dem Heimnetz keines erzeugen. Bitte auf der Box selbst eines erzeugen (POST http://127.0.0.1:<Port>/api/admin/token/rotate) oder „apiToken“ in der Konfigurationsdatei eintragen und DVhub neu starten.";
+pub const TOKEN_MISSING_HINT_LOCKED: &str = "Diese DVhub-Box hat noch kein API-Token, und bei diesem Zugriffsschutz lässt sich aus dem Heimnetz keines erzeugen. Bitte auf der Box selbst eines erzeugen (Kommandozeile: „dvhub token new“, danach DVhub neu starten; oder POST http://127.0.0.1:<Port>/api/admin/token/rotate).";
 
 /// 401 für Aufrufe mit Tokenpflicht: verständliche Aufforderung statt nur `unauthorized`.
 pub fn token_required(reason: &str) -> Response {

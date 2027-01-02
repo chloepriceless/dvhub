@@ -13,6 +13,7 @@ chmod 0644 "$B/usr/lib/systemd/system/dvhub.service"
 install -m 0644 /in/dvhub-datenplatte-sync.service /in/dvhub-netzdateien.service "$B/usr/lib/systemd/system/"
 install -D -m 0755 /in/dvhub-netzdateien "$B/usr/libexec/dvhub-netzdateien"
 install -D -m 0755 /in/dvhub-datenplatte "$B/usr/sbin/dvhub-datenplatte"
+install -D -m 0755 /in/dvhub-befehl "$B/usr/sbin/dvhub"
 SIZE_KB=$(du -sk "$B/usr" | cut -f1)
 for f in preinst postinst prerm postrm; do sed "s/@SIZE_KB@/$SIZE_KB/" "/in/debian/$f" > "$B/DEBIAN/$f"; chmod 0755 "$B/DEBIAN/$f"; done
 sed -e "s/@VERSION@/$V/; s/@ARCH@/$A/; s/@SIZE@/$SIZE_KB/" /in/debian/control.in > "$B/DEBIAN/control"

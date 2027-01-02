@@ -18,6 +18,15 @@ verweist hierher.
 - **Zurück auf 1.1.1, GoodWe:** Steht in der Konfigurationsdatei ein Block `goodwe`, vorher die GoodWe-Akkusteuerung ausschalten, warten, bis der Akku
   wieder selbst regelt, und den Block löschen. 1.1.1 kennt ihn nicht und speichert sonst keine Einstellungen mehr. 1.1.1 steuert GoodWe ohne Schalter.
 
+### Zugang und API-Token (Issue #64)
+- DVhub lässt dich nicht mehr aussperren: Ohne API-Token lässt sich der Zugriffsschutz nicht auf „Eingeschränkt“ oder „Strikt“ stellen, und bei
+  diesen Stufen lässt sich das Token nicht leeren oder zurückziehen. Ein Token mit Leerzeichen oder Umlauten wird nicht mehr gespeichert.
+- Neuer Weg zurück auf der Box: `dvhub token` zeigt das Token, `dvhub token new` erzeugt ein neues, `dvhub token open` stellt auf „Offen“
+  (Anleitung, Seite „Zugang und API-Token“).
+- „Kopieren“ meldet nur noch Erfolg, wenn wirklich kopiert wurde, auch über http im Heimnetz. Ein zweiter offener Tab zeigt nicht mehr das alte
+  Token. Nach „Zurückziehen“ vergisst der Browser das Token.
+- Der Export der Einstellungen gibt das Token nicht mehr in der Adresse mit.
+
 ### Abregelung
 - Fronius: Das Zwangsladen beim Abregeln bekommt eine Ablaufzeit von 5 min im Gerät und wird alle 2 min erneuert. Fällt DVhub aus, soll es
   von selbst enden (am Gerät noch ungeprüft).

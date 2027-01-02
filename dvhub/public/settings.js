@@ -1,5 +1,5 @@
 const common = typeof window !== 'undefined' ? window.DVhubCommon || {} : {};
-const { apiFetch, buildApiUrl, escapeHtml, setStoredApiToken } = common;
+const { apiFetch, escapeHtml, setStoredApiToken } = common;
 // Aufrufe mit Tokenpflicht (common.js); in Tests ohne common.js wie apiFetch.
 const tokenFetch = (...args) => (common.tokenFetch || apiFetch)(...args);
 const tokenErrorText = (body) => (common.tokenErrorText ? common.tokenErrorText(body) : null);
@@ -4399,6 +4399,14 @@ let lastSaveTokenForgotten = false;
 // Hinweis der Box zum letzten erfolgreichen saveConfig, der kein Fehler ist (Import: Sicherung ohne Netz-Standard).
 let lastSaveHint = '';
 
+// Ein selbst gewähltes erstes Token nimmt eine fertig eingerichtete Box nicht an; das erste erzeugt sie selbst.
+function saveErrorText(payload, status) {
+  if (payload.error === 'bootstrap_token_required_or_invalid' || payload.error === 'setup_already_completed') {
+    return 'Diese Box hat noch kein API-Token. Bitte zuerst unter System → Zugang „Token neu erzeugen“, danach lässt sich ein eigenes eintragen.';
+  }
+  return payload.detail || payload.error || status;
+}
+
 async function saveConfig(config, source = 'settings', opts = {}) {
   const headers = { 'content-type': 'application/json' };
   // EEG/§14a legal-gate confirmation: forwarded ONLY after the operator accepted
@@ -4436,7 +4444,7 @@ async function saveConfig(config, source = 'settings', opts = {}) {
   }
   if (!res.ok || !payload.ok) {
     lastSaveError = payload?.error || null;
-    setBanner(`Speichern fehlgeschlagen: ${payload.detail || payload.error || res.status}`, 'error');
+    setBanner(`Speichern fehlgeschlagen: ${saveErrorText(payload, res.status)}`, 'error');
     if (source !== 'import') showFieldErrors(payload.fields);
     return false;
   }
@@ -4764,7 +4772,10 @@ async function importConfigFromFile(file) {
 }
 
 function downloadJsonFile(filename, obj) {
-  const blob = new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' });
+  downloadBlob(filename, new Blob([JSON.stringify(obj, null, 2)], { type: 'application/json' }));
+}
+
+function downloadBlob(filename, blob) {
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -4793,7 +4804,18 @@ async function exportConfig() {
       })
     : false;
   if (!withSecrets) {
-    window.location.href = buildApiUrl('/api/config/export');
+    // Nicht als Link: Der könnte das Token nur in der Adresse mitgeben.
+    try {
+      const res = await tokenFetch('/api/config/export', {}, 'Einstellungen exportieren');
+      if (!res.ok) {
+        const err = await res.json().catch(() => ({}));
+        setExportBanner(tokenErrorText(err) || `Export fehlgeschlagen: ${err.error || res.status}`, 'error');
+        return;
+      }
+      downloadBlob('dvhub-config.json', await res.blob());
+    } catch (error) {
+      setExportBanner(`Export fehlgeschlagen: ${error.message}`, 'error');
+    }
     return;
   }
   const password = typeof window.dvPrompt === 'function'

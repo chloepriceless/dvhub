@@ -1041,11 +1041,9 @@ fn token_still_ok(ctx: &Ctx, headers: &http::HeaderMap) -> Result<(), Response> 
 async fn token_rotate(req: Request, ctx: Ctx) -> Response {
     let headers = req.headers().clone();
     let old = ctx.config.effective().get("apiToken").and_then(Value::as_str).unwrap_or("").to_string();
-    let mut b = [0u8; 32];
-    if getrandom::fill(&mut b).is_err() {
+    let Some(new_token) = crate::config_model::new_api_token() else {
         return json(StatusCode::INTERNAL_SERVER_ERROR, &json!({ "ok": false, "error": "persist_failed", "detail": "rng" }));
-    }
-    let new_token = hex::encode(b);
+    };
     let (old_fp, new_fp) = (token_fingerprint(&old), token_fingerprint(&new_token));
     let saved = ctx
         .config
@@ -1083,6 +1081,16 @@ async fn token_revoke(req: Request, ctx: Ctx) -> Response {
         .config
         .with_edit_lock(async {
             token_still_ok(&ctx, &headers)?;
+            if crate::config_routes::lan_needs_token(&ctx.config.effective()) {
+                return Err(json(
+                    StatusCode::CONFLICT,
+                    &json!({
+                        "ok": false,
+                        "error": "access_would_lock_out",
+                        "detail": "Nicht zurückgezogen: Ohne API-Token käme danach niemand mehr in die Oberfläche. Erst den Zugriffsschutz auf \u{201e}Offen\u{201c} stellen, oder das Token neu erzeugen.",
+                    }),
+                ));
+            }
             let mut next = raw_clone(&ctx);
             next["apiToken"] = "".into();
             Ok(crate::config_routes::save_and_apply(&ctx, next, false).await)

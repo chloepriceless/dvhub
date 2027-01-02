@@ -4,6 +4,7 @@
 //! * `serve`       – der Dienst: Konfig, Dienste, HTTP-Server mit allen Paket-Routen und `public/` (`dvhub`-Gerüst)
 //! * `support-prep`– Fern-Support-Dateien unter `DV_DATA_DIR` anlegen wie der Node-Entrypoint (schreibend, `dvhub-ops`/die Auslieferung)
 //! * `poll-bench`  – Poll-Betrieb wie Node gegen ein Gerät/Simulator, Messung RSS/CPU/Latenz
+//! * `token`       – API-Token ansehen/neu setzen, Heimnetz wieder öffnen (Weg zurück nach einer Aussperrung)
 //! * `config-check` – config.json wie Node laden, Zusammenfassung **ohne Werte** ausgeben
 //! * `replay`      – Aufzeichnung (dvhub.input/1) abspielen → dvhub.write/1 (Gerüst)
 //! * `shadow-compare` – Node- und Rust-Ereignisse vergleichen → Abweichungsbericht (Gerüst)
@@ -14,6 +15,7 @@ mod procstat;
 mod schatten;
 mod serve;
 mod tor_senken;
+mod zugang;
 
 fn usage() -> ! {
     eprintln!(
@@ -23,6 +25,7 @@ fn usage() -> ! {
          \x20 poll-bench --config PFAD --target HOST:PORT [--seconds N] [--poll-ms N] [--stats-every-s N]\n\
          \x20            [--ring N] [--samples-out PFAD] [--idle-s N] [--raw-interval-ms N]\n\
          \x20            [--full-out PFAD] [--full-every-ms N]\n\
+         \x20 token [show|new|open] [--config PFAD]   # API-Token ansehen/neu, Heimnetz wieder öffnen (root/Dienstnutzer)\n\
          \x20 config-check PFAD\n\
          \x20 replay EINGANG.ndjson [--out AUSGABE.ndjson]\n\
          \x20 shadow-compare NODE.ndjson RUST.ndjson\n\
@@ -52,6 +55,7 @@ fn main() {
             0
         }
         "poll-bench" => bench::run(&rest),
+        "token" => zugang::run(&rest),
         "config-check" => config_check(&rest),
         "replay" => replay(&rest),
         "shadow-compare" => shadow_compare(&rest),

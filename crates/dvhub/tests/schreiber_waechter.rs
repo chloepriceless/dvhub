@@ -32,6 +32,7 @@ const WRITES: &[&str] = &[
 const EXCEPTIONS: &[(&str, &str)] = &[
     ("dvhub-core/src/durable.rs", "der gemeinsame Weg selbst: eigener Faden je Datei bzw. disk::blocking"),
     ("dvhub/src/bench.rs", "Messwerkzeug auf der Kommandozeile, läuft nicht im Betrieb"),
+    ("dvhub/src/zugang.rs", "Unterbefehl „dvhub token“ auf der Kommandozeile, läuft nicht im Betrieb"),
 ];
 
 /// Werkzeuge und Prüfstände, die auf der Box nicht laufen.

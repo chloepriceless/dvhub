@@ -775,6 +775,9 @@ async fn save_route_locked(ctx: Ctx, actor: Value, support: bool, headers: http:
     {
         return bad(code);
     }
+    if let Some(r) = check_token_chars(&config, &raw_cur) {
+        return r;
+    }
     if let Some(r) = check_token_change(&ctx, &headers, &actor, &config, &raw_cur) {
         return r;
     }
@@ -782,6 +785,9 @@ async fn save_route_locked(ctx: Ctx, actor: Value, support: bool, headers: http:
         return r;
     }
     if let Some(r) = check_security_change(&ctx, &headers, &actor, &config, &raw_cur) {
+        return r;
+    }
+    if let Some(r) = check_lock_out(&ctx, &actor, &config, &raw_cur) {
         return r;
     }
     keep_setup_completed(&mut config, &raw_cur);
@@ -933,6 +939,51 @@ fn check_token_change(
     }
     push(ctx, "config_token_change_denied", json!({ "reason": "token_required" }), actor);
     Some(crate::auth::token_required(if header(headers, "authorization").is_none() { "bearer_missing" } else { "bearer_invalid" }))
+}
+
+/// Ein neues Token muss unverändert in einen HTTP-Kopf passen: Leerzeichen am Rand schneidet der Browser ab, Umlaute
+/// kommen nicht oder verfälscht an. Gespeichert wäre so ein Token eine Aussperrung.
+fn check_token_chars(config: &Map<String, Value>, raw_cur: &Value) -> Option<Response> {
+    let next = config.get("apiToken")?.as_str().filter(|t| *t != REDACTED)?;
+    if raw_cur.get("apiToken").and_then(Value::as_str) == Some(next) || next.bytes().all(|b| (0x21..=0x7e).contains(&b)) {
+        return None;
+    }
+    Some(json(
+        StatusCode::BAD_REQUEST,
+        &json!({
+            "ok": false,
+            "error": "token_invalid_chars",
+            "detail": "Das API-Token darf nur Buchstaben ohne Umlaute, Ziffern und Satzzeichen enthalten, keine Leerzeichen.",
+        }),
+    ))
+}
+
+/// Verlangt diese Zugriffsstufe vom Heimnetz ein Token?
+pub(crate) fn lan_needs_token(cfg: &Value) -> bool {
+    matches!(cfg.pointer("/security/lanTrust").and_then(Value::as_str), Some("restricted" | "strict"))
+}
+
+/// Keine Speicherung hinterlässt eine Box, deren Heimnetz ein Token braucht, das es nicht gibt: Aus dieser Lage führt in
+/// der Oberfläche kein Weg zurück.
+fn check_lock_out(ctx: &Ctx, actor: &Value, config: &Map<String, Value>, raw_cur: &Value) -> Option<Response> {
+    let cur_token = raw_cur.get("apiToken").and_then(Value::as_str).unwrap_or("");
+    let next_token = match config.get("apiToken").and_then(Value::as_str) {
+        Some(t) if t == REDACTED => cur_token,
+        t => t.unwrap_or(""),
+    };
+    let next = Value::Object(config.clone());
+    if !next_token.is_empty() || !lan_needs_token(&next) || (cur_token.is_empty() && lan_needs_token(&ctx.config.effective())) {
+        return None;
+    }
+    push(ctx, "config_lock_out_refused", json!({}), actor);
+    Some(json(
+        StatusCode::BAD_REQUEST,
+        &json!({
+            "ok": false,
+            "error": "access_would_lock_out",
+            "detail": "Nichts gespeichert: Ohne API-Token käme danach niemand mehr in die Oberfläche. Erst unter System → Zugang \u{201e}Token neu erzeugen\u{201c}, dann den Zugriffsschutz umstellen. Soll das Token weg, stelle den Zugriffsschutz auf \u{201e}Offen\u{201c}.",
+        }),
+    ))
 }
 
 /// Wohin die automatische Sicherung geht und womit sie sich dort anmeldet.
