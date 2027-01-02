@@ -21,6 +21,26 @@ const MIN_SHARE_OF_PEAK: f64 = 0.2;
 const STEP: f64 = 0.05;
 const MIN_CHANGE: f64 = 0.1;
 const MIN_FACTOR: f64 = 0.2;
+
+/// Viertelstunden mit einem Börsenpreis von null oder darunter (`[{ts, ct_kwh}]`). Eine Zeile gilt bis zur nächsten, höchstens
+/// eine Stunde; die Rasterweite ist der kleinste Abstand. Ein fehlender Preis sperrt nichts.
+pub fn non_positive_price_quarters(prices: &serde_json::Value) -> Vec<i64> {
+    let mut rows: Vec<(i64, Option<f64>)> = prices
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|r| {
+            let price = r.get("ct_kwh").filter(|v| !v.is_null()).map(|v| crate::js::number(Some(v)));
+            Some((r.get("ts")?.as_i64()?, price))
+        })
+        .collect();
+    rows.sort_by_key(|r| r.0);
+    let step = rows.windows(2).map(|w| w[1].0 - w[0].0).filter(|d| *d > 0).min().unwrap_or(HOUR_MS).min(HOUR_MS);
+    rows.iter()
+        .filter(|(_, p)| p.is_some_and(|p| p <= 0.0))
+        .flat_map(|(t, _)| (0..(step / SLOT_MS).max(1)).map(move |q| t + q * SLOT_MS))
+        .collect()
+}
 const HALF_LIFE_MS: f64 = 2.0 * HOUR_MS as f64;
 /// Bei Schnee und weniger Ertrag als das gilt die Kürzung weiter.
 const SNOW_CARRY_BELOW: f64 = 0.7;

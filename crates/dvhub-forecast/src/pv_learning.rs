@@ -220,6 +220,17 @@ impl PvLearning {
         Ok(r.rows.iter().filter_map(|r| js::ts_of(r.get("ts"))).map(|t| t - t.rem_euclid(Q)).collect())
     }
 
+    /// Viertelstunden mit eigenem, nur teilweise erfasstem Ertrag (DVhub war zeitweise aus): kein voller Messwert.
+    /// Ohne gespeicherte Abdeckung (ältere Zeilen, VRM) gilt der Wert.
+    pub async fn partial_slots(&self, from: i64) -> Result<HashSet<i64>, String> {
+        let sql = "
+          SELECT slot_start_utc AS ts FROM energy_slots_15m
+          WHERE series_key = 'pv_total_w' AND source_kind = 'local_live' AND slot_start_utc >= $1::text::timestamptz
+            AND (nullif(meta_json::text, '')::jsonb ->> 'coverageS')::float8 < 810";
+        let r = self.store.query(sql, &[json!(js::iso(from))]).await.map_err(|e| e.message)?;
+        Ok(r.rows.iter().filter_map(|r| js::ts_of(r.get("ts"))).collect())
+    }
+
     /// Ein einzelner Laderegler an seiner Grenze verschwindet in der Summe, solange die anderen noch steigen: Deshalb zählt
     /// jede Reihe je Regler (`pv_mppt_N_w`) auch für sich.
     pub async fn controller_plateaus(&self, from: i64) -> Result<HashSet<i64>, String> {

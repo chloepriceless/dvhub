@@ -51,6 +51,9 @@ Das läuft ab Werk von selbst. Zwei Teile lassen sich abschalten (siehe unten).
 - **Bei Schnee:** Liegt Schnee und kommt weniger als 70 % an, bleibt die Kürzung für den ganzen Tag und gilt auch am nächsten
   (höchstens 48 Stunden).
 
+Die Kürzung und der Schnee-Übertrag stehen nur im Speicher: Nach einem Neustart rechnet DVhub sie neu aus den letzten 90 Minuten,
+der Übertrag vom Vortag ist dann weg. Viertelstunden, die DVhub nur teilweise erfasst hat, zählen nicht mit.
+
 Zeiten, in denen die Erzeugung begrenzt war, lernt DVhub nicht mit: Börsenpreis bei null oder darunter, Abregelung durch den
 Direktvermarkter oder Netzbetreiber, Einspeisegrenze, voller Akku, Wechselrichter oder Laderegler an der Leistungsgrenze (auch ein einzelner Regler, wenn es Werte je Regler
 gibt).

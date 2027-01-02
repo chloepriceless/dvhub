@@ -93,3 +93,18 @@ fn bei_schnee_klingt_nichts_ab_und_der_naechste_tag_folgt() {
     assert_eq!(clear.state.carry, None);
     assert_eq!(at(&clear, DAY + 24 * H + 44 * Q), 4000.0);
 }
+
+#[test]
+fn preis_sperrt_nur_seinen_zeitraum_und_ein_fehlender_preis_nichts() {
+    use dvhub_forecast::pv_intraday_correction::non_positive_price_quarters;
+    let row = |t: i64, p: serde_json::Value| serde_json::json!({ "ts": t, "ct_kwh": p });
+    // Viertelstundenpreise: nur die eine Viertelstunde.
+    let q = serde_json::json!([row(DAY, 5.0.into()), row(DAY + Q, 0.0.into()), row(DAY + 2 * Q, 5.0.into())]);
+    assert_eq!(non_positive_price_quarters(&q), vec![DAY + Q]);
+    // Stundenpreise: vier Viertelstunden.
+    let h = serde_json::json!([row(DAY, (-1.0).into()), row(DAY + H, 5.0.into())]);
+    assert_eq!(non_positive_price_quarters(&h), (0..4).map(|i| DAY + i * Q).collect::<Vec<_>>());
+    // Fehlender Preis.
+    let n = serde_json::json!([row(DAY, serde_json::Value::Null), { "ts": DAY + Q }]);
+    assert!(non_positive_price_quarters(&n).is_empty());
+}

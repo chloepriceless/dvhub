@@ -356,7 +356,7 @@ async fn gelernt_und_am_ertrag_nachgefuehrt() {
     c["forecast"]["pv"]["model"] = json!("open_meteo");
     // Die Tabellen der Messwerte legt sonst die Ablage an.
     db.batch(
-        "CREATE TABLE energy_slots_15m (slot_start_utc TIMESTAMPTZ, series_key TEXT, source_kind TEXT, value_num DOUBLE PRECISION, unit TEXT);
+        "CREATE TABLE energy_slots_15m (slot_start_utc TIMESTAMPTZ, series_key TEXT, source_kind TEXT, value_num DOUBLE PRECISION, unit TEXT, meta_json JSONB);
          CREATE TABLE timeseries_samples (ts_utc TIMESTAMPTZ, series_key TEXT, value_num DOUBLE PRECISION)",
     )
     .await
@@ -471,6 +471,18 @@ async fn gelernt_und_am_ertrag_nachgefuehrt() {
     let ratio = at(resp["pv"]["slots"].as_array().unwrap(), "start", "powerW") / at(&state(&rt), "ts_utc", "power_w");
     // Eine Stunde voraus ist die Kürzung halb abgeklungen (Halbwertszeit 2 h).
     assert!((ratio - (1.0 - 0.5 * 0.5_f64.sqrt())).abs() < 0.02, "{ratio}");
+    // War DVhub in diesen Viertelstunden zeitweise aus, ist der Ertrag keine Messung: nichts kürzen.
+    db.batch(&format!(
+        r#"UPDATE energy_slots_15m SET meta_json = '{{"coverageS": 300, "samples": 60, "maxResS": 5}}' WHERE slot_start_utc >= '{}'"#,
+        dvhub_forecast::js::iso(now - 3 * H)
+    ))
+    .await
+    .unwrap();
+    let rt = build(c.clone());
+    rt.store.ensure_schema(db.clone()).await.unwrap();
+    rt.pv.run_forecast().await.unwrap();
+    let resp = rt.build_forecast_response().await;
+    assert_eq!(resp["meta"]["pvCorrection"]["factor"].as_f64(), Some(1.0), "{}", resp["meta"]["pvCorrection"]);
 }
 
 #[test]

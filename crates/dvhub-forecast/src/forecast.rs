@@ -572,14 +572,8 @@ impl ForecastRuntime {
         slots.extend(ahead);
         let measured: Vec<Slot> = actual.iter().filter_map(|r| slot(r, "start", "powerW")).collect();
         let mut curtailed = self.learning.curtailed_since(from).await.unwrap_or_default();
-        let price = (self.hooks.epex_data)();
-        for r in price.as_array().into_iter().flatten() {
-            if let Some(t) = r.get("ts").and_then(Value::as_i64)
-                && js::number(r.get("ct_kwh")) <= 0.0
-            {
-                curtailed.extend((0..4).map(|q| t + q * 900_000).filter(|q| *q < t + 3_600_000));
-            }
-        }
+        curtailed.extend(pv_intraday_correction::non_positive_price_quarters(&(self.hooks.epex_data)()));
+        curtailed.extend(self.learning.partial_slots(from).await.unwrap_or_default());
         let curtailed: Vec<i64> = curtailed.into_iter().collect();
         let weather: Vec<WeatherHour> = st
             .pointer("/weather/data")
