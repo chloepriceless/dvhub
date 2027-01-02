@@ -686,3 +686,38 @@ async fn netzladen_verboten_mit_altem_pv_wert_deckt_hoechstens_die_last() {
     assert_eq!(got.len(), 1, "{got:?}");
     assert_eq!((got[0]["cappedTo"].clone(), got[0]["pvW"].clone()), (json!(1200), json!(0)));
 }
+
+/// Wird der gedeckelte §14a-Wert abgelehnt (Netzladen nicht erlaubt), bleibt nicht der alte Sollwert stehen.
+#[tokio::test]
+async fn abgelehnter_paragraph14a_wert_wird_durch_den_netz_standard_ersetzt() {
+    struct Deckel;
+    impl dvhub_kern::regeltakt::ControlHooks for Deckel {
+        fn p14a_battery_grid_w(&self) -> Option<f64> {
+            Some(2000.0)
+        }
+    }
+    let mut c = cfg();
+    c["schedule"]["rules"] = json!([hand(4000)]);
+    let l = lauf("p14a-abgelehnt", c).await;
+    l.kern.set_hooks(Arc::new(Deckel));
+    l.kern.ctx.state.writer(Slice::P14a).expect("p14a").set(json!({"active": true, "limitW": 4200}));
+    live(&l, json!({"soc": 60, "pvTotalW": 0, "selfConsumptionW": 1000}));
+    l.kern.evaluate_schedule().await;
+    assert_eq!(sources(&l), vec![(-50.0, "default".into())]);
+}
+
+/// Der Ersatz für einen abgelehnten Wert speist bei negativem Preis nicht ein.
+#[tokio::test]
+async fn ersatz_fuer_abgelehnten_wert_haelt_den_negativpreisschutz_ein() {
+    let mut c = cfg();
+    c["schedule"]["defaultGridSetpointW"] = json!(-900);
+    c["schedule"]["rules"] = json!([hand(4000)]);
+    c["dvControl"]["negativePriceProtection"] = json!({"enabled": true, "gridSetpointW": -40});
+    let l = lauf("ersatz-negativpreis", c).await;
+    l.kern.ctx.ports.prices.install(Arc::new(Preis(-5.0)));
+    live(&l, json!({"soc": 60, "pvTotalW": 0, "selfConsumptionW": 1000}));
+    l.kern.evaluate_schedule().await;
+    let got = sources(&l);
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!(got, vec![(-40.0, "negative_price_protection".into())]);
+}

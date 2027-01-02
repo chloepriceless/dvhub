@@ -2813,7 +2813,8 @@ impl Kern {
             let hold = dvhub_control::js::min(0.0, cfg_num(cfg, &["schedule", "defaultGridSetpointW"], 0.0));
             let cap = dvhub_control::js::max(hold, hooks.p14a_battery_grid_w().map_or(0.0, dvhub_control::js::or_zero));
             if value > cap {
-                Box::pin(self.apply_control_target(st, "gridSetpointW", cap, "paragraph14a_limit", origin)).await;
+                let r = Box::pin(self.apply_control_target(st, "gridSetpointW", cap, "paragraph14a_limit", origin)).await;
+                self.default_after_rejection(st, tk, &r).await;
                 if !truthy(st.ctrl_get("_p14aHoldLogged")) {
                     self.info(
                         "paragraph14a_grid_charge_capped",
@@ -2834,12 +2835,7 @@ impl Kern {
         let target = tg.target;
         let value = tg.value;
         if target == "gridSetpointW" && price_negative {
-            let bw = match npp.and_then(|p| p.get("gridSetpointW")).filter(|v| !v.is_null()) {
-                Some(v) => to_number(Some(v)),
-                None => cfg_num(cfg, &["schedule", "defaultGridSetpointW"], -40.0),
-            };
-            let limit =
-                if bw.is_finite() { dvhub_control::js::min(0.0, dvhub_control::js::max(bw, CURTAILMENT_BUFFER_LIMIT_W)) } else { -40.0 };
+            let limit = negative_price_limit(cfg, npp);
             if !truthy(st.ctrl_get("negativePriceActive")) {
                 self.info("negative_price_protection_on", json!({"price": price_now.map(n), "limit": n(limit)}));
                 self.control_event(
@@ -2909,7 +2905,7 @@ impl Kern {
         }
         let r = Box::pin(self.apply_control_target(st, target, value, &eff.source, origin)).await;
         if target == "gridSetpointW" && eff.source != "default" {
-            self.default_after_rejection(st, tk.cfg, &r).await;
+            self.default_after_rejection(st, tk, &r).await;
         }
         if target == "gridSetpointW" && tk.hold_tick.is_some() && eff.source == "eos_grid_hold" && r.get("ok") != Some(&Value::Bool(false))
         {
@@ -2920,9 +2916,16 @@ impl Kern {
 
     /// Regel oder Handvorgabe ohne Freigabe (Netzladen, Akku ins Netz): Der abgelehnte Wert löst den vorigen nicht ab, also gilt der
     /// Netz-Standard, ohne ihn 0 W. Akku-Treiber und Sungrow geben nach einer Ablehnung selbst zurück.
-    async fn default_after_rejection(&self, st: &mut KernState, cfg: &Value, result: &Value) {
+    async fn default_after_rejection(&self, st: &mut KernState, tk: &Ev<'_>, result: &Value) {
+        let cfg = tk.cfg;
         let denied = matches!(result.get("error").and_then(Value::as_str), Some("grid_charge_not_allowed" | "grid_discharge_not_allowed"));
         if !denied || sungrow_ems_conf(cfg) || registry_emulate(cfg_get(cfg, &["controlWrite", "gridSetpointW"])).is_some() {
+            return;
+        }
+        // Bei negativem Preis gilt statt des Standards die Grenze des Negativpreis-Schutzes.
+        if tk.price_negative {
+            let limit = negative_price_limit(cfg, tk.npp);
+            Box::pin(self.apply_control_target(st, "gridSetpointW", limit, "negative_price_protection", &Origin::default())).await;
             return;
         }
         let default =
@@ -3176,6 +3179,15 @@ fn registry_emulate(conf: Option<&Value>) -> Option<String> {
 pub fn sungrow_ems_conf(cfg: &Value) -> bool {
     let c = cfg_get(cfg, &["controlWrite", "gridSetpointW"]);
     c.is_some_and(|c| is_true(c.get("enabled")) && c.get("emulate").and_then(Value::as_str) == Some("sungrow-ems"))
+}
+
+/// Sollwert des Negativpreis-Schutzes: der Wert aus dem Schutz, sonst der Netz-Standard, nie über 0.
+fn negative_price_limit(cfg: &Value, npp: Option<&Value>) -> f64 {
+    let bw = match npp.and_then(|p| p.get("gridSetpointW")).filter(|v| !v.is_null()) {
+        Some(v) => to_number(Some(v)),
+        None => cfg_num(cfg, &["schedule", "defaultGridSetpointW"], -40.0),
+    };
+    if bw.is_finite() { dvhub_control::js::min(0.0, dvhub_control::js::max(bw, CURTAILMENT_BUFFER_LIMIT_W)) } else { -40.0 }
 }
 
 /// Node `isGridChargeLicensed(cfg)` (`grid-storage.js`).
