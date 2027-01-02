@@ -316,11 +316,23 @@ async fn cleanup(io: &Io, saved: &Value, cmd: &Value) -> JsResult<()> {
 #[derive(Default)]
 pub struct GrowattSph {
     hold_logged: AtomicBool,
+    /// Beim letzten Entscheiden war die eigene Ladegrenze erreicht (für den ersten VPP-Befehl, vor dem `info` feststeht).
+    charge_full: AtomicBool,
 }
 
 impl GrowattSph {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Ladebefehl bei erreichter Grenze: 0 %. Der nächste Takt gibt dann frei.
+    fn cap_full(&self, cmd: &mut Value) {
+        if self.charge_full.load(Ordering::SeqCst)
+            && mode_of(cmd) == Some("batFirst")
+            && let Value::Object(m) = cmd
+        {
+            m.insert("ratePct".into(), 0.into());
+        }
     }
 }
 
@@ -352,14 +364,11 @@ impl DriverA for GrowattSph {
     fn keepalive_every_ms(&self, _opts: &Value) -> JsResult<Value> {
         Ok(VPP_RENEW_MS.into())
     }
-    /// Erneuert den VPP-Befehl. Folgt das Gerät ihm nicht mehr (30474), wird die Fernsteuerung neu eingeschaltet.
+    /// Erneuert den VPP-Befehl. Das Einschalten (30407 = 1) gehört dazu; ausgeschaltet wird dafür nie.
     async fn keepalive(&self, io: &Io, _ctx: Value) -> JsResult<Value> {
         let cmd = io.last_command();
         if !is_vpp(Some(&cmd)) {
             return Ok(Value::Null);
-        }
-        if io.read(3, VPP_ACTUAL, 1).await?[0] != vpp_percent(&cmd) {
-            single(io, "growattVppRemote", VPP_REMOTE, 0, Some("keepalive"), Some("keepalive")).await?;
         }
         vpp_command(io, &cmd, Some("keepalive")).await?;
         Ok(Value::Null)
@@ -487,6 +496,12 @@ impl DriverA for GrowattSph {
             }
             let st = f(opts, "chargeStopSocPct");
             let stop = math_round(if st.is_nan() || st == 0.0 { 100.0 } else { st }).clamp(10.0, 100.0);
+            // Im VPP-Betrieb kennt das Gerät die Grenze nicht: DVhub beendet das Laden selbst. Bei 100 % stoppt der Akku von sich aus.
+            let full = stop < 100.0 && fin(get(tel, "socPct")) && f(tel, "socPct") >= stop;
+            self.charge_full.store(full, Ordering::SeqCst);
+            if full && (is_vpp(get(&args, "info")) || is_vpp(Some(prev))) {
+                return Ok(keep(self_cmd("charge_stop_soc", Some(true))));
+            }
             return Ok(keep(obj([
                 ("kind", "mode".into()),
                 ("mode", "batFirst".into()),
@@ -544,6 +559,7 @@ impl DriverA for GrowattSph {
     async fn enter(&self, io: &Io, decision: &mut Value, ctx: Value) -> JsResult<Value> {
         let lk = get(&ctx, "lastKnown").cloned().unwrap_or(Value::Null);
         if is_vpp(get(&ctx, "saved")) {
+            self.cap_full(decision);
             vpp_write(io, decision).await?;
         } else {
             write_mode(io, decision, &lk).await?;
@@ -552,6 +568,7 @@ impl DriverA for GrowattSph {
     }
     async fn update(&self, io: &Io, decision: &mut Value, prev: Value, ctx: Value) -> JsResult<Value> {
         if is_vpp(get(&ctx, "saved")) {
+            self.cap_full(decision);
             vpp_write(io, decision).await?;
             return Ok(obj([("written", true.into())]));
         }

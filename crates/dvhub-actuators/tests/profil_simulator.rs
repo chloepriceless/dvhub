@@ -2128,3 +2128,46 @@ async fn growatt_spaeterer_lesefehler_wird_gemeldet_und_die_laufende_art_bleibt(
     ticks(&c, &s, 20, 30_000.0, Some(3000.0)).await;
     assert!(!s.writes().is_empty() && s.writes().iter().all(|w| w.address >= 30000), "{:?}", s.addr_seq());
 }
+
+fn growatt_vpp_bis(stop: i64, soc: f64) -> (Arc<Sim>, dvhub_actuators::battery_core::BatteryCore) {
+    let (s, c) = growatt_vpp();
+    s.cfg.lock().unwrap()["controlWrite"]["gridSetpointW"]["batteryActuator"]["chargeStopSocPct"] = json!(stop);
+    s.st.lock().unwrap().world.soc = soc;
+    (s, c)
+}
+
+/// Ladegrenze im VPP-Betrieb: Das Gerät kennt sie nicht, DVhub beendet das Laden selbst.
+#[tokio::test]
+async fn growatt_vpp_beachtet_die_ladegrenze() {
+    let (s, c) = growatt_vpp_bis(80, 50.0);
+    assert_eq!(apply(&c, 3000.0).await["ok"], true);
+    assert!((s.h(30409) as i16) > 0);
+    s.set(30474, i64::from(s.h(30409)));
+    s.st.lock().unwrap().world.soc = 80.0;
+    ticks(&c, &s, 2, 30_000.0, Some(3000.0)).await;
+    assert_eq!((s.h(30407), s.h(30100), s.h(30410)), (0, 0, 0), "freigegeben: {:?}", s.addr_seq());
+    s.clear_writes();
+    ticks(&c, &s, 20, 30_000.0, Some(3000.0)).await;
+    assert!(s.writes().is_empty(), "{:?}", s.addr_seq());
+    // Schon beim ersten Befehl über der Grenze: nie eine Ladeleistung.
+    let (s, c) = growatt_vpp_bis(80, 85.0);
+    apply(&c, 3000.0).await;
+    ticks(&c, &s, 2, 30_000.0, Some(3000.0)).await;
+    assert!(s.writes().iter().filter(|w| w.address == 30409).all(|w| w.words == [0]), "{:?}", s.writes().len());
+    assert_eq!(s.h(30407), 0);
+    // Vorgabe 100 %: wie bisher.
+    let (s, c) = growatt_vpp_bis(100, 100.0);
+    assert_eq!(apply(&c, 3000.0).await["ok"], true);
+    assert_eq!(s.h(30407), 1);
+}
+
+#[tokio::test]
+async fn growatt_vpp_schaltet_bei_abweichender_istleistung_nicht_aus_und_ein() {
+    let (s, c) = growatt_vpp();
+    assert_eq!(apply(&c, 3000.0).await["ok"], true);
+    s.set(30474, 0); // Das Gerät folgt dauerhaft nicht (Akku voll, Grenze des Akkus).
+    s.clear_writes();
+    ticks(&c, &s, 20, 30_000.0, Some(3000.0)).await;
+    assert!(s.writes().iter().any(|w| w.address == 30407), "erneuert");
+    assert!(s.writes().iter().all(|w| w.address != 30407 || w.words == [1]), "nie aus");
+}

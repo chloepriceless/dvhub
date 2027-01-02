@@ -17,6 +17,8 @@ verweist hierher.
   spätere Abregelung kann dann nach 5 min im Gerät enden. Das Geräteprofil darf liegen bleiben.
 - **Zurück auf 1.1.1, GoodWe:** Steht in der Konfigurationsdatei ein Block `goodwe`, vorher die GoodWe-Akkusteuerung ausschalten, warten, bis der Akku
   wieder selbst regelt, und den Block löschen. 1.1.1 kennt ihn nicht und speichert sonst keine Einstellungen mehr. 1.1.1 steuert GoodWe ohne Schalter.
+- **Zurück auf 1.1.1, Growatt SPH mit VPP:** vorher die Akku-Steuerung ausschalten. 1.1.1 kennt den gespeicherten Befehl nicht; im Gerät
+  blieben die Freigaben 30100 und 30410 stehen.
 
 ### Zeitpläne und Regeln
 - Deine Regel für den Netz-Sollwert geht auch dann vor, wenn EOS im selben Zeitfenster „PV einspeisen“ geplant hat.
@@ -32,6 +34,7 @@ verweist hierher.
 - „EOS Akku halten“ rechnet nicht mehr mit einem stehen gebliebenen PV-Wert: Er zählt dann als 0 W, das Netz deckt die ganze Last und der
   Akku wird dabei nicht entladen. Ist auch der Verbrauch selbst veraltet, gilt wie bisher 0 W am Netz.
 - Peak Shaving: Bei Zählern über MQTT zählt, wann der Wert ankam, nicht wann DVhub zuletzt nachgesehen hat.
+  Zähler mindestens alle 10 s senden lassen: Kommt der Wert seltener als alle 15 s, setzt Peak Shaving zwischendurch aus.
 
 ### Solcast: „Resource ID“ (Issue #63)
 - Das Feld heißt jetzt wie bei Solcast „Resource ID“ statt „Site-ID“.
@@ -58,7 +61,8 @@ verweist hierher.
 - Zeigt ein Gerät einen geschriebenen Wert erst verzögert, liest DVhub noch dreimal nach, bevor es einen Fehler meldet.
 - Huawei: Das Zwangsladen wird nach 3 statt 1 Minute erneuert (weniger Schreibbefehle über den SDongle).
 - Deye: Ist die Fernsteuerung nicht verfügbar, sagt DVhub das und schreibt nichts.
-- Growatt SPH: Meldet das Gerät das VPP-Protokoll, steuert DVhub mit befristeten Befehlen statt mit Zeitfenstern (Beta, ungetestet).
+- Growatt SPH: Meldet das Gerät das VPP-Protokoll, steuert DVhub mit befristeten Befehlen statt mit Zeitfenstern (Beta, ungetestet). Die
+  eingestellte Ladegrenze (unter 100 %) beendet das Laden auch dort.
 - Schreibprotokoll: Auffrischungen ohne Wertwechsel stehen als eine Zeile je 15 Minuten mit Anzahl darin. Der erste Befehl und jede Änderung
   bleiben einzeln.
 
