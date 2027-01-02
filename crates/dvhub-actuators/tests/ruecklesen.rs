@@ -148,3 +148,35 @@ async fn deye_fernsteuerung_0xffff_wird_benannt_und_nicht_beschrieben() {
     ticks(&c, &s, 5, 60_000.0, Some(-2000.0)).await;
     assert!(s.writes().is_empty(), "{}", s.writes().len());
 }
+
+/// Ein Lebenszeichen hängt nicht am Regeltakt: Auch wenn nur alle 5 min geregelt wird, kommt es vor Ablauf der 60 s im Gerät.
+#[tokio::test]
+async fn deye_lebenszeichen_auch_bei_seltenem_regeltakt() {
+    let mut i = Image::default();
+    i.set(0, 6).set(20, 100_000 & 0xffff).set(21, 100_000 / 65536).set(142, 2);
+    for a in 1100..=1109 {
+        i.set(a, 0);
+    }
+    let opts = json!({"bandW":300,"gain":0.7,"stepW":100,"regulateEveryMs":300_000,"powerMinIntervalMs":10000,"targetMaxAgeMs":120000,"watchdogS":60,"keepaliveMs":20000,"batteryPowerSign":1});
+    let w = World { load: 2000.0, pv: 500.0, soc: 60.0, ..World::default() };
+    let s = Sim::new("deye-hp3", "batteryActuator", opts, i, w, None);
+    let c = core("deye-hp3", &s, Driver::A(Arc::new(deye_hp3::DeyeRemote::hp3())));
+    apply(&c, -2000.0).await;
+    c.tick().await;
+    assert!(!s.writes().is_empty(), "übernommen");
+    s.clear_writes();
+    let mut abstaende = vec![0u32];
+    for t in 1..=110u32 {
+        s.advance(1000.0);
+        if t % 60 == 0 {
+            apply(&c, -2000.0).await;
+        }
+        let vorher = s.writes().len();
+        c.tick().await;
+        if s.writes().len() > vorher {
+            abstaende.push(t);
+        }
+    }
+    let groesste = abstaende.windows(2).map(|p| p[1] - p[0]).max().unwrap_or(110).max(110 - abstaende[abstaende.len() - 1]);
+    assert!(groesste < 60, "Lücke {groesste} s, Writes bei {abstaende:?}");
+}
