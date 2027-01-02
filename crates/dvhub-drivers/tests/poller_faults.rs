@@ -208,3 +208,23 @@ async fn profil_ohne_zaehler_ist_kein_lesefehler() {
     assert!(p.meter.error.as_deref().is_some_and(|e| e.contains("ohne Netzzähler")), "{:?}", p.meter.error);
     assert!(p.victron.values.get("soc").copied().flatten().is_some(), "Punkte lesen weiter");
 }
+
+/// Hauslast aus PV und Netz: Steht der PV-Wert, ist auch die daraus gerechnete Last so alt.
+#[tokio::test]
+async fn hauslast_aus_pv_und_netz_traegt_das_alter_der_pv() {
+    let mut prof = cfg().value.clone();
+    prof["points"]["selfConsumptionW"] = serde_json::json!({"enabled": false, "derive": "pv_plus_grid"});
+    let clock = FakeClock::new(10_000);
+    let f = Fake::default();
+    let pv_reg = u16::try_from(prof["points"]["pvPowerW"]["address"].as_u64().expect("Adresse")).expect("u16");
+    let mut p = Poller::new(build_plan(&EffectiveConfig::new(prof)).expect("plan"), f.clone(), clock.clone());
+    p.poll_once().await;
+    assert!(!p.victron.field_updated_at.contains_key("selfConsumptionW"), "gerade gerechnet");
+    f.words.lock().expect("lock").insert(pv_reg, Err("timeout".into()));
+    clock.advance(600_000);
+    p.poll_once().await;
+    assert_eq!(p.victron.field_updated_at["selfConsumptionW"], 10_000, "Last so alt wie der älteste Eingang");
+    f.words.lock().expect("lock").remove(&pv_reg);
+    p.poll_once().await;
+    assert!(!p.victron.field_updated_at.contains_key("selfConsumptionW"), "wieder frisch");
+}

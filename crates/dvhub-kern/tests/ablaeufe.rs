@@ -547,3 +547,70 @@ async fn plan_slot_mit_gleicher_uhrzeit_gilt_nach_zeitstempel() {
     l.kern.evaluate_schedule().await;
     assert_eq!(sources(&l).first().map(|x| x.0), Some(-900.0));
 }
+
+// ------------------------------------------------------------------------------------------------------------------
+// „Akku halten“ mit veralteten Messwerten: der geschriebene Sollwert
+// ------------------------------------------------------------------------------------------------------------------
+
+/// Halte-Regel über die ganze Zeit; `extra` ergänzt Merkmale wie `reserveHold` oder `evPlanned`.
+async fn halten_schreibt(name: &str, extra: Value, value: i64, pv: f64, load: f64, alt: Option<(&str, &str)>) -> Vec<(f64, String)> {
+    let mut c = cfg();
+    c["optimizer"] = json!({"enabled": true});
+    let mut regel = json!({"id": "eos-1", "source": "forecast_optimizer", "optimizer": "eos", "closedLoopHold": true,
+        "target": "gridSetpointW", "value": value, "start": "00:00", "end": "23:59"});
+    for (k, v) in extra.as_object().expect("Objekt") {
+        regel[k] = v.clone();
+    }
+    c["schedule"]["rules"] = json!([regel]);
+    let l = lauf(name, c).await;
+    let now = l.clock.now_ms();
+    let mut v = json!({"soc": 60, "pvTotalW": pv, "pvAcW": pv, "selfConsumptionW": load,
+        "fieldUpdatedAt": {"soc": now, "pvAcW": now, "selfConsumptionW": now}});
+    if let Some((stempel, feld)) = alt {
+        v[stempel][feld] = json!(now - 600_000);
+    }
+    l.victron.set(v);
+    l.kern.evaluate_schedule().await;
+    sources(&l)
+}
+
+#[tokio::test]
+async fn halten_mit_altem_pv_wert_deckt_die_last_aus_dem_netz() {
+    let halten = |w: f64| vec![(w, "eos_grid_hold".to_string())];
+    let ohne = json!({});
+    assert_eq!(halten_schreibt("h-frisch", ohne.clone(), 0, 0.0, 1500.0, None).await, halten(1450.0));
+    assert_eq!(halten_schreibt("h-sonne", ohne.clone(), 0, 1000.0, 1500.0, None).await, halten(450.0));
+    for (i, stempel) in ["fieldUpdatedAt", "fieldSourceAt"].into_iter().enumerate() {
+        for (j, pv) in [0.0, 4000.0].into_iter().enumerate() {
+            let pv_alt = Some((stempel, "pvAcW"));
+            let got = halten_schreibt(&format!("h-pv-{i}-{j}"), ohne.clone(), 0, pv, 1500.0, pv_alt).await;
+            assert_eq!(got, halten(1450.0), "PV alt ({stempel}, {pv} W): PV zählt 0");
+        }
+        let last_alt = Some((stempel, "selfConsumptionW"));
+        let got = halten_schreibt(&format!("h-last-{i}"), ohne.clone(), 0, 0.0, 1500.0, last_alt).await;
+        assert_eq!(got, halten(0.0), "Last alt ({stempel}): unbekannt wie bisher");
+        let pv_alt = Some((stempel, "pvAcW"));
+        // An der Reserve höchstens der geplante Bezug, sonst die Last bis auf den kleinen Abstand.
+        let reserve = json!({"reserveHold": true});
+        assert_eq!(halten_schreibt(&format!("h-res-{i}"), reserve.clone(), 800, 4000.0, 1500.0, pv_alt).await, halten(800.0));
+        assert_eq!(halten_schreibt(&format!("h-res2-{i}"), reserve, 5000, 4000.0, 1500.0, pv_alt).await, halten(1450.0));
+        let auto = json!({"evPlanned": true});
+        assert_eq!(halten_schreibt(&format!("h-ev-{i}"), auto, 0, 4000.0, 1500.0, pv_alt).await, halten(500.0));
+    }
+}
+
+/// Verbotenes Netzladen (Sungrow): Auch mit altem PV-Wert geht höchstens die Last abzüglich Abstand als Bezug ans Gerät.
+#[tokio::test]
+async fn netzladen_verboten_mit_altem_pv_wert_deckt_hoechstens_die_last() {
+    let mut c = cfg();
+    c["controlWrite"]["gridSetpointW"]["emulate"] = json!("sungrow-ems");
+    c["schedule"]["rules"] = json!([hand(4000)]);
+    let l = lauf("netzladen-pv-alt", c).await;
+    let now = l.clock.now_ms();
+    l.victron.set(json!({"soc": 60, "pvTotalW": 4000, "pvAcW": 4000, "selfConsumptionW": 1500,
+        "fieldUpdatedAt": {"soc": now, "pvAcW": now - 600_000, "selfConsumptionW": now}}));
+    l.kern.evaluate_schedule().await;
+    let got = events(&l.kern, "grid_charge_capped_to_load");
+    assert_eq!(got.len(), 1, "{got:?}");
+    assert_eq!((got[0]["cappedTo"].clone(), got[0]["pvW"].clone()), (json!(1200), json!(0)));
+}

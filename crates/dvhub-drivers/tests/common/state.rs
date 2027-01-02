@@ -88,7 +88,12 @@ pub fn compare_state<S: RegisterSource, C: Clock + Clone + 'static>(tag: &str, c
             diffs.push(format!("{tag}: Wert {k} nur in Rust"));
         }
     }
-    if ts_map(&v["fieldUpdatedAt"]) != p.victron.field_updated_at {
+    // Bewusst anders als in den Vektoren: Eine Hauslast aus PV und Netz trägt nach einem PV-Lesefehler dessen Alter.
+    let mut stamps = p.victron.field_updated_at.clone();
+    if p.victron.errors.contains_key("pvPowerW") && !ts_map(&v["fieldUpdatedAt"]).contains_key("selfConsumptionW") {
+        stamps.remove("selfConsumptionW");
+    }
+    if ts_map(&v["fieldUpdatedAt"]) != stamps {
         diffs.push(format!("{tag}: fieldUpdatedAt\n  node {:?}\n  rust {:?}", ts_map(&v["fieldUpdatedAt"]), p.victron.field_updated_at));
     }
     if str_map(&v["errors"]) != p.victron.errors {

@@ -29,7 +29,8 @@ verweist hierher.
 
 ### Zähler kurz weg oder Werte veraltet
 - Netzanschluss-Wächter: Fällt der Zähler aus, regelt DVhub ein ladendes Auto nicht mehr Schritt für Schritt bis zum Stopp herunter.
-- „EOS Akku halten“ rechnet nicht mehr mit einem stehen gebliebenen PV-Wert.
+- „EOS Akku halten“ rechnet nicht mehr mit einem stehen gebliebenen PV-Wert: Er zählt dann als 0 W, das Netz deckt die ganze Last und der
+  Akku wird dabei nicht entladen. Ist auch der Verbrauch selbst veraltet, gilt wie bisher 0 W am Netz.
 - Peak Shaving: Bei Zählern über MQTT zählt, wann der Wert ankam, nicht wann DVhub zuletzt nachgesehen hat.
 
 ### Solcast: „Resource ID“ (Issue #63)

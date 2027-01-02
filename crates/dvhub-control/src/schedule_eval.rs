@@ -264,8 +264,8 @@ pub struct NetLoadHold {
     pub hold_w: f64,
 }
 
-/// Node `liveNetLoadHoldW(cfg, marginW)` (in `createScheduleEvaluator`). `known = false`, wenn Last oder PV fehlt bzw.
-/// alt ist oder die Last bei nennenswertem Netzbezug 0 ist (Umschalten des Master-Akkus). `margin_w` wie
+/// Node `liveNetLoadHoldW(cfg, marginW)` (in `createScheduleEvaluator`). `known = false`, wenn die Last fehlt bzw. alt
+/// ist oder bei nennenswertem Netzbezug 0 ist (Umschalten des Master-Akkus). Ist nur die PV alt, zählt sie 0 W. `margin_w` wie
 /// `Number(marginW) || 0`; `now_ms` = Schnappschuss (Node liest die Uhr je Feldprüfung).
 pub fn live_net_load_hold_w(cfg: &Value, victron: &Value, margin_w: f64, now_ms: f64) -> NetLoadHold {
     let max_age = telemetry_max_age_ms(cfg);
@@ -278,11 +278,11 @@ pub fn live_net_load_hold_w(cfg: &Value, victron: &Value, margin_w: f64, now_ms:
     let grid_import = crate::js::max(0.0, if dvhub_config::js::truthy(gi) { to_number(gi) } else { 0.0 });
     let load_n = load_raw.map_or(f64::NAN, |x| to_number(Some(x)));
     let implausible_zero = load_n <= 0.0 && grid_import > 100.0;
-    // `pvTotalW` trägt nie einen Stempel: Geprüft werden die gelesenen Felder, auch auf ihren Empfang über MQTT. Sonst rechnete „Akku
-    // halten“ mit einem stehen gebliebenen PV-Wert weiter, und der Akku versorgte das Haus.
     let stale = |f: &str| victron_field_stale(victron, f, max_age, now_ms) || source_stale(victron, f, now_ms);
-    let known =
-        fin(load_raw).is_some() && !implausible_zero && !stale("selfConsumptionW") && !GRID_SHARE_PV_FIELDS.iter().any(|f| stale(f));
+    let known = fin(load_raw).is_some() && !implausible_zero && !stale("selfConsumptionW");
+    // `pvTotalW` trägt nie einen Stempel: Geprüft werden die gelesenen Felder, auch auf ihren Empfang über MQTT. Ein alter PV-Wert zählt
+    // 0 W, das Netz deckt dann die ganze Last. Sonst versorgte der Akku beim „Halten“ das Haus.
+    let pv_raw = pv_raw.filter(|_| !GRID_SHARE_PV_FIELDS.iter().any(|f| stale(f)));
     let pv_n = crate::js::or_zero(pv_raw.map_or(f64::NAN, |x| to_number(Some(x))));
     let net_load_w = if known { crate::js::max(0.0, load_n) - crate::js::max(0.0, pv_n) } else { 0.0 };
     let m = crate::js::max(0.0, crate::js::or_zero(margin_w));
@@ -479,7 +479,7 @@ mod tests {
 
     const NOW: f64 = 1_795_000_000_000.0;
 
-    // „Akku halten“: Steht nur der PV-Wert, ist die Netto-Last unbekannt.
+    // „Akku halten“: Steht nur der PV-Wert, zählt die PV 0 W.
     #[test]
     fn halten_erkennt_einen_stehen_gebliebenen_pv_wert() {
         let cfg = json!({});
@@ -488,10 +488,12 @@ mod tests {
         assert!(live_net_load_hold_w(&cfg, &frisch, 300.0, NOW).known);
         let mut abfrage_alt = frisch.clone();
         abfrage_alt["fieldUpdatedAt"]["pvAcW"] = json!(NOW - 600_000.0);
-        assert!(!live_net_load_hold_w(&cfg, &abfrage_alt, 300.0, NOW).known, "Abfrage-Stempel");
+        let r = live_net_load_hold_w(&cfg, &abfrage_alt, 300.0, NOW);
+        assert_eq!((r.known, r.pv_w, r.hold_w), (true, Some(0.0), 1200.0), "Abfrage-Stempel");
         let mut empfang_alt = frisch.clone();
         empfang_alt["fieldSourceAt"] = json!({"pvAcW": NOW - 100_000.0});
-        assert!(!live_net_load_hold_w(&cfg, &empfang_alt, 300.0, NOW).known, "MQTT-Empfang");
+        let r = live_net_load_hold_w(&cfg, &empfang_alt, 300.0, NOW);
+        assert_eq!((r.known, r.pv_w, r.hold_w), (true, Some(0.0), 1200.0), "MQTT-Empfang");
     }
 
     /// Node test/grid-share-lock.test.js `makeCtx`: Puffer −100 W, alle Stempel frisch.

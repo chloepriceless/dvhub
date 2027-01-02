@@ -2036,7 +2036,16 @@ impl<S: RegisterSource, C: Clock + Clone + 'static> Poller<S, C> {
             v.values.insert("selfConsumptionW".into(), Some(round_fixed(d.max(0.0), 3)));
             load_fresh = true;
             self.unknown_points.remove("selfConsumptionW");
+            // Steht ein PV-Wert nach einem Lesefehler, ist die daraus gerechnete Last so alt wie er, sonst taugt sie als frisch.
+            let inputs: Vec<&str> = PV_POINT_FIELDS.iter().copied().filter(|f| v.get(f).is_some()).collect();
+            if inputs.iter().any(|f| v.errors.contains_key(*f)) {
+                self.stamp_derived_load(&inputs, now, now_mono);
+            } else {
+                v.field_updated_at.remove("selfConsumptionW");
+                v.field_updated_mono.remove("selfConsumptionW");
+            }
         }
+        let v = &mut self.victron;
         // E6 (8c0f34ea): Hauslast aus der Energiebilanz in jedem Takt, in dem der Lastpunkt keinen Messwert hatte.
         let load_measured = match load_polled {
             None => v.get("selfConsumptionW").is_some() && !v.errors.contains_key("selfConsumptionW") && !v.self_consumption_derived,
