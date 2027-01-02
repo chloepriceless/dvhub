@@ -180,6 +180,7 @@ impl Scheduler {
                 k.persist_setpoint(&st, true);
             }
             k.flush_control_state().await;
+            k.flush_keepalive_rows().await;
         }
     }
 }

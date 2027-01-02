@@ -815,8 +815,23 @@ impl Kern {
         meta: Value,
         actor: &dvhub_core::Actor,
     ) {
+        self.control_event_at(self.ctx.clock.now_ms(), event_type, target, value, reason, source, meta, actor);
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn control_event_at(
+        &self,
+        ts_ms: i64,
+        event_type: &str,
+        target: &str,
+        value: Option<f64>,
+        reason: &str,
+        source: &str,
+        meta: Value,
+        actor: &dvhub_core::Actor,
+    ) {
         self.ctx.ports.telemetry_sink.get().push_event(ControlEvent {
-            ts_ms: self.ctx.clock.now_ms(),
+            ts_ms,
             event_type: event_type.into(),
             target: Some(target.into()),
             value_num: value,
@@ -1505,7 +1520,19 @@ impl Kern {
         json!({"ok": true, "writeType": write_type})
     }
 
-    /// Die gesammelten Auffrischungen eines Ziels als eine Zeile ablegen (`meta`: `count`, `lastAt`).
+    /// Offene Sammelzeilen ablegen (beim Beenden, sonst gingen sie verloren).
+    pub async fn flush_keepalive_rows(&self) {
+        let Ok(mut st) = tokio::time::timeout(std::time::Duration::from_secs(1), self.st.lock()).await else { return };
+        let targets: Vec<String> =
+            st.schedule.get("_kaAgg").and_then(Value::as_object).into_iter().flatten().map(|(k, _)| k.clone()).collect();
+        let now = self.ctx.clock.now_ms();
+        for t in targets {
+            self.keepalive_row(&mut st, &t, now);
+        }
+    }
+
+    /// Die gesammelten Auffrischungen eines Ziels als eine Zeile ablegen (`meta`: `count`, `lastAt`). Die Zeile trägt den
+    /// Zeitpunkt des letzten Befehls.
     fn keepalive_row(&self, st: &mut KernState, target: &str, now: i64) {
         let Some(a) = st.schedule.get_mut("_kaAgg").and_then(|a| a.get_mut(target)).and_then(Value::as_object_mut) else { return };
         let rows = get_num(a.get("rows"));
@@ -1521,7 +1548,17 @@ impl Kern {
         meta["keepalive"] = json!(true);
         meta["count"] = n(rows);
         meta["lastAt"] = row.get("lastAt").cloned().unwrap_or(Value::Null);
-        self.control_event("control_write", target, Some(value), &text("reason"), &text("source"), meta);
+        let at = row.get("lastAt").and_then(Value::as_i64).unwrap_or(now);
+        self.control_event_at(
+            at,
+            "control_write",
+            target,
+            Some(value),
+            &text("reason"),
+            &text("source"),
+            meta,
+            &dvhub_core::Actor::default(),
+        );
     }
 
     /// Einspeise-Puffer als Untergrenze (#12).

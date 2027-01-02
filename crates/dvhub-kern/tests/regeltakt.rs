@@ -2547,3 +2547,30 @@ async fn auffrischungen_stehen_gebuendelt_im_schreibprotokoll() {
     // Noch offen ist höchstens der laufende Zeitraum.
     assert!(summe <= writes && writes - summe <= 30, "{summe} von {writes}");
 }
+
+/// Beim Beenden wird die offene Sammelzeile abgelegt; jede Sammelzeile trägt den Zeitpunkt des letzten Befehls.
+#[tokio::test]
+async fn offene_sammelzeile_geht_beim_beenden_nicht_verloren() {
+    let l = lauf("buendel-ende", grund_cfg()).await;
+    let spur = Arc::new(EreignisSpur(Default::default()));
+    l.kern.ctx.ports.telemetry_sink.install(spur.clone());
+    let (mut writes, mut letzter) = (0, NOON);
+    for i in 0..5 {
+        l.kern.evaluate_schedule().await;
+        let n = l.spur.take().len();
+        writes += n;
+        if n > 0 {
+            letzter = NOON + i * 30_000;
+        }
+        l.clock.advance(30_000);
+    }
+    l.clock.advance(300_000);
+    for _ in 0..2 {
+        l.kern.flush_keepalive_rows().await;
+    }
+    let evs = spur.0.lock().expect("spur");
+    let zeilen: Vec<_> = evs.iter().filter(|e| e.event_type == "control_write" && e.target.as_deref() == Some("gridSetpointW")).collect();
+    let summe: u64 = zeilen.iter().map(|e| e.meta.get("count").and_then(Value::as_u64).unwrap_or(1)).sum();
+    assert_eq!(summe, writes as u64, "nichts verloren, nichts doppelt");
+    assert_eq!(zeilen.last().expect("Sammelzeile").ts_ms, letzter);
+}
