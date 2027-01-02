@@ -303,7 +303,7 @@ fn keep_box_commands(path: &std::path::Path, running: &Value, next: &mut Value) 
         next["apiToken"] = t.clone();
     }
     let trust = |v: &Value| v.pointer("/security/lanTrust").cloned();
-    if trust(&disk) != Some(json!("open")) || trust(running) == trust(&disk) || trust(next) != trust(running) {
+    if trust(&disk) != Some(json!("open")) || trust(next) != trust(running) {
         return;
     }
     let old = running.get("security");

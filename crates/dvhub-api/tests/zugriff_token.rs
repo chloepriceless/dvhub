@@ -635,3 +635,18 @@ async fn speichern_behaelt_token_und_offen_von_der_box() {
     assert_eq!((&raw["apiToken"], &raw["security"]["lanTrust"]), (&json!("neu-ATTRAPPE"), &json!("open")));
     assert!(raw["security"]["lanCidrs"].as_array().is_none_or(Vec::is_empty), "{}", raw["security"]);
 }
+
+/// War der Schutz schon „Offen“, hebt `dvhub token open` nur die Eingrenzung auf; auch das bleibt beim Speichern.
+#[tokio::test]
+async fn speichern_behaelt_aufgehobene_eingrenzung() {
+    let mut cfg = sec("open");
+    cfg["security"]["lanCidrs"] = json!(["10.0.0.0/8"]);
+    let (_d, ctx, app) = setup("box-befehl-netz", cfg.clone());
+    let pfad = ctx.config.current().path.clone();
+    std::fs::write(&pfad, sec("open").to_string()).expect("schreiben");
+    let auth = bearer();
+    let (s, b) = call(&app, "POST", "/api/config", BOX, &[("authorization", auth.as_str())], json!({ "config": cfg })).await;
+    assert_eq!(s, StatusCode::OK, "{b}");
+    let raw = ctx.config.current().raw_config.clone();
+    assert!(raw["security"]["lanCidrs"].as_array().is_none_or(Vec::is_empty), "{}", raw["security"]);
+}
