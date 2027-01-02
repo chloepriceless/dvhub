@@ -1619,7 +1619,9 @@ impl Kern {
             // bis zur Hauslast beziehen (unten).
             let not_allowed = (num > 0.0 && !charge_ok) || (num <= FORCED_EXPORT_THRESHOLD_W && !allow_discharge);
             let other_way = registry_emulate(cfg_get(cfg, &["controlWrite", "gridSetpointW"])).is_some()
-                || (num > 0.0 && sungrow_ems_conf(cfg) && se::live_net_load_hold_w(cfg, victron, 0.0, now as f64).known);
+                || (num > 0.0
+                    && sungrow_ems_conf(cfg)
+                    && se::live_net_load_hold_w(cfg, victron, &self.ctx.state.get(Slice::Meter), 0.0, now as f64).known);
             if source == "default" && not_allowed && !other_way {
                 if st.ctrl_get("_gridDefaultNotAllowed") != Some(&n(num)) {
                     st.set_ctrl("_gridDefaultNotAllowed", n(num));
@@ -1634,7 +1636,7 @@ impl Kern {
             if num > 0.0 && !charge_ok && source != "eos_grid_hold" {
                 let set = cfg_num(cfg, &["optimizer", "eosGridHoldMarginW"], HOLD_MARGIN_W);
                 let margin = if set == HOLD_MARGIN_W { NO_GRID_CHARGE_MARGIN_W } else { dvhub_control::js::max(0.0, set) };
-                let nl = se::live_net_load_hold_w(cfg, victron, margin, now as f64);
+                let nl = se::live_net_load_hold_w(cfg, victron, &self.ctx.state.get(Slice::Meter), margin, now as f64);
                 if !sungrow_ems_conf(cfg) || !nl.known {
                     self.info(
                         "control_write_rejected",
@@ -2800,7 +2802,7 @@ impl Kern {
             // darüber kommt aus dem Akku. Kleiner Abstand, sonst zehrt er selbst die Reserve auf.
             let at_reserve = is_true(rule.get("reserveHold"));
             let margin = if at_reserve { margin.min(RESERVE_HOLD_MARGIN_W) } else { margin };
-            let mut nl = se::live_net_load_hold_w(cfg, victron, margin, now as f64);
+            let mut nl = se::live_net_load_hold_w(cfg, victron, &self.ctx.state.get(Slice::Meter), margin, now as f64);
             if at_reserve {
                 nl.hold_w = nl.hold_w.min(dvhub_control::js::max(0.0, dvhub_control::js::or_zero(value)));
             }

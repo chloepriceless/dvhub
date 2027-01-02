@@ -267,7 +267,7 @@ pub struct NetLoadHold {
 /// Node `liveNetLoadHoldW(cfg, marginW)` (in `createScheduleEvaluator`). `known = false`, wenn die Last fehlt bzw. alt
 /// ist oder bei nennenswertem Netzbezug 0 ist (Umschalten des Master-Akkus). Ist nur die PV alt, zählt sie 0 W. `margin_w` wie
 /// `Number(marginW) || 0`; `now_ms` = Schnappschuss (Node liest die Uhr je Feldprüfung).
-pub fn live_net_load_hold_w(cfg: &Value, victron: &Value, margin_w: f64, now_ms: f64) -> NetLoadHold {
+pub fn live_net_load_hold_w(cfg: &Value, victron: &Value, meter: &Value, margin_w: f64, now_ms: f64) -> NetLoadHold {
     let max_age = telemetry_max_age_ms(cfg);
     let load_raw = victron.get("selfConsumptionW");
     let pv_raw = match victron.get("pvTotalW") {
@@ -281,18 +281,58 @@ pub fn live_net_load_hold_w(cfg: &Value, victron: &Value, margin_w: f64, now_ms:
     let stale = |f: &str| victron_field_stale(victron, f, max_age, now_ms) || source_stale(victron, f, now_ms);
     let known = fin(load_raw).is_some() && !implausible_zero && !stale("selfConsumptionW");
     // `pvTotalW` trägt nie einen Stempel: Geprüft werden die gelesenen Felder, auch auf ihren Empfang über MQTT. Ein alter PV-Wert zählt
-    // 0 W, das Netz deckt dann die ganze Last. Sonst versorgte der Akku beim „Halten“ das Haus.
-    let pv_raw = pv_raw.filter(|_| !GRID_SHARE_PV_FIELDS.iter().any(|f| stale(f)));
-    let pv_n = crate::js::or_zero(pv_raw.map_or(f64::NAN, |x| to_number(Some(x))));
-    let net_load_w = if known { crate::js::max(0.0, load_n) - crate::js::max(0.0, pv_n) } else { 0.0 };
+    // 0 W (nur er, die frischen Teile rechnen weiter), das Netz deckt dann den Rest. Sonst versorgte der Akku beim „Halten“ das Haus.
+    let pv_stale = GRID_SHARE_PV_FIELDS.iter().any(|f| stale(f));
+    let total = crate::js::or_zero(pv_raw.map_or(f64::NAN, |x| to_number(Some(x))));
+    let pv_n = if pv_stale { fresh_pv_w(victron, total, &stale) } else { total };
+    // Aus PV + Netz − Akku gerechnete Last: In „Last − PV“ kürzt sich die PV heraus. Ist Last oder PV alt, reichen Zähler und Akku.
+    let balance = (!known || pv_stale).then(|| balance_net_load_w(cfg, victron, meter, max_age, now_ms)).flatten();
+    let known = known || balance.is_some();
+    let net_load_w = match balance {
+        Some(w) => w,
+        None if known => crate::js::max(0.0, load_n) - crate::js::max(0.0, pv_n),
+        None => 0.0,
+    };
+    let from_load = balance.is_none() && known;
     let m = crate::js::max(0.0, crate::js::or_zero(margin_w));
     NetLoadHold {
         known,
-        load_w: known.then(|| math_round(load_n)),
-        pv_w: known.then(|| math_round(pv_n)),
+        load_w: from_load.then(|| math_round(load_n)),
+        pv_w: from_load.then(|| math_round(pv_n)),
         net_load_w,
         hold_w: if known { crate::js::max(0.0, math_round(net_load_w - m)) } else { 0.0 },
     }
+}
+
+/// PV ohne die veralteten Teile. `pvTotalW` = `pvPowerW` (DC) + `pvAcW` (Summe der `acPv…`); ist die Summe selbst alt, zählt nichts.
+fn fresh_pv_w(victron: &Value, total: f64, stale: &dyn Fn(&str) -> bool) -> f64 {
+    let value = |f: &str| crate::js::max(0.0, fin(victron.get(f)).unwrap_or(0.0));
+    let [sum, dc, ac, parts @ ..] = GRID_SHARE_PV_FIELDS;
+    // Ohne `pvTotalW` ist die PV allein der DC-Wert.
+    if stale(sum) || (victron.get(sum).is_none_or(Value::is_null) && stale(dc)) {
+        return 0.0;
+    }
+    let old_dc = if stale(dc) { value(dc) } else { 0.0 };
+    let old_ac = if stale(ac) { value(ac) } else { parts.iter().filter(|f| stale(f)).map(|f| value(f)).sum() };
+    crate::js::max(0.0, total - old_dc - old_ac)
+}
+
+/// Netto-Last einer gerechneten Hauslast: Netzbezug − Einspeisung − Akkuleistung (+ = Laden, in allen Profilen so gelesen, dieselben
+/// Werte wie in der Energiebilanz). `None`, wenn die Last gemessen wird oder Zähler bzw. Akku nicht frisch sind.
+fn balance_net_load_w(cfg: &Value, victron: &Value, meter: &Value, max_age: f64, now_ms: f64) -> Option<f64> {
+    let derived = victron.get("selfConsumptionDerived") == Some(&Value::Bool(true))
+        || cfg.pointer("/points/selfConsumptionW/derive").and_then(Value::as_str) == Some("energy_balance");
+    let stale = |f: &str| victron_field_stale(victron, f, max_age, now_ms) || source_stale(victron, f, now_ms);
+    let at = |k: &str| to_number(meter.get(k));
+    let meter_fresh = meter.get("ok") == Some(&Value::Bool(true))
+        && now_ms - at("updatedAt") <= max_age
+        && !(at("sourceAt") > 0.0 && now_ms - at("sourceAt") > crate::grid_share::FIELD_MAX_AGE_MS);
+    let read_error = victron.get("errors").and_then(|e| e.get("batteryPowerW")).is_some();
+    if !derived || !meter_fresh || read_error || stale("batteryPowerW") {
+        return None;
+    }
+    let net = fin(victron.get("gridImportW"))? - fin(victron.get("gridExportW"))? - fin(victron.get("batteryPowerW"))?;
+    Some(crate::js::max(0.0, net))
 }
 
 /// Slot-Länge der Börsenautomatik und des Optimierers.
@@ -528,14 +568,14 @@ mod tests {
         let cfg = json!({});
         let frisch = json!({"pvTotalW": 4000, "pvAcW": 4000, "selfConsumptionW": 1500,
             "fieldUpdatedAt": {"pvAcW": NOW, "selfConsumptionW": NOW}});
-        assert!(live_net_load_hold_w(&cfg, &frisch, 300.0, NOW).known);
+        assert!(live_net_load_hold_w(&cfg, &frisch, &Value::Null, 300.0, NOW).known);
         let mut abfrage_alt = frisch.clone();
         abfrage_alt["fieldUpdatedAt"]["pvAcW"] = json!(NOW - 600_000.0);
-        let r = live_net_load_hold_w(&cfg, &abfrage_alt, 300.0, NOW);
+        let r = live_net_load_hold_w(&cfg, &abfrage_alt, &Value::Null, 300.0, NOW);
         assert_eq!((r.known, r.pv_w, r.hold_w), (true, Some(0.0), 1200.0), "Abfrage-Stempel");
         let mut empfang_alt = frisch.clone();
         empfang_alt["fieldSourceAt"] = json!({"pvAcW": NOW - 100_000.0});
-        let r = live_net_load_hold_w(&cfg, &empfang_alt, 300.0, NOW);
+        let r = live_net_load_hold_w(&cfg, &empfang_alt, &Value::Null, 300.0, NOW);
         assert_eq!((r.known, r.pv_w, r.hold_w), (true, Some(0.0), 1200.0), "MQTT-Empfang");
     }
 
@@ -627,20 +667,20 @@ mod tests {
     #[test]
     fn netto_last_fuer_halten() {
         let v = json!({ "selfConsumptionW": 1200.4, "pvTotalW": 300, "fieldUpdatedAt": { "selfConsumptionW": NOW, "pvTotalW": NOW } });
-        let r = live_net_load_hold_w(&json!({}), &v, 100.0, NOW);
+        let r = live_net_load_hold_w(&json!({}), &v, &Value::Null, 100.0, NOW);
         assert_eq!((r.known, r.load_w, r.pv_w, r.hold_w), (true, Some(1200.0), Some(300.0), 800.0));
         // Last 0 bei 500 W Netzbezug ist unplausibel → unbekannt (nicht auf 0 deckeln)
         let z = json!({ "selfConsumptionW": 0, "gridImportW": 500, "pvTotalW": 0 });
-        assert!(!live_net_load_hold_w(&json!({}), &z, 0.0, NOW).known);
+        assert!(!live_net_load_hold_w(&json!({}), &z, &Value::Null, 0.0, NOW).known);
         let z = json!({ "selfConsumptionW": 0, "gridImportW": 100, "pvTotalW": 0 });
-        assert!(live_net_load_hold_w(&json!({}), &z, 0.0, NOW).known, "bis 100 W Bezug plausibel");
+        assert!(live_net_load_hold_w(&json!({}), &z, &Value::Null, 0.0, NOW).known, "bis 100 W Bezug plausibel");
         // alte Last → unbekannt, Halten-Wert 0
         let old = json!({ "selfConsumptionW": 900, "fieldUpdatedAt": { "selfConsumptionW": NOW - 91_000.0 } });
-        let r = live_net_load_hold_w(&json!({}), &old, 0.0, NOW);
+        let r = live_net_load_hold_w(&json!({}), &old, &Value::Null, 0.0, NOW);
         assert_eq!((r.known, r.hold_w, r.load_w), (false, 0.0, None));
         // PV größer als Last → Halten 0, Netto-Last negativ
         let pv = json!({ "selfConsumptionW": 500, "pvPowerW": 2000 });
-        let r = live_net_load_hold_w(&json!({}), &pv, 0.0, NOW);
+        let r = live_net_load_hold_w(&json!({}), &pv, &Value::Null, 0.0, NOW);
         assert_eq!((r.net_load_w, r.hold_w), (-1500.0, 0.0));
     }
 

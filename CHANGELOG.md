@@ -25,15 +25,17 @@ verweist hierher.
 - „PV einspeisen“ bei negativem Börsenpreis: Der zuletzt geschriebene Export bleibt nicht mehr stehen, es gilt wieder deine Regel oder der Netz-Standard.
 - Darf eine Regel nicht ausgeführt werden (Netzladen oder Einspeisen aus dem Akku nicht erlaubt), gilt der Netz-Standard statt des vorigen Werts.
 - Eine Netz-Sollwert- oder Ladestrom-Regel, die schon gelaufen ist, läuft nach einem Neustart nicht am nächsten Tag noch einmal.
-- Eine Regel, die Sie aus- und wieder einschalten, gilt als neu. Bisher konnte sie sofort wieder abgeschaltet werden.
+- Eine Regel, die du aus- und wieder einschaltest, gilt als neu. Bisher konnte sie sofort wieder abgeschaltet werden.
 - Neue oder geänderte Regeln, die nie wirken könnten (gleicher Beginn und Ende, ungültige Uhrzeit, fehlender oder unmöglicher Wert,
   unbekanntes Ziel), werden beim Speichern mit dem Grund abgelehnt.
 - Eine Planstunde bei der Umstellung auf Winterzeit gilt wieder.
 
 ### Zähler kurz weg oder Werte veraltet
 - Netzanschluss-Wächter: Fällt der Zähler aus, regelt DVhub ein ladendes Auto nicht mehr Schritt für Schritt bis zum Stopp herunter.
-- „EOS Akku halten“ rechnet nicht mehr mit einem stehen gebliebenen PV-Wert: Er zählt dann als 0 W, das Netz deckt die ganze Last und der
-  Akku wird dabei nicht entladen. Ist auch der Verbrauch selbst veraltet, gilt wie bisher 0 W am Netz.
+- „EOS Akku halten“ rechnet nicht mehr mit einem stehen gebliebenen PV-Wert: Der alte Wert zählt als 0 W, die frischen Teile der PV rechnen
+  weiter, das Netz deckt den Rest und der Akku wird dabei nicht entladen. Rechnet DVhub die Hauslast selbst aus PV, Netz und Akku, hält es
+  auch dann mit Zähler und Akkuleistung. Nur wenn der Verbrauch unbekannt ist (bei gerechneter Last: auch Zähler oder Akku veraltet), gilt wie
+  bisher 0 W am Netz.
 - Peak Shaving: Bei Zählern über MQTT zählt, wann der Wert ankam, nicht wann DVhub zuletzt nachgesehen hat.
   Zähler mindestens alle 10 s senden lassen: Kommt der Wert seltener als alle 15 s, setzt Peak Shaving zwischendurch aus.
 

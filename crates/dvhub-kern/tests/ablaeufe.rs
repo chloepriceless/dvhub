@@ -721,3 +721,62 @@ async fn ersatz_fuer_abgelehnten_wert_haelt_den_negativpreisschutz_ein() {
     assert_eq!(got.len(), 1, "{got:?}");
     assert_eq!(got, vec![(-40.0, "negative_price_protection".into())]);
 }
+
+/// Gerechnete Hauslast (PV + Netz − Akku) und ein alter PV-Wert: „Last − PV“ ist Netz − Akkuladung. Im geschlossenen Kreis
+/// (der Akku folgt dem Netz-Sollwert) bleibt der Sollwert über viele Takte ruhig.
+#[tokio::test]
+async fn halten_mit_gerechneter_last_und_altem_pv_wert_deckt_die_netto_last() {
+    // (Name, PV, Last, Akku-Stand vorab: Netz-Sollwert davor, Akku frisch, Zähler frisch, Sollwert)
+    for (name, pv, load, akku_frisch, zaehler_frisch, soll) in [
+        ("nacht", 0.0, 1500.0, true, true, 1450.0),
+        ("sonne", 1000.0, 1500.0, true, true, 450.0),
+        ("ueberschuss", 4000.0, 1500.0, true, true, 0.0),
+        ("akku-alt", 0.0, 1500.0, false, true, 0.0),
+        ("zaehler-alt", 0.0, 1500.0, true, false, 0.0),
+    ] {
+        let mut c = cfg();
+        c["optimizer"] = json!({"enabled": true});
+        c["schedule"]["rules"] = json!([{"id": "eos-1", "source": "forecast_optimizer", "optimizer": "eos", "closedLoopHold": true,
+            "target": "gridSetpointW", "value": 0, "start": "00:00", "end": "23:59"}]);
+        let l = lauf(&format!("h-bilanz-{name}"), c).await;
+        // Zu Beginn versorgt der Akku das Haus (Netz 0).
+        let mut netz = 0.0_f64;
+        for takt in 0..8 {
+            let now = l.clock.now_ms();
+            let akku = netz + pv - load;
+            let alt = now - 600_000;
+            l.victron.set(json!({"soc": 60, "pvTotalW": pv, "pvPowerW": pv, "selfConsumptionW": load,
+                "selfConsumptionDerived": true, "batteryPowerW": akku,
+                "gridImportW": netz.max(0.0), "gridExportW": (-netz).max(0.0),
+                "fieldUpdatedAt": {"soc": now, "pvPowerW": alt, "selfConsumptionW": alt,
+                    "batteryPowerW": if akku_frisch { now } else { alt }}}));
+            l.meter.set(json!({"ok": true, "updatedAt": if zaehler_frisch { now } else { alt }, "grid_total_w": netz}));
+            l.kern.evaluate_schedule().await;
+            for (w, quelle) in sources(&l) {
+                assert_eq!((w, quelle.as_str()), (soll, "eos_grid_hold"), "{name} Takt {takt}");
+                netz = w;
+            }
+            assert_eq!(netz, soll, "{name} Takt {takt}");
+            l.clock.advance(31_000);
+        }
+    }
+}
+
+/// Nur das eine alte PV-Feld zählt 0 W, die frischen Teile der PV rechnen weiter.
+#[tokio::test]
+async fn halten_laesst_nur_das_alte_pv_feld_weg() {
+    for (name, alt, soll) in [("ac", "acPvL1W", 1950.0), ("dc", "pvPowerW", 3950.0), ("ac-summe", "pvAcW", 1950.0)] {
+        let mut c = cfg();
+        c["optimizer"] = json!({"enabled": true});
+        c["schedule"]["rules"] = json!([{"id": "eos-1", "source": "forecast_optimizer", "optimizer": "eos", "closedLoopHold": true,
+            "target": "gridSetpointW", "value": 0, "start": "00:00", "end": "23:59"}]);
+        let l = lauf(&format!("h-feld-{name}"), c).await;
+        let now = l.clock.now_ms();
+        let mut v = json!({"soc": 60, "pvTotalW": 4000, "pvPowerW": 3000, "pvAcW": 1000, "acPvL1W": 1000, "selfConsumptionW": 5000,
+            "fieldUpdatedAt": {"soc": now, "pvPowerW": now, "pvAcW": now, "acPvL1W": now, "selfConsumptionW": now}});
+        v["fieldUpdatedAt"][alt] = json!(now - 600_000);
+        l.victron.set(v);
+        l.kern.evaluate_schedule().await;
+        assert_eq!(sources(&l), vec![(soll, "eos_grid_hold".to_string())], "{name}");
+    }
+}
