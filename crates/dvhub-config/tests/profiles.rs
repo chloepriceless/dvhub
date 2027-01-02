@@ -646,3 +646,19 @@ fn sma_follow_schwellen_im_profil_erlaubt() {
     let (_, rep) = ManufacturerProfile::parse_checked("sma-speedwire-steuerung", &v).expect("Profil mit follow*-Schwellen lädt");
     assert!(rep.ignored.iter().all(|k| !k.contains("follow")), "{:?}", rep.ignored);
 }
+
+/// Was nur neuere Versionen ausführen, steht im Block `x-ab-1.1.2`: geladen gilt er, darunter steht der Stand für 1.1.1.
+#[test]
+fn huawei_erneuert_seltener_nur_ab_1_1_2() {
+    let quelle = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../dvhub/hersteller/huawei-sun2000.json");
+    let dir = std::env::temp_dir().join(format!("dvhub-config-huawei-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("hersteller")).expect("Ordner");
+    std::fs::copy(&quelle, dir.join("hersteller/huawei-sun2000.json")).expect("Profil");
+    std::fs::write(dir.join("config.json"), r#"{"manufacturer":"huawei-sun2000"}"#).expect("Config");
+    let geladen = dvhub_config::load::load_config_file(dir.join("config.json")).expect("laden");
+    let roh: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&quelle).expect("lesen")).expect("json");
+    let takt = "/controlWrite/gridSetpointW/batteryLoop/renewEveryMs";
+    assert_eq!(geladen.effective_config.pointer(takt).and_then(serde_json::Value::as_u64), Some(180_000));
+    assert_eq!(roh.pointer(takt).and_then(serde_json::Value::as_u64), Some(60_000), "1.1.1 erneuert wie bisher");
+    let _ = std::fs::remove_dir_all(&dir);
+}

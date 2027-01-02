@@ -160,16 +160,6 @@
       "offset": 0,
       "sunspec": { "model": 124, "offset": 3 }
     },
-    "inOutWRteRvrtTms": {
-      "_comment": "Model 124 InOutWRte_RvrtTms (Offset +13): Verfallszeit der Lade-/Entladeraten in Sekunden. Rückfall bei Ausfall von DVhub während einer Sperre; DVhub erneuert alle 2 min.",
-      "enabled": true,
-      "fc": 6,
-      "writeType": "uint16",
-      "signed": false,
-      "scale": 1,
-      "offset": 0,
-      "sunspec": { "model": 124, "offset": 13 }
-    },
     "outWRte": {
       "_comment": "Model 124 OutWRte (Offset +10): Entlade-/Lade-Rate in % von WChaMax, int16 mit SF InOutWRte_SF (typ. −2) → scale 0.01. POSITIV = Entladung erlaubt (100 = voll), 0 = Hold (keine Entladung), NEGATIV = Laden (Fronius-Quirk, −100 = Vollladung aus PV). VERIFIZIERT am GEN24 Symo 2026-07-18: InOutWRte_SF (+23) = −2; Block-Sequenz (StorCtl_Mod=2, OutWRte=−10000) stand am Gerät, Solar API zeigte Battery_Mode 'charge boost'; WChaMax = 10240 W.",
       "enabled": true,
@@ -228,16 +218,13 @@
     "feedExcessDcPv": {
       "_comment": "save/restore (Feldtest 554bbdfd): Sperren sichert vorher die Kunden-Registerwerte (StorCtl_Mod-Bits, OutWRte aus WebUI/Solar.web), Freigeben stellt SIE wieder her statt pauschal 0/+100 zu schreiben. Die Sicherung liegt in dv_seq_saved.json und übersteht Neustarts; ohne Sicherung schreibt die automatische Freigabe nach dem Start nichts (Kundenwerte bleiben). restoreDefault gilt nur bei ausdrücklicher Freigabe per API/MQTT oder unlesbarer Sicherung.",
       "enabled": true,
-      "refreshEveryMs": 120000,
       "sequence": {
         "0": [
-          { "point": "inOutWRteRvrtTms", "value": 300, "saveBefore": true, "optional": true, "confirm": true },
           { "point": "storCtlMod", "value": 2, "saveBefore": true },
           { "point": "outWRte", "value": -100, "saveBefore": true }
         ],
         "1": [
           { "point": "storCtlMod", "restore": true, "restoreDefault": 0 },
-          { "point": "inOutWRteRvrtTms", "restore": true, "optional": true },
           { "point": "outWRte", "restore": true, "restoreDefault": 100 }
         ]
       }
@@ -253,6 +240,39 @@
     "negativePriceProtection": {
       "_comment": "Aktiv: bei EPEX-Negativpreis wird die Einspeisung gesperrt (feedIn=false → Force-Charge-Sequenz oben). Das Feld gridSetpointW war ein Victron-Rest und wird bei Fronius ohnehin IGNORIERT (kein Setpoint-Dialekt); es steht deshalb hier nicht mehr (2026-07-29). Die Wirkung kommt aus der Model-124-Sequenz.",
       "enabled": true
+    }
+  },
+
+  "x-ab-1.1.2": {
+    "_comment": "Nur DVhub ab 1.1.2 liest diesen Block und legt ihn über das übrige Profil: Ablaufzeit beim Zwangsladen. Ältere Versionen übergehen x-Schlüssel und regeln wie bisher; sie würden die Ablaufzeit sonst setzen, aber nie erneuern.",
+    "controlWrite": {
+      "inOutWRteRvrtTms": {
+        "_comment": "Model 124 InOutWRte_RvrtTms (Offset +13): Verfallszeit der Lade-/Entladeraten in Sekunden. Rückfall bei Ausfall von DVhub während einer Sperre; DVhub erneuert alle 2 min.",
+        "enabled": true,
+        "fc": 6,
+        "writeType": "uint16",
+        "signed": false,
+        "scale": 1,
+        "offset": 0,
+        "sunspec": { "model": 124, "offset": 13 }
+      }
+    },
+    "dvControl": {
+      "feedExcessDcPv": {
+        "refreshEveryMs": 120000,
+        "sequence": {
+          "0": [
+            { "point": "inOutWRteRvrtTms", "value": 300, "saveBefore": true, "optional": true, "confirm": true },
+            { "point": "storCtlMod", "value": 2, "saveBefore": true },
+            { "point": "outWRte", "value": -100, "saveBefore": true }
+          ],
+          "1": [
+            { "point": "storCtlMod", "restore": true, "restoreDefault": 0 },
+            { "point": "inOutWRteRvrtTms", "restore": true, "optional": true },
+            { "point": "outWRte", "restore": true, "restoreDefault": 100 }
+          ]
+        }
+      }
     }
   }
 }

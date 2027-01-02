@@ -14,8 +14,9 @@ Register oder steht dort 0, meldet DVhub das; dann bleibt der Akku bei einem Aus
 Wechselrichter per Modbus ab, kann das die Ablaufzeit deshalb offenhalten. **Lücke:** Das Kapitel zu Model 124 nennt
 `InOutWRte_RvrtTms` nicht.
 
-**Zurück auf 1.1.1:** vorher die Abregelung enden lassen. Sonst bleiben im Gerät 300 s statt Ihres eigenen Werts stehen (1.1.1
-kennt das Register nicht).
+**Zurück auf 1.1.1:** vorher die Abregelung enden lassen. Sonst bleiben im Gerät 300 s Ablaufzeit statt Ihres eigenen Werts stehen,
+und eine spätere Abregelung kann nach 5 Minuten im Gerät enden. Das Geräteprofil darf liegen bleiben: 1.1.1 übergeht den neuen
+Block darin.
 
 **Lehnt der Wechselrichter die Ablaufzeit ab,** regelt DVhub trotzdem ab und meldet das.
 
