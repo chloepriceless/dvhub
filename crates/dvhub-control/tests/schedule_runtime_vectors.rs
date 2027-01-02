@@ -26,7 +26,8 @@ fn rust(fn_: &str, args: &[Value]) -> Value {
         "mergeLoadedScheduleRules" => Value::Array(merge_loaded_schedule_rules(&arr(a(0)), &arr(a(1)))),
         "sanitizePersistedScheduleRules" => Value::Array(sanitize_persisted_schedule_rules(a(0))),
         "autoDisableExpiredScheduleRules" => {
-            let r = auto_disable_expired_schedule_rules(a(0), min(1));
+            // Ohne Zeitpunkt (NaN): Die Vektoren kennen nur die Uhrzeit.
+            let r = auto_disable_expired_schedule_rules(a(0), min(1), f64::NAN);
             json!({"changed": r.changed, "rules": r.rules})
         }
         "autoDisableStopSocScheduleRules" => {
@@ -34,6 +35,7 @@ fn rust(fn_: &str, args: &[Value]) -> Value {
             let r = auto_disable_stop_soc_schedule_rules(
                 o.get("rules"),
                 o.get("nowMin").and_then(Value::as_u64).unwrap_or(0) as u32,
+                f64::NAN,
                 o.get("batterySocPct"),
                 o.get("socStale") == Some(&Value::Bool(true)),
             );

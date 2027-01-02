@@ -10,6 +10,7 @@
 //! `config.json` und `/api/schedule` wortgleich bleiben. Unbekannte Felder bleiben erhalten, die Reihenfolge der
 //! Schlüssel folgt dem JS-Objekt-Spread (`{...r, enabled: false}`: vorhandener Schlüssel bleibt an seiner Stelle).
 
+use crate::schedule_eval::rule_window_open;
 use dvhub_config::js::{number_to_string, to_number};
 use serde_json::{Map, Value};
 
@@ -228,7 +229,7 @@ fn disabled(rule: &Map<String, Value>, drop_was_active: bool) -> Value {
 
 /// Regeln, die im letzten Takt aktiv waren (`_wasActive`) und deren Fenster vorbei ist, werden abgeschaltet
 /// (`enabled: false`, Markierung weg). Node `autoDisableExpiredScheduleRules`.
-pub fn auto_disable_expired_schedule_rules(rules: Option<&Value>, now_min: u32) -> AutoDisable {
+pub fn auto_disable_expired_schedule_rules(rules: Option<&Value>, now_min: u32, now_ms: f64) -> AutoDisable {
     let Some(Value::Array(rules)) = rules else {
         return AutoDisable { changed: false, rules: Vec::new(), disabled_rule_ids: Vec::new() };
     };
@@ -237,7 +238,7 @@ pub fn auto_disable_expired_schedule_rules(rules: Option<&Value>, now_min: u32) 
         .iter()
         .map(|r| {
             let Some(m) = r.as_object() else { return r.clone() };
-            if !truthy_field(r, "_wasActive") || m.get("enabled") == Some(&Value::Bool(false)) || schedule_match(r, now_min) {
+            if !truthy_field(r, "_wasActive") || m.get("enabled") == Some(&Value::Bool(false)) || rule_window_open(r, now_min, now_ms) {
                 return r.clone();
             }
             changed = true;
@@ -254,6 +255,7 @@ pub fn auto_disable_expired_schedule_rules(rules: Option<&Value>, now_min: u32) 
 pub fn auto_disable_stop_soc_schedule_rules(
     rules: Option<&Value>,
     now_min: u32,
+    now_ms: f64,
     battery_soc_pct: Option<&Value>,
     soc_stale: bool,
 ) -> AutoDisable {
@@ -277,7 +279,7 @@ pub fn auto_disable_stop_soc_schedule_rules(
             let Some(m) = r.as_object() else { return r.clone() };
             if m.get("enabled") == Some(&Value::Bool(false))
                 || m.get("target").and_then(Value::as_str) != Some("gridSetpointW")
-                || !schedule_match(r, now_min)
+                || !rule_window_open(r, now_min, now_ms)
             {
                 return r.clone();
             }

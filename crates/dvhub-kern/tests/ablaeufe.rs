@@ -546,6 +546,34 @@ async fn plan_slot_mit_gleicher_uhrzeit_gilt_nach_zeitstempel() {
     live(&l, json!({"soc": 60, "pvTotalW": 0, "selfConsumptionW": 1000}));
     l.kern.evaluate_schedule().await;
     assert_eq!(sources(&l).first().map(|x| x.0), Some(-900.0));
+    // Auch im nächsten Takt: Das Aufräumen am Taktende schaltet den laufenden Slot nicht ab.
+    for _ in 0..3 {
+        l.clock.advance(31_000);
+        live(&l, json!({"soc": 60, "pvTotalW": 0, "selfConsumptionW": 1000}));
+        l.kern.evaluate_schedule().await;
+        assert!(sources(&l).iter().all(|x| x.0 == -900.0));
+        assert_ne!(l.kern.st.lock().await.rules()[0]["enabled"], json!(false));
+    }
+    // Nach dem Ende des Slots: abgeschaltet, es gilt der Netz-Standard.
+    l.clock.advance(3_300_000);
+    live(&l, json!({"soc": 60, "pvTotalW": 0, "selfConsumptionW": 1000}));
+    l.kern.evaluate_schedule().await;
+    assert_eq!(sources(&l), vec![(-50.0, "default".into())]);
+    assert!(l.kern.st.lock().await.rules().iter().all(|r| r["enabled"] == json!(false)));
+}
+
+/// Der SoC-Stopp fragt nach demselben Fenster: Er greift auch in der Planstunde mit gleicher Uhrzeit.
+#[tokio::test]
+async fn soc_stopp_greift_im_slot_mit_gleicher_uhrzeit() {
+    let mut c = cfg();
+    c["optimizer"] = json!({"enabled": true, "allowGridDischarge": true});
+    c["schedule"]["rules"] = json!([{"id": "opt-2", "source": "forecast_optimizer", "optimizer": "eos", "target": "gridSetpointW",
+        "value": -900, "stopSocPct": 70, "autoManaged": true, "start": "02:00", "end": "02:00", "planAt": NOON,
+        "slotTs": NOON - 300_000, "slotEndTs": NOON + 3_300_000}]);
+    let l = lauf("sommerzeit-soc", c).await;
+    live(&l, json!({"soc": 60, "pvTotalW": 0, "selfConsumptionW": 1000}));
+    l.kern.evaluate_schedule().await;
+    assert!(sources(&l).iter().all(|x| x.0 != -900.0), "unter dem Stopp-Ladestand nie entladen");
 }
 
 // ------------------------------------------------------------------------------------------------------------------

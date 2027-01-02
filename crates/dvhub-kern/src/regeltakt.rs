@@ -2462,7 +2462,7 @@ impl Kern {
             _ => victron.get("soc").cloned(),
         };
         let rules_v = st.schedule.get("rules").cloned();
-        let ds = sr::auto_disable_stop_soc_schedule_rules(rules_v.as_ref(), now_min, soc_value.as_ref(), soc_stale);
+        let ds = sr::auto_disable_stop_soc_schedule_rules(rules_v.as_ref(), now_min, now as f64, soc_value.as_ref(), soc_stale);
         if ds.changed {
             st.set_rules(ds.rules);
             for id in ds.disabled_rule_ids {
@@ -2993,13 +2993,16 @@ impl Kern {
 
     /// Abgelaufene Regeln abschalten, Negativpreis-Schutz beenden.
     fn eval_expire_rules(&self, st: &mut KernState, tk: &Ev<'_>) {
-        let Ev { now_min, price_now, price_negative, .. } = *tk;
+        let Ev { now, now_min, price_now, price_negative, .. } = *tk;
         // Abgelaufene Regeln abschalten
         let rules_v = st.schedule.get("rules").cloned();
-        let ad = sr::auto_disable_expired_schedule_rules(rules_v.as_ref(), now_min);
+        let ad = sr::auto_disable_expired_schedule_rules(rules_v.as_ref(), now_min, now as f64);
         if ad.changed {
             for r in st.rules() {
-                if !truthy(r.get("_wasActive")) || r.get("enabled") == Some(&Value::Bool(false)) || sr::schedule_match(&r, now_min) {
+                if !truthy(r.get("_wasActive"))
+                    || r.get("enabled") == Some(&Value::Bool(false))
+                    || se::rule_window_open(&r, now_min, now as f64)
+                {
                     continue;
                 }
                 self.info("schedule_auto_disabled", json!({"id": r.get("id"), "target": r.get("target")}));
