@@ -27,6 +27,12 @@ verweist hierher.
 - GoodWe: DVhub frischt Befehle alle 10 s auf und holt einen stehen gebliebenen Wechselrichter mit „Auto“ zurück. Vor dem Steuern liest DVhub
   den geräteeigenen Rückfall (47505) und steuert nicht, wenn das Gerät dann abschalten würde. Ist er während der Steuerung dreimal in Folge nicht
   lesbar, gibt DVhub den Akku zurück.
+- Zeigt ein Gerät einen geschriebenen Wert erst verzögert, liest DVhub noch dreimal nach, bevor es einen Fehler meldet.
+- Huawei: Das Zwangsladen wird nach 3 statt 1 Minute erneuert (weniger Schreibbefehle über den SDongle).
+- Deye: Ist die Fernsteuerung nicht verfügbar, sagt DVhub das und schreibt nichts.
+- Growatt SPH: Meldet das Gerät das VPP-Protokoll, steuert DVhub mit befristeten Befehlen statt mit Zeitfenstern (Beta, ungetestet).
+- Schreibprotokoll: Auffrischungen ohne Wertwechsel stehen als eine Zeile je 15 Minuten mit Anzahl darin. Der erste Befehl und jede Änderung
+  bleiben einzeln.
 
 ### EOS „Akku halten“
 - Der Puffer ist ab Werk kleiner: Beim Halten trägt der Akku nur noch 50 W der Last statt 300 W. Eigene Werte bleiben.

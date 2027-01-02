@@ -59,7 +59,7 @@ DVhub nutzt das **Zwangsladen/-entladen für eine Dauer** („Forcible charge/di
 | 47100 Forcible charge/discharge | U16 RW, 0 Stop / 1 Charge / 2 Discharge (S. 64) | 1 bzw. 2, im Band 0 | 0 (Stop) |
 | 47247 Forcible charge power | U32 RW, kW mit Gain 1000 = W, [0, max. Ladeleistung] (S. 67) | Ladeleistung (Halten = 0 W) | — |
 | 47249 Forcible discharge power | U32 RW, W, [0, max. Entladeleistung] (S. 67) | Entladeleistung | — |
-| 47083 Forced charging and discharging period | U16 RW, Minuten, [0, 1440], „The value is not stored.“ (S. 61) | 5 min, jede Minute erneuert | — |
+| 47083 Forced charging and discharging period | U16 RW, Minuten, [0, 1440], „The value is not stored.“ (S. 61) | 5 min, erneuert nach 3 min (weniger Writes über den SDongle) | — |
 | 47246 Forcible charge/discharge setting mode | U16 RW, 0 = Duration (S. 67) | 0, nur wenn es anders stand | gesicherter Kundenwert |
 
 Reihenfolge je Befehl: Leistung → Dauer → Befehl. Sollwert bis ±300 W: 47100 = 0, der Wechselrichter fährt seinen

@@ -233,7 +233,14 @@ impl DriverA for SolaxG4 {
             self.unlock(io).await?;
             off().await?;
         }
-        let v = self.read_vpp(io).await?;
+        let mut v = self.read_vpp(io).await?;
+        for ms in crate::battery_core::READBACK_AGAIN_MS {
+            if v.mode == MODE_DISABLE {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
+            v = self.read_vpp(io).await?;
+        }
         if v.mode != MODE_DISABLE {
             return Err(JsError::coded("readback_mismatch", format!("SolaX: VPP-Modus nach dem Abschalten {} statt 0.", v.mode)));
         }

@@ -141,7 +141,7 @@
         "gain": 0.7,
         "stepW": 100,
         "regulateEveryMs": 10000,
-        "renewEveryMs": 60000,
+        "renewEveryMs": 180000,
         "forcibleMinutes": 5,
         "targetMaxAgeMs": 120000,
         "configWritesPerDay": 20

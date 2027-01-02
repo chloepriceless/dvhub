@@ -39,7 +39,7 @@ async fn read_device(io: &RegIo) -> JsResult<Value> {
 async fn write_one(io: &RegIo, address: u32, word: u16, point: &str) -> JsResult<()> {
     io.submit(point, f64::from(word), address, &[word], false).await?;
     io.note_applied();
-    let back = io.read(3, address, 1).await?[0];
+    let back = io.read_back(address, &[word]).await?[0];
     if back != word {
         io.note_not_applied();
         return Err(readback_mismatch("solis", &address.to_string(), &word.into(), &back.into()));

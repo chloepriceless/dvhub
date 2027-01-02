@@ -2071,3 +2071,33 @@ async fn sma_verweigerte_uebernahme_meldet_nur_neue_gruende() {
     sma_seconds(&c, &sim, 1800, Some(3000.0)).await;
     assert_eq!(blocked(&sim), 2, "neuer Anlass: {:?}", sim.logs());
 }
+
+// ------------------------------------------------------------------------------------------- Growatt SPH, VPP --
+
+fn growatt_vpp() -> (Arc<Sim>, dvhub_actuators::battery_core::BatteryCore) {
+    let mut i = growatt_image();
+    i.set(30099, 201).set(30100, 0).set(30407, 0).set(30408, 0).set(30409, 0).set(30410, 0).set(30474, 0);
+    let opts =
+        json!({"bandW":300,"minPowerW":50,"regulateEveryMs":30000,"targetMaxAgeMs":120000,"minModeDwellMs":600000,"chargeStopSocPct":100});
+    let s = Sim::new("growatt-sph", "batteryActuator", opts, i, World { load: 1000.0, pv: 0.0, soc: 50.0, ..World::default() }, None);
+    let c = core("growatt-sph", &s, Driver::A(Arc::new(growatt_sph::GrowattSph::new())));
+    (s, c)
+}
+
+#[tokio::test]
+async fn growatt_vpp_befehl_mit_dauer_erneuert_und_freigegeben() {
+    let (s, c) = growatt_vpp();
+    assert_eq!(apply(&c, 3000.0).await["ok"], true);
+    assert_eq!((s.h(30100), s.h(30407), s.h(30408), s.h(30410)), (1, 1, 5, 1));
+    assert!((s.h(30409) as i16) > 0);
+    assert!(s.writes().iter().all(|w| w.address >= 30000), "keine Zeitfenster");
+    // 10 min: erneuert alle 2 min, also immer vor Ablauf der 5 min.
+    s.clear_writes();
+    s.set(30474, i64::from(s.h(30409)));
+    ticks(&c, &s, 20, 30_000.0, Some(3000.0)).await;
+    let n = s.writes().iter().filter(|w| w.address == 30408).count();
+    assert!((4..=6).contains(&n), "{n}");
+    assert!(s.writes().iter().all(|w| w.address == 30408 || w.address == 30409 || w.address == 30407));
+    c.release("test").await;
+    assert_eq!((s.h(30100), s.h(30407), s.h(30410)), (0, 0, 0));
+}

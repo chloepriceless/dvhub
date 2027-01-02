@@ -22,7 +22,12 @@ function ascii(text, regs) {
 async function rig({ order = 'be', setting = 0, forcible = 0, editProfile = null, store = null, storeFails = false, soc = 500, config = {}, gridCharge = null } = {}) {
   const regs = {};
   for (const [i, w] of Object.entries(ascii('SUN2000-10KTL-M1', 15))) regs[30000 + Number(i)] = w;
-  const r = await createActuatorRig({ profileId: ID, factory: getBatteryActuatorFactory(ID), regs, editProfile, store, storeFails, config });
+  // Node ist nur Vergleichsmaßstab: Das ausgelieferte Profil erneuert inzwischen erst nach 3 min, die Node-Engine nach 1 min.
+  const nodeStand = (p) => {
+    p.controlWrite.gridSetpointW.batteryLoop.renewEveryMs = 60000;
+    editProfile?.(p);
+  };
+  const r = await createActuatorRig({ profileId: ID, factory: getBatteryActuatorFactory(ID), regs, editProfile: nodeStand, store, storeFails, config });
   r.dev.set(37760, soc).set32(37113, 0).set32(37765, 0).set32(32064, 0)
     .set32(R.MAXC, 5000, order).set32(R.MAXD, 5000, order)
     .set(R.CMD, forcible).set(R.SETTING, setting);
