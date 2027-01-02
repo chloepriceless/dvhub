@@ -4161,7 +4161,7 @@
     if (provider === 'solcast') {
       // apiKey == '***' (= keep-existing): skip length check.
       if (body.apiKey !== '***' && body.apiKey && body.apiKey.length < 20) errors.push('API-Key muss mindestens 20 Zeichen haben.');
-      // Resource ID von Solcast: vier Vierergruppen (z. B. cbf6-a872-1cb2-566f); eine UUID bleibt erlaubt.
+      // Resource ID von Solcast: vier Vierergruppen (z. B. 1234-5678-9abc-def0); eine UUID bleibt erlaubt.
       if (body.siteId && !/^([0-9a-f]{4}(-[0-9a-f]{4}){3}|[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i.test(body.siteId)) {
         errors.push('Resource ID im Format xxxx-xxxx-xxxx-xxxx erwartet.');
       }

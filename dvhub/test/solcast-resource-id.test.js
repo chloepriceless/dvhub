@@ -28,13 +28,13 @@ async function save(siteId) {
 }
 
 test('Eine Resource ID von Solcast wird gespeichert, eine UUID weiterhin auch', async () => {
-  for (const id of ['cbf6-a872-1cb2-566f', 'CBF6-A872-1CB2-566F', '12345678-abcd-1234-abcd-1234567890ab']) {
+  for (const id of ['1234-5678-9abc-def0', '1234-5678-9ABC-DEF0', '12345678-abcd-1234-abcd-1234567890ab']) {
     assert.equal((await save(id)).sent, true, id);
   }
 });
 
 test('Was nicht nach einer Resource ID aussieht, wird mit Hinweis abgelehnt', async () => {
-  for (const id of ['abc', 'cbf6-a872-1cb2', 'cbf6-a872-1cb2-566f/x', '../x', 'zzzz-a872-1cb2-566f']) {
+  for (const id of ['abc', '1234-5678-9abc', '1234-5678-9abc-def0/x', '../x', 'zzzz-5678-9abc-def0']) {
     const r = await save(id);
     assert.equal(r.sent, false, id);
     assert.match(r.text, /Resource ID/, id);
